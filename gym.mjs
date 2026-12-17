@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { tenant, capture, describe, perform, requireThat, GymError, ready } from './browser.mjs'
 import { agents, models, providerError } from './agents.mjs'
 import { recordUsage } from './meter.mjs'
+import { openWorkday } from './workday.mjs'
 
 export const root = process.env.GYM_DATA || mkdtempSync(tmpdir() + '/mando-gym-')
 mkdirSync(root, { recursive: true, mode: 0o700 })
@@ -25,12 +26,13 @@ export function decide(id, token, stop) {
   requireThat(active.resume && token === active.r.pending?.token, 'This approval expired.')
   active.resume()
 }
-export function start({ task, model, baseline }, page, key) {
+export function start({ task, model, baseline }, page, key, read) {
   requireThat(!active, 'A run is already in progress.')
   requireThat(typeof task === 'string' && task.trim() && task.length <= 2000, 'Enter a task.')
   requireThat(typeof model === 'string' && Object.hasOwn(agents, model) && key, 'Connect the selected provider first.')
   requireThat(page, 'Connect Workday first.')
   requireThat(!needsBaseline() || baseline === true, 'Restore and check the GMS starting state before another run.')
+  requireThat(typeof read === 'function', 'Reconnect Workday to start a tenant query.')
   const r = {
     id: randomUUID(),
     start: Date.now(),
@@ -44,17 +46,21 @@ export function start({ task, model, baseline }, page, key) {
   runs.unshift(r)
 
   active = { r, control: new AbortController() }
-  run(r, page, key, active).catch(() => {
+  run(r, page, key, active, read).catch(() => {
     active = null
     console.error('Unable to save the run. Check disk space and permissions.')
   })
   return r.id
 }
-async function run(r, page, key, session) {
+async function run(r, page, key, session, read) {
   const { signal } = session.control
   const budget = 340
   const timeout = setTimeout(() => session.control.abort('limit'), 20 * 60 * 1000)
-  let screen
+  let screen,
+    mcp,
+    checked = false
+  const requireQuery = () =>
+    requireThat(checked, 'The model skipped the required Workday query. No browser actions were taken.')
   async function grab() {
     // Workday can route between tenant views during a capture. Retry the observation only.
     for (let attempt = 0; ; attempt++) {
@@ -104,6 +110,7 @@ async function run(r, page, key, session) {
   }
   // Every adapter enters here before a mouse or keyboard action reaches Chrome.
   async function act(a) {
+    requireQuery()
     signal.throwIfAborted()
     requireThat(r.steps.length < budget, 'Step limit reached.')
     requireThat(await ready(page), 'Session ended or left the selected tenant.')
@@ -158,7 +165,34 @@ async function run(r, page, key, session) {
   }
   try {
     await observe()
+    mcp = await openWorkday(read, signal)
     const env = {
+      get checked() {
+        return checked
+      },
+      code: async (args) => {
+        signal.throwIfAborted()
+        requireThat(r.steps.length < budget, 'Step limit reached.')
+        requireThat(await ready(page), 'Session ended or left the selected tenant.')
+        r.querying = true
+        const result = await mcp.call(args)
+        delete r.querying
+        signal.throwIfAborted()
+        requireThat(await ready(page), 'Session ended or left the selected tenant.')
+        const query = typeof args?.source === 'string' ? args.source.slice(0, 60) : ''
+        checked ||= Object.hasOwn(result, 'value') || result.unavailable === true
+        const output = JSON.stringify(result)
+        append(r, {
+          type: 'code',
+          at: Date.now(),
+          action: (result.error ? 'Query failed' : 'Query') + (query ? ' · ' + query.replaceAll('_', ' ') : ''),
+          code: typeof args?.code === 'string' ? args.code.slice(0, 2500) : '',
+          output,
+        })
+        frame(screen, r.steps.length)
+        requireThat(checked || r.steps.length < 3, 'The model could not write a valid tenant query in three attempts.')
+        return output
+      },
       usage: (usage) => recordUsage(r, usage),
       task: r.task,
       turns: 100,
@@ -169,7 +203,9 @@ async function run(r, page, key, session) {
       png: () => screen,
       url: () => page.url().split(/[?#]/)[0],
     }
-    r.result = await agents[r.model](env, key)
+    const result = await agents[r.model](env, key)
+    requireQuery()
+    r.result = result
     requireThat(r.result, 'The model returned no final answer.')
     await observe()
   } catch (e) {
@@ -184,6 +220,8 @@ async function run(r, page, key, session) {
     } else r.error = 'Could not start the browser. Check Chrome and your sign-in.'
   } finally {
     clearTimeout(timeout)
+    await mcp?.close()
+    delete r.querying
     delete r.pending
     r.end = Date.now()
     active = null

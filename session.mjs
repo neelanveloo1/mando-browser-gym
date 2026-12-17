@@ -19,7 +19,7 @@ export function loginPage(url) {
   }
 }
 
-// Credentials exist only for this call. Never put them in session or run state.
+// Only the server binds the same login to Workday Web Services after Home is verified.
 export async function signIn(page, { user, password } = {}) {
   requireThat(
     typeof user === 'string' &&

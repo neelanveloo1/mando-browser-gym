@@ -144,6 +144,8 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     $('confirmed').textContent = different ? 'Run in ' + state.tenant : 'I checked · Run task'
     return $('baseline').showModal()
   }
+  if (!state.supportsCode)
+    return notice('End the older browser in Connections and start a new session to run this task.')
   const { id } = await api('start', { task: text, model, baseline, tenant })
   $('baseline').close()
   composer.clearTask()

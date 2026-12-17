@@ -74,7 +74,8 @@ export function updateConnections() {
   $('rememberRow').hidden = restoring || !canSave() || !(stage === 'signIn' || (stage === 'model' && needsKey))
   $('forgetDevice').hidden = restoring || !saved.size
   $('done').hidden = !fromTask && stage === 'model' && !needsKey
-  $('providerTerms').textContent = company + ' receives your task and screenshots. Long runs can be expensive.'
+  $('providerTerms').textContent =
+    company + ' receives your task, screenshots and any code results. Long runs can be expensive.'
   $('hostEnd').hidden = restoring || !state.expires
   if (restoring) $('hostStatus').textContent = 'Using the saved connection on this device…'
   if (!busy)

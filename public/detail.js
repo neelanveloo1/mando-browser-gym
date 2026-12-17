@@ -90,6 +90,7 @@ function renderSteps(r) {
       b.tabIndex = -1
       b.classList.toggle('quiet', ['observe', 'screenshot', 'wait', 'move'].includes(s?.type))
       b.classList.toggle('skipped', s?.type === 'blocked')
+      b.toggleAttribute('data-code', s?.type === 'code')
       steps.append(b)
     }
     b.disabled = !Number.isInteger(r.frame) || i > r.frame
@@ -121,7 +122,11 @@ export function renderDetail(r) {
   }
   html($('grade'), (r.review ? 'View grade' : 'Grade run') + icon('arrow-down'))
   html($('status'), badge(r))
-  $('count').textContent = count(r.steps.length, 'step')
+  $('count').textContent = r.querying
+    ? 'Querying Workday…'
+    : !r.end && !r.steps.length
+      ? 'Checking tenant…'
+      : count(r.steps.length, 'step')
   $('metrics').textContent = stat(r)
   renderSteps(r)
   const steps = $('steps')

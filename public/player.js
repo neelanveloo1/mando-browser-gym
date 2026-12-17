@@ -14,6 +14,7 @@ export function resetPlayer() {
   following = true
   if (!current()) return
   emptyScreen('Waiting for the first screen…')
+  $('codeStep').hidden = true
   $('actions').checked = false
   $('steps').classList.remove('actionsOnly')
 }
@@ -30,6 +31,12 @@ function controls() {
   const n = wanted ?? 0,
     max = r.frame ?? 0
   spendAt(r, frame)
+  const step = r.steps[frame - 1]
+  $('codeStep').hidden = step?.type !== 'code'
+  if (!$('codeStep').hidden) {
+    $('sourceCode').textContent = step.code
+    $('codeValue').textContent = step.output
+  }
   $('play').disabled = $('seek').disabled = !max
   $('seek').max = max
   $('seek').value = n

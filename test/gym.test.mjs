@@ -106,20 +106,54 @@ const replies = {
     },
   ],
 }
+function query(name, id) {
+  const input = { source: 'Organizations', page: 1, code: 'return total' }
+  const call = { type: 'function_call', name: 'workday_code', id, arguments: input }
+  if (name === 'claude') return { stop_reason: 'tool_use', content: [{ type: 'tool_use', name: call.name, id, input }] }
+  if (name === 'gemini') return { id: 'int' + id, steps: [call] }
+  return {
+    id: 'resp' + id,
+    object: 'response',
+    status: 'completed',
+    output: [{ ...call, arguments: JSON.stringify(input), call_id: 'call' + id, status: 'completed' }],
+  }
+}
+let sharedPrompt
 for (const [name, agent] of Object.entries(agents))
-  test(name + ' maps a click and sends the next observation', async (t) => {
+  test(name + ' forces the same opening query, acts in Chrome, queries again and resumes', async (t) => {
+    const [click, final] = replies[name]
+    const again = structuredClone(click)
+    if (name === 'openai') {
+      again.id = 'resp3'
+      again.output[0].id = 'cu2'
+      again.output[0].call_id = 'c2'
+      again.output[0].pending_safety_checks[0].id = 'check2'
+    }
+    if (name === 'claude') again.content.forEach((b) => (b.id += 'again'))
+    if (name === 'gemini') {
+      again.id = 'int3'
+      again.steps[0].id = 'c2'
+    }
+    const sequence = [query(name, 'fc1'), click, query(name, 'fc2'), again, final]
     const requests = [],
       usage = [],
       events = []
     t.mock.method(globalThis, 'fetch', async (url, init) => {
       requests.push(JSON.parse(init.body))
       return Response.json({
-        ...replies[name][requests.length - 1],
+        ...sequence[requests.length - 1],
         usage: { input_tokens: requests.length, output_tokens: 23 },
       })
     })
     const env = {
       task: 'Find a cost center.',
+      checked: false,
+      code: async (args) => {
+        assert.equal(args.code, 'return total')
+        events.push('query')
+        env.checked = true
+        return '{"value":98765}'
+      },
       usage: (u) => usage.push(u.input_tokens),
       signal: new AbortController().signal,
       png: () => Buffer.from(events.length ? 'after' : 'before'),
@@ -129,20 +163,66 @@ for (const [name, agent] of Object.entries(agents))
       act: async (a) => events.push(a),
     }
     assert.equal(await agent(env, 'test-fixture'), 'Done')
-    assert.equal(requests.length, 2)
-    assert.deepEqual(usage, [1, 2])
+    assert.equal(requests.length, 5)
+    assert.deepEqual(usage, [1, 2, 3, 4, 5])
+    const choice = (req) => req.tool_choice ?? req.generation_config?.tool_choice
+    if (name === 'claude') {
+      assert.equal(choice(requests[0]), undefined)
+      assert.deepEqual(
+        requests[0].tools.map((t) => t.name),
+        ['workday_code'],
+      )
+      assert(requests[1].tools.some((t) => t.type?.startsWith('computer_toolset')))
+    } else assert(JSON.stringify(choice(requests[0])).includes('workday_code'))
+    for (const req of requests.slice(1)) {
+      assert.equal(choice(req), undefined)
+      assert(req.tools.some((t) => t.name === 'workday_code'))
+    }
+    for (const i of [1, 3]) assert(JSON.stringify(requests[i]).includes('98765'))
+    assert.deepEqual(
+      events.filter((e) => e !== 'approved' && e.type !== 'screenshot').map((e) => e.type ?? e),
+      ['query', 'click', 'query', 'click'],
+    )
+    events.shift()
     assert.equal(requests[0].model, models[name].id)
     const prompt = requests[0].messages?.[0].content[0] ?? requests[0].input[0].content?.[0] ?? requests[0].input[0]
+    sharedPrompt ??= prompt.text
+    assert.equal(prompt.text, sharedPrompt)
+    assert.match(prompt.text, /First write JavaScript with workday_code/)
     assert(prompt.text.endsWith(env.task))
     assert.doesNotMatch(prompt.text, /read.only|branding|hex code/i)
-    assert(JSON.stringify(requests[1]).includes(Buffer.from('after').toString('base64')))
+    assert(JSON.stringify(requests[2]).includes(Buffer.from('after').toString('base64')))
     if (name !== 'claude') assert.equal(events.shift(), 'approved')
     const [{ type, x, y }] = events
     assert.deepEqual([type, x, y], ['click', 640, 400])
-    if (name === 'gemini') assert(JSON.parse(requests[1].input[0].result[0].text).safety_acknowledgement)
-    if (name === 'openai') assert.equal(requests[1].input.at(-1).acknowledged_safety_checks[0].id, 'check1')
-    if (name === 'claude') assert(requests[1].messages.at(-1).content.every((c) => c.toolset_name === 'computer'))
+    if (name === 'gemini') assert(JSON.parse(requests[2].input[0].result[0].text).safety_acknowledgement)
+    if (name === 'openai') assert.equal(requests[2].input.at(-1).acknowledged_safety_checks[0].id, 'check1')
+    if (name === 'claude') assert(requests[2].messages.at(-1).content.every((c) => c.toolset_name === 'computer'))
   })
+test('Opus can recover from an early answer without getting Chrome before a valid query', async (t) => {
+  const requests = []
+  const sequence = [replies.claude[1], query('claude', 'first'), query('claude', 'retry'), replies.claude[1]]
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    requests.push(JSON.parse(init.body))
+    return Response.json(sequence.shift())
+  })
+  let calls = 0
+  const env = {
+    task: 'Check the active theme.',
+    signal: new AbortController().signal,
+    png: () => Buffer.alloc(0),
+    code: async () => {
+      env.checked = ++calls === 2
+      return env.checked ? '{"value":1}' : '{"error":"invalid"}'
+    },
+  }
+  assert.equal(await agents.claude(env, 'fixture'), 'Done')
+  assert.deepEqual(
+    requests.map((r) => r.tools.length),
+    [1, 1, 1, 2],
+  )
+  assert(requests.every((r) => !r.tool_choice))
+})
 test('Gemini blocked action never reaches the driver', async (t) => {
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({

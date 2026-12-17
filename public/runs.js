@@ -15,7 +15,9 @@ export function snapshot(run) {
     Object.fromEntries(keys.filter((k) => Object.hasOwn(object, k)).map((k) => [k, object[k]]))
   return {
     ...fields(run, ['id', 'start', 'end', 'model', 'version', 'explore', 'tenant', 'task', 'frame', 'error', 'result']),
-    steps: run.steps.map((step) => fields(step, ['at', 'type', 'action', 'where', 'uncertain', 'spend', 'partial'])),
+    steps: run.steps.map((step) =>
+      fields(step, ['at', 'type', 'action', 'where', 'uncertain', 'code', 'output', 'spend', 'partial']),
+    ),
     meter:
       run.meter && fields(run.meter, ['source', 'responses', 'missing', 'input', 'output', 'cached', 'writes', 'usd']),
     review: run.review && fields(run.review, ['verdict', 'note', 'wrong', 'at']),

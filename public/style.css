@@ -82,6 +82,11 @@ nav>.row{gap:4px}
 #tenant,.picker{margin-left:calc(0px - var(--inset))}
 #tenant .dot{margin:0 2px}
 #editHint{border-left:1px solid var(--line);padding-left:14px;white-space:nowrap}
+#codeStep{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px;margin-top:16px}
+#codeStep div{border:1px solid var(--line);border-radius:12px;background:white;padding:16px;min-width:0}
+#codeStep h3{font-size:14px;letter-spacing:-.01em}
+#codeStep pre{font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto;margin:8px 0 0}
+#steps [data-code]{color:#745029}
 #mic{color:#676760;flex:none;min-width:88px;margin-right:calc(0px - var(--inset))}
 #mic img{opacity:.65}
 .composer:has(#mic.recording){border-color:#d8a8a1;box-shadow:0 0 0 3px #aa423d0d,0 10px 32px #6823110a}
