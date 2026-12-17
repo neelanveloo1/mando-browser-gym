@@ -117,6 +117,8 @@ for (const file of uiModules) {
 for (const icon of ['mic', 'wallet', 'trash-2', 'pause', 'play', 'maximize-2', 'shield-check', 'arrow-up', 'check'])
   await asset('/icons/' + icon + '.svg', 'image/svg+xml')
 const html=await (await asset('/','text/html')).text()
+assert.match(html, /rel="icon"[^>]*href="\/favicon\.svg"/)
+await asset('/favicon.svg','image/svg+xml')
 assert.doesNotMatch(html,/practice|sample replay|example1|demo/i)
 for (const path of ['/configuration.json','/sample.json']) assert.equal((await worker.fetch(new Request(origin+path),env)).status,403)
 console.log('Verified Workday-only UI and assets.')

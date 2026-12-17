@@ -10,6 +10,7 @@ const initial = {models, hosted:true, workday:'Connect', tenant:'', connected:[]
 const html=read('../public/index.html','utf8')
 const assets={
   '/':['text/html; charset=utf-8',html],
+  '/favicon.svg':['image/svg+xml',read('../public/favicon.svg','utf8')],
   '/style.css':['text/css; charset=utf-8',read('../public/style.css','utf8')],
   '/inter.woff2':['font/woff2',read(modules+'@fontsource-variable/inter/files/inter-latin-wght-normal.woff2','base64')],
   '/inter-license.txt':['text/plain',read(modules+'@fontsource-variable/inter/LICENSE','utf8')],
