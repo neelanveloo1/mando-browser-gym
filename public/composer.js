@@ -12,7 +12,7 @@ export function renderComposer() {
   document.querySelector('.intro p').textContent =
     state.enabled === false
       ? 'Live sessions are offline. Your saved runs are still available.'
-      : 'Type or dictate a task, choose a model and hit Run task.'
+      : 'Give Claude, OpenAI or Gemini the same task. Watch each agent query your tenant and work in Chrome, then compare results and cost.'
   const down = icon('chevron-down')
   html($('modelChoice'), logo(model) + '<span>' + esc(state.models[model].name) + '</span>' + down)
   const options = ids().map((id) => {

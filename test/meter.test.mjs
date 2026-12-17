@@ -58,14 +58,15 @@ test('missing or inconsistent usage stays unpriced, never free', () => {
   assert.equal(r.meter.missing, 3)
   assert.equal(r.meter.responses, 3)
 })
-test('Claude preserves all actions but bounds old screenshots and records every response', async (t) => {
+test('Claude preserves the full history beyond 16 screenshots and records every response', async (t) => {
   let turns = 0,
     observed = 0,
-    max = 0
+    previous = []
   t.mock.method(globalThis, 'fetch', async (_, options) => {
     const { messages } = JSON.parse(options.body)
     assert.equal(messages.length, 1 + 2 * turns)
-    max = Math.max(max, messages.flatMap((m) => m.content).filter((c) => Array.isArray(c.content)).length)
+    assert.deepEqual(messages.slice(0, previous.length), previous)
+    previous = messages
     const block =
       ++turns <= 22
         ? { type: 'tool_use', toolset_name: 'computer', id: 'c' + turns, name: 'screenshot', input: {} }
@@ -75,12 +76,13 @@ test('Claude preserves all actions but bounds old screenshots and records every 
   const env = {
     task: 'test',
     signal: new AbortController().signal,
-    png: () => Buffer.from('fixture'),
+    checked: true,
+    png: () => Buffer.from(String(turns)),
     act: async () => {},
     usage: (u) => (observed += u.input_tokens),
   }
   assert.equal(await agents.claude(env, 'test-fixture'), 'Done')
-  assert.equal(max, 16)
+  assert.equal(previous.filter((m) => m.content[0].content?.[0]?.type === 'image').length, 22)
   assert.equal(observed, 23 * 101)
 })
 test('provider balance issues are distinguished without retaining the provider message', async (t) => {

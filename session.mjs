@@ -52,10 +52,12 @@ export async function signIn(page, { user, password } = {}) {
     verify()
     await field.fill(password)
     verify()
+    // Home may redirect to the shared impl host. Keep only the verified identity hostname.
+    const identityHost = new URL(page.url()).hostname
     await submit.click({ timeout: 5000 })
     const until = Date.now() + 35000
     while (Date.now() < until && !page.isClosed()) {
-      if (await ready(page)) return
+      if (await ready(page)) return identityHost
       if (
         loginPage(page.url()) &&
         (await page.getByText(/invalid user|incorrect password|try again|account is locked/i).count())

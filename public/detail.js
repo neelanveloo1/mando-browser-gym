@@ -127,7 +127,8 @@ export function renderDetail(r) {
     : !r.end && !r.steps.length
       ? 'Checking tenant…'
       : count(r.steps.length, 'step')
-  $('metrics').textContent = stat(r)
+  const queries = r.steps.filter((s) => s.type === 'code').length
+  $('metrics').textContent = (queries ? queries + (queries === 1 ? ' query · ' : ' queries · ') : '') + stat(r)
   renderSteps(r)
   const steps = $('steps')
   if (r.end && !$('reports').children.length) {

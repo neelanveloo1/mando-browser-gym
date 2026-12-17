@@ -168,10 +168,8 @@ for (const [name, agent] of Object.entries(agents))
     const choice = (req) => req.tool_choice ?? req.generation_config?.tool_choice
     if (name === 'claude') {
       assert.equal(choice(requests[0]), undefined)
-      assert.deepEqual(
-        requests[0].tools.map((t) => t.name),
-        ['workday_code'],
-      )
+      assert(requests[0].tools.some((t) => t.name === 'workday_code'))
+      for (const req of requests) assert.deepEqual(req.tools, requests[0].tools)
       assert(requests[1].tools.some((t) => t.type?.startsWith('computer_toolset')))
     } else assert(JSON.stringify(choice(requests[0])).includes('workday_code'))
     for (const req of requests.slice(1)) {
@@ -201,7 +199,13 @@ for (const [name, agent] of Object.entries(agents))
   })
 test('Opus can recover from an early answer without getting Chrome before a valid query', async (t) => {
   const requests = []
-  const sequence = [replies.claude[1], query('claude', 'first'), query('claude', 'retry'), replies.claude[1]]
+  const sequence = [
+    replies.claude[1],
+    replies.claude[0],
+    query('claude', 'first'),
+    query('claude', 'retry'),
+    replies.claude[1],
+  ]
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     requests.push(JSON.parse(init.body))
     return Response.json(sequence.shift())
@@ -217,12 +221,45 @@ test('Opus can recover from an early answer without getting Chrome before a vali
     },
   }
   assert.equal(await agents.claude(env, 'fixture'), 'Done')
-  assert.deepEqual(
-    requests.map((r) => r.tools.length),
-    [1, 1, 1, 2],
-  )
+  assert.equal(requests.length, 5)
+  assert(requests[2].messages.at(-1).content.every((r) => r.is_error))
+  for (const req of requests) assert.deepEqual(req.tools, requests[0].tools)
   assert(requests.every((r) => !r.tool_choice))
 })
+for (const name of ['gemini', 'claude'])
+  test(name + ' records unsupported tool calls and returns control to the model', async (t) => {
+    const [click, done] = replies[name]
+    const bad = structuredClone(click)
+    const calls = bad.steps ?? bad.content
+    calls.length = 1
+    calls[0].name = 'unknown_action'
+    calls[0].id = 'skipped'
+    delete calls[0].arguments?.safety_decision
+    const sequence = [query(name, 'opening'), bad, click, done]
+    const requests = [],
+      events = []
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      requests.push(JSON.parse(init.body))
+      return Response.json(sequence.shift())
+    })
+    const env = {
+      task: 'A new task',
+      signal: new AbortController().signal,
+      png: () => Buffer.alloc(0),
+      url: () => '',
+      approve() {},
+      code: async () => {
+        env.checked = true
+        return '{"value":12}'
+      },
+      skip: async (message) => events.push(message),
+      act: async (a) => events.push(a.type),
+    }
+    assert.equal(await agents[name](env, 'fixture'), 'Done')
+    assert.match(events[0], /Skipped unknown_action/)
+    assert.equal(events[1], 'click')
+    assert.match(JSON.stringify(requests[2]), /Skipped unknown_action/)
+  })
 test('Gemini blocked action never reaches the driver', async (t) => {
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({

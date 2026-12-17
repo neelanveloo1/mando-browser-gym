@@ -82,10 +82,18 @@ nav>.row{gap:4px}
 #tenant,.picker{margin-left:calc(0px - var(--inset))}
 #tenant .dot{margin:0 2px}
 #editHint{border-left:1px solid var(--line);padding-left:14px;white-space:nowrap}
-#codeStep{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px;margin-top:16px}
-#codeStep div{border:1px solid var(--line);border-radius:12px;background:white;padding:16px;min-width:0}
-#codeStep h3{font-size:14px;letter-spacing:-.01em}
-#codeStep pre{font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto;margin:8px 0 0}
+#toggleCode{gap:5px;padding:5px 8px;height:32px;border-radius:7px;font-size:12px}
+#toggleCode img{width:16px}
+#toggleCode[aria-pressed=true]{background:#f6efe4;color:#704920}
+#codeStep{position:absolute;inset:clamp(6px,2cqw,16px);background:white;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:var(--soft);animation:enter .2s var(--ease)}
+#codeStep .bar{padding:5px 8px 5px 16px;border-bottom:1px solid var(--line);font-size:13px}
+#codeStep strong{font-weight:550;overflow-wrap:anywhere}
+.queryBody{flex:1;background:var(--paper);padding:14px 16px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#codeStep h3{font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+#codeStep pre{font:12px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0}
+#codeStep #sourceCode{color:#734c20;user-select:text;border-bottom:1px solid var(--line);margin-bottom:14px;padding-bottom:14px}
+#codeValue{color:#244d3b;user-select:text}
+@media(max-width:365px){#toggleCode{font-size:0;gap:0;padding:4px}}
 #steps [data-code]{color:#745029}
 #mic{color:#676760;flex:none;min-width:88px;margin-right:calc(0px - var(--inset))}
 #mic img{opacity:.65}
@@ -232,7 +240,9 @@ dialog input{padding:8px 11px}
 dialog input,#note{transition:background-color .18s,border-color .18s,box-shadow .18s}
 dialog input:focus,#note:focus{outline:none;background:white;border-color:#a78963;box-shadow:0 0 0 3px #ac85521c}
 #baseline p{font-size:14px;margin:14px 0}
-#baseline{width:min(92%,445px)}
+#baseline{width:min(92%,560px)}
+#startingScreen{aspect-ratio:8/5;max-height:38vh;position:relative;margin:0 auto 12px;background:var(--paper);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+#startingScreen:empty::before{content:"Waiting for Workday…";position:absolute;inset:0;display:grid;place-items:center;font-size:13px;color:var(--muted)}
 #connections[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);overflow:hidden}
 #accounts{overflow:auto;overscroll-behavior:contain;padding:0 6px 5px;margin:5px -6px 0;scrollbar-width:thin;scroll-padding-block:8px}
 #privacy{margin-top:10px;background:#f2f3ed;border-radius:9px;padding:10px 12px;color:#505a47;font-size:12px}
@@ -408,7 +418,7 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:#a7896
 .previewScreen{position:relative;display:grid;place-items:center;aspect-ratio:1.6;font-size:13px;color:var(--muted)}
 .previewScreen:has(img)::before,.previewScreen:has(img)>span{display:none}
 #previewImage,#liveImage{position:absolute;inset:0;pointer-events:none}
-#previewImage img,#liveImage img{display:block;width:100%;height:100%;object-fit:contain}
+#startingScreen img,#previewImage img,#liveImage img{display:block;width:100%;height:100%;object-fit:contain}
 #previewImage:not(:empty),#liveImage:not(:empty){animation:fade .2s var(--ease)}
 #liveImage:not(:empty)::after{position:absolute;top:10px;right:5px;box-shadow:0 0 0 3px white}
 #screen:has(#liveImage img) #wait{display:none}

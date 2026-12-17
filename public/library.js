@@ -21,8 +21,9 @@ function row(r) {
       <span class="rowCost">${esc(charge(r))}</span>
       ${badge(r)}${icon('chevron-right')}</button>${remove}</div>`
 }
-function workspaceStatus() {
+function workspaceStatus(composing) {
   if (recordingProblem) return 'Storage unavailable · Replays may be incomplete'
+  if (composing) return 'Each agent checks tenant data first, then chooses how to work in Chrome and when to query again.'
   if (state.workday === 'Ready') return 'Connected to ' + state.tenant
   if (savedTenant()) return savedTenant() + ' · Signs in when you run a task'
   return 'Saved in this browser · Sign in to run tasks'
@@ -42,7 +43,7 @@ export function renderLibrary() {
   $('runCount').hidden = composing
   $('stackTitle').hidden = !composing || !attempts.length
   $('libraryTools').hidden = !attempts.length
-  $('workspaceStatus').textContent = workspaceStatus()
+  $('workspaceStatus').textContent = workspaceStatus(composing)
   $('newTask').disabled = !!live
   const filters = Object.entries(grades).map(([key, title]) => {
     const n = attempts.filter((r) => matching(r, key)).length

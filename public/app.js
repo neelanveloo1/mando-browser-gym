@@ -17,7 +17,7 @@ import {
   removeKey,
 } from './connections.js'
 import { renderDetail, expandPrompt } from './detail.js'
-import { playback, jump, leaveTheater, followLive } from './player.js'
+import { playback, jump, leaveTheater, followLive, liveView } from './player.js'
 import { grading, reviewState, discardDraft, submitReview } from './review.js'
 
 const { task, stopDictation } = composer
@@ -142,7 +142,8 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
       `You’re reusing a task from ${sourceTenant} in ${state.tenant}. Confirm this is the intended tenant.`
     $('confirmed').value = tenant
     $('confirmed').textContent = different ? 'Run in ' + state.tenant : 'I checked · Run task'
-    return $('baseline').showModal()
+    $('baseline').showModal()
+    return liveView()
   }
   if (!state.supportsCode)
     return notice('End the older browser in Connections and start a new session to run this task.')
@@ -159,6 +160,7 @@ function retry(b) {
   composer.reuse(run, b.value || run.model)
   homeScroll = 0
   show('new')
+  if (!running() && b.value && composer.readyToRun() && state.needsBaseline) return launch()
   if (!running() && (b.value || b.id === 'replaceKey')) connections(true, b.id === 'replaceKey')
 }
 
@@ -202,12 +204,11 @@ const buttons = {
     $('confirmed').disabled = true
     try {
       await api('home')
+      await refresh()
       notice('Workday Home opened. Check the starting screen.')
     } finally {
       $('confirmed').disabled = false
     }
-
-    await refresh()
   },
   mic: composer.dictate,
   retry,

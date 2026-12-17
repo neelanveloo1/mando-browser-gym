@@ -39,13 +39,14 @@ async function connect(path, data) {
       return
     }
     requireThat(page && !page.isClosed() && chosen === tenant, 'Connect the selected tenant first.')
+    let identityHost
     if (path === '/home') await returnHome(page)
     else {
       requireThat(!(await ready(page)), 'This tenant is already connected.')
       session.read = undefined
       requireThat(attempts < 3, 'Start a fresh browser after three sign-in attempts.')
       attempts++
-      await signIn(page, data)
+      identityHost = await signIn(page, data)
     }
     await page
       .locator(
@@ -54,7 +55,7 @@ async function connect(path, data) {
       .first()
       .waitFor({ timeout: 20000 })
     requireThat(await ready(page), 'Workday has not reached Home yet.')
-    if (path === '/signin') session.read = connectReports(page.url(), tenant, data)
+    if (path === '/signin') session.read = connectReports(page.url(), tenant, data, identityHost)
   } catch (error) {
     if (error instanceof GymError) throw error
     throw new GymError('Could not open Workday. Check the browser and try again.')

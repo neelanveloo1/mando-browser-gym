@@ -119,7 +119,7 @@ async function parse(response, source) {
   return { records, total: +Total_Results, pages: +Total_Pages }
 }
 
-export function connectReports(home, tenant, { user, password }) {
+export function connectReports(home, tenant, { user, password }, identityHost) {
   const urlParts = new URL(home)
   if (
     urlParts.protocol !== 'https:' ||
@@ -131,8 +131,11 @@ export function connectReports(home, tenant, { user, password }) {
     return
   const match = /^(wd\d+-)?impl(?:-services\d*)?\.workday\.com$/.exec(urlParts.hostname)
   if (!match || !/^[a-z0-9_-]+$/i.test(tenant) || !user || !password) return
-  const url =
-    'https://' + (match[1] || '') + 'impl-services1.workday.com/ccx/service/' + tenant + '/Human_Resources/v43.0'
+  const identity = /^(wd\d+-)?impl-identity\.workday\.com$/.exec(identityHost)
+  const region = match[1] || identity?.[1]
+  if (!region || (identity?.[1] && region !== identity[1]))
+    return async () => ({ error: 'Workday service region unavailable. Continue in Chrome.' })
+  const url = 'https://' + region + 'impl-services1.workday.com/ccx/service/' + tenant + '/Human_Resources/v43.0'
   const login = user.trim()
   const username = login.toLowerCase().endsWith('@' + tenant.toLowerCase()) ? login : login + '@' + tenant
   const header = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:w="urn:com.workday/bsvc" xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">

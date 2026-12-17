@@ -44,6 +44,25 @@ test('MCP uses the connected tenant, projects only references and suppresses rec
   })
   assert.match(calls[1].body, /<w:Count>1</)
 })
+test('Shared Home uses the verified identity region without guessing or following redirects', async (t) => {
+  const request = t.mock.method(globalThis, 'fetch', async () => new Response(report))
+  const shared = home.replace('wd2-', '')
+  const signal = new AbortController().signal
+  for (const id of ['wd2', 'wd17']) {
+    const read = connectReports(shared, 'fixture', auth, id + '-impl-identity.workday.com')
+    assert.equal((await read('Tenant', 1, signal)).total, 71)
+    assert.equal(new URL(request.mock.calls.at(-1).arguments[0]).hostname, id + '-impl-services1.workday.com')
+  }
+  for (const [h, id] of [
+    [shared, 'impl-identity.workday.com'],
+    [home, 'wd31-impl-identity.workday.com'],
+    [shared, 'wd2-impl-identity.workday.com.invalid'],
+  ]) {
+    const read = connectReports(h, 'fixture', auth, id)
+    assert((await read('Tenant', 1, signal)).error)
+  }
+  assert.equal(request.mock.callCount(), 2)
+})
 test('No cross-tenant host, arbitrary request, empty code or no-op source', async (t) => {
   for (const bad of [
     home.replace('/fixture/', '/other/'),

@@ -108,6 +108,15 @@ async function run(r, page, key, session, read) {
       return approve(action, where, true)
     }
   }
+  async function skip(action) {
+    requireQuery()
+    signal.throwIfAborted()
+    requireThat(r.steps.length < budget, 'Step limit reached.')
+    const img = await grab()
+    append(r, { type: 'blocked', action, at: Date.now() })
+    frame(img, r.steps.length)
+    return img
+  }
   // Every adapter enters here before a mouse or keyboard action reaches Chrome.
   async function act(a) {
     requireQuery()
@@ -131,10 +140,7 @@ async function run(r, page, key, session, read) {
     } catch (error) {
       // A lookup can move focus between actions. Let the agent recover without typing elsewhere.
       if (!(error instanceof GymError) || error.message !== 'The model tried to type outside a text field.') throw error
-      const img = await grab()
-      append(r, { type: 'blocked', action: 'Typing skipped · no text field focused', at: Date.now() })
-      frame(img, r.steps.length)
-      return img
+      return skip('Typing skipped · no text field focused')
     }
     const ask = info.ask
     if (ask) {
@@ -174,19 +180,20 @@ async function run(r, page, key, session, read) {
         signal.throwIfAborted()
         requireThat(r.steps.length < budget, 'Step limit reached.')
         requireThat(await ready(page), 'Session ended or left the selected tenant.')
-        r.querying = true
+        const source = typeof args?.source === 'string' ? ' · ' + args.source.slice(0, 60).replaceAll('_', ' ') : ''
+        const code = typeof args?.code === 'string' ? args.code.slice(0, 2500) : ''
+        r.querying = { action: 'Querying' + source, code }
         const result = await mcp.call(args)
         delete r.querying
         signal.throwIfAborted()
         requireThat(await ready(page), 'Session ended or left the selected tenant.')
-        const query = typeof args?.source === 'string' ? args.source.slice(0, 60) : ''
         checked ||= Object.hasOwn(result, 'value') || result.unavailable === true
         const output = JSON.stringify(result)
         append(r, {
           type: 'code',
           at: Date.now(),
-          action: (result.error ? 'Query failed' : 'Query') + (query ? ' · ' + query.replaceAll('_', ' ') : ''),
-          code: typeof args?.code === 'string' ? args.code.slice(0, 2500) : '',
+          action: (result.error ? 'Query failed' : 'Query') + source,
+          code,
           output,
         })
         frame(screen, r.steps.length)
@@ -198,6 +205,7 @@ async function run(r, page, key, session, read) {
       turns: 100,
       signal,
       act,
+      skip,
       observe,
       approve,
       png: () => screen,

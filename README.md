@@ -4,6 +4,8 @@
 
 Give a browser agent a Workday configuration task in plain language. Watch it work in your GMS tenant, replay each step, and grade the result. Run the same task with Claude, GPT, or Gemini to compare where each agent gets stuck, how long it takes, and what it costs.
 
+The gym requires an opening query from every model. After that, agents choose which screens to visit and when to query again. The replay shows that choice. The first query is part of the test setup and should not count as independent tool selection. Provider tools, safety checks, screen history and pricing differ, so compare the complete agent setups.
+
 > **Can the agent finish the job?** A model might find the right theme, spend 30 clicks trying to open it, then report success without saving anything. The replay lets you check what happened and mark the first wrong step.
 
 ## Run your first task
@@ -16,7 +18,7 @@ The [hosted gym](https://mando-browser-gym.opalescentmanatee3.chatgpt.site/) run
 2. Choose a model and select **Run task**.
 3. Enter your tenant ID or Workday implementation sign-in URL. Sign in beside the hosted Chrome preview.
 4. Once Workday Home appears, enter the selected provider's API key and start the run. You only need a key for that provider.
-5. Watch the browser and step list. Select a **Query** step to inspect the JavaScript and its result. If the gym pauses for approval, inspect the proposed action before choosing **Allow once**. Keep the tab open so it can save the replay.
+5. Watch the browser and step list. A **Query** step shows the JavaScript and the returned data in the viewer. Select **Code** at any point afterward to inspect the latest query without moving the replay. Close it to see Chrome again. If the gym pauses for approval, inspect the proposed action before choosing **Allow once**. Keep the tab open so it can save the replay.
 
 Try this in a disposable tenant where you can restore the original theme.
 
@@ -71,7 +73,7 @@ The [web app](public/app.js) sends a task to the [site Worker](site/worker/index
 
 Each run gets a private [in-memory MCP server](workday.mjs). A fixed [Workday Web Services](https://community-content.workday.com/en-us/public/products/platform-and-product-extensions/soap-api-reference.html) client fetches one page of configuration references using the signed-in account. The model's JavaScript runs in an isolated QuickJS context with a 200 ms execution budget and 8 MiB memory limit. It has no network, filesystem or credential access. All edits happen in Chrome.
 
-For example, `source: "Organizations"`, `page: 1` and `code: "return records.filter(r => /sales/i.test(r.name))"` return matching names and IDs on that page. Other sources cover locations, job setup, schedules and frequencies. For tasks outside these reports, such as theme colors, `Tenant` verifies the tenant and organization count. The agent must inspect the actual setting in Chrome. There are at most 12 calls per run and 50 records per page. Web service access depends on tenant policy and account permissions.
+For example, `source: "Organizations"`, `page: 1` and `code: "return records.filter(r => /sales/i.test(r.name))"` return matching names and IDs on that page. Other sources cover locations, job setup, schedules and frequencies. For tasks outside these reports, such as theme colors, `Tenant` verifies the tenant and organization count. The agent must inspect the actual setting in Chrome. There are at most 12 calls per run and 50 records per page. The runner resolves the service region from the validated Workday sign-in or Home hostname, even when Home uses the shared implementation domain. Web service access depends on tenant policy and account permissions.
 
 The browser saves the [replay](public/history.js) and [human review](public/review.js) locally. The gym evaluates models. It does not train them automatically.
 

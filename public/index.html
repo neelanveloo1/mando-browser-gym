@@ -91,6 +91,13 @@
         <div id="screen">
           <div id="shot"><div id="image"></div><div id="liveImage"></div><i id="marker" hidden></i></div>
           <div id="wait" class="skeleton">Waiting for the first screen…</div>
+          <section id="codeStep" hidden aria-label="Workday code step">
+            <div class="bar"><strong id="queryName"></strong><button class="icon" name="toggleCode" aria-label="Close code"><img src="/icons/x.svg" alt=""></button></div>
+            <div class="queryBody" tabindex="0">
+              <h3>JavaScript</h3><pre id="sourceCode"></pre>
+              <h3>Result</h3><pre id="codeValue"></pre>
+            </div>
+          </section>
         </div>
         <div class="transport">
           <button class="icon" id="play"></button>
@@ -99,6 +106,7 @@
           <input id="seek" type="range" min="0" max="0" value="0" aria-label="Replay step">
           <span id="counter"></span>
           <button class="icon" id="speed" title="Playback speed">1×</button>
+          <button class="plain" id="toggleCode" hidden aria-controls="codeStep" aria-pressed="false" title="Show the latest Workday query"><img src="/icons/code-xml.svg" alt="">Code</button>
           <button class="icon" id="zoom" title="Full screen" aria-label="Full screen"><img src="/icons/maximize-2.svg" alt=""></button>
         </div>
         <div id="access" hidden></div>
@@ -110,10 +118,6 @@
         <div class="bar filter"><label><input id="actions" type="checkbox">Actions only</label><button id="latest" class="link"></button></div>
       </aside>
     </div>
-    <section id="codeStep" hidden aria-label="Workday code step">
-      <div><h3>JavaScript</h3><pre id="sourceCode"></pre></div>
-      <div><h3>Result</h3><pre id="codeValue"></pre></div>
-    </section>
     <div id="reports" hidden></div>
   </section>
 </main>
@@ -169,7 +173,8 @@
 </dialog>
 <dialog id="baseline" aria-labelledby="checkTitle">
   <h2 id="checkTitle">Check the starting state</h2>
-  <p>Models share this GMS tenant. Return to the starting screen and reverse any earlier edits before comparing runs.</p>
+  <p>Start each model on the same screen. Returning Home leaves earlier edits in place, so restore any changed settings before comparing results.</p>
+  <div id="startingScreen" aria-label="Current Workday screen"></div>
   <p id="tenantWarning" hidden></p>
   <button class="link" id="returnHome">Open Workday Home <img src="/icons/arrow-up-right.svg" alt=""></button>
   <div class="bar actions"><button id="cancel" name="close">Cancel</button><button id="confirmed" class="primary">I checked · Run task</button></div>

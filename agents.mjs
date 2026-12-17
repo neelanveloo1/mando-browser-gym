@@ -74,6 +74,8 @@ async function post(url, headers, body, signal) {
       throw new GymError('Anthropic declined the model or computer use configuration. Check this account’s access.')
     if (/too (?:many|large|long)|exceed|maximum|context length/i.test(reason))
       throw new GymError('Claude rejected the request size. The recorded steps are available for review.')
+    if (/thinking|prefix mismatch|signature/i.test(reason))
+      throw new GymError('Claude rejected the conversation history. The recorded steps are available for review.')
     if (/tool_result|tool_use|toolset/i.test(reason))
       throw new GymError('Claude rejected the computer tool history. The recorded steps are available for review.')
   }
@@ -162,6 +164,18 @@ function scaled(x, y) {
   )
   return { x: Math.floor((x * size.width) / 1000), y: Math.floor((y * size.height) / 1000) }
 }
+// Only translation errors are recoverable here. A dispatched action may already have changed Workday.
+async function decode(env, call, translate) {
+  try {
+    return translate()
+  } catch (error) {
+    if (!(error instanceof GymError)) throw error
+    const name = /^[a-z_]{1,40}$/.test(call.name) ? call.name : 'action'
+    const message = 'Skipped ' + name + ' · ' + error.message
+    await env.skip(message)
+    return { error: message }
+  }
+}
 export function gemActions(name, a) {
   switch (name) {
     case 'click':
@@ -190,7 +204,7 @@ export function gemActions(name, a) {
     case 'drag_and_drop':
       return [{ type: 'drag', path: [scaled(a.start_x, a.start_y), scaled(a.end_x, a.end_y)] }]
     default:
-      throw new GymError('Gemini requested an unsupported action. The gym stopped before executing it.')
+      throw new GymError('Unsupported browser action.')
   }
 }
 async function gemini(env, key) {
@@ -237,7 +251,9 @@ async function gemini(env, key) {
         })
         continue
       }
-      for (const action of gemActions(call.name, a)) await env.act(action)
+      const actions = await decode(env, call, () => gemActions(call.name, a))
+      if (actions.error) result.error = actions.error
+      else for (const action of actions) await env.act(action)
       result.url = env.url()
       body.input.push({
         type: 'function_result',
@@ -278,7 +294,7 @@ export function claudeAction(name, a, cursor) {
     case 'screenshot':
       return { type: 'screenshot' }
     default:
-      throw new GymError('Claude requested an unsupported action. The gym stopped before executing it.')
+      throw new GymError('Unsupported browser action.')
   }
 }
 async function claude(env, key) {
@@ -288,55 +304,70 @@ async function claude(env, key) {
     ['zoom', 'hold_key', 'left_mouse_down', 'left_mouse_up', 'middle_click'].map((k) => [k, { enabled: false }]),
   )
   let cursor = { x: 0, y: 0 }
-  // Keep the recent visual context and the entire action history. The gym
-  // independently saves every screen for the reviewer.
-  const observations = []
+  // Opus validates later reasoning against prior images. Keep each completed turn intact.
   const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
   const body = {
     model: models.claude.id,
     max_tokens: 4096,
-    // Opus 5.5 rejects forced tool_choice. Expose only the query until it succeeds or Workday declines.
-    tools: [{ name: tool.name, description: tool.description, input_schema: tool.parameters }],
+    // Opus binds its history to the same tool definitions on every turn.
+    tools: [
+      { name: tool.name, description: tool.description, input_schema: tool.parameters },
+      { type: 'computer_toolset_20260801', configs },
+    ],
     messages,
   }
-  let reminded = false
+  let reminders = 0
+  const first = 'Call workday_code before using the browser.'
   for await (const r of responses(env, 'https://api.anthropic.com/v1/messages', headers, body)) {
     requireThat(r.stop_reason !== 'max_tokens', 'Claude reached its token limit.')
     const calls = r.content.filter((b) => b.type === 'tool_use')
     if (!calls.length) {
-      if (env.checked || reminded || r.stop_reason !== 'end_turn') return outputText(r.content)
-      reminded = true
-      messages.push(
-        { role: 'assistant', content: r.content },
-        { role: 'user', content: 'Call workday_code first. Use Tenant for settings outside the listed reports.' },
-      )
+      if (env.checked || reminders++ || r.stop_reason !== 'end_turn') return outputText(r.content)
+      messages.push({ role: 'assistant', content: r.content }, { role: 'user', content: first })
       continue
     }
     messages.push({ role: 'assistant', content: r.content })
     const results = []
+    const needsQuery = !env.checked
     for (const call of calls) {
       if (call.name === tool.name && !call.toolset_name) {
         results.push({ type: 'tool_result', tool_use_id: call.id, content: await env.code(call.input) })
         continue
       }
       requireThat(call.toolset_name === 'computer', 'Unexpected toolset.')
+      if (needsQuery) {
+        results.push({
+          type: 'tool_result',
+          toolset_name: 'computer',
+          tool_use_id: call.id,
+          content: first,
+          is_error: true,
+        })
+        continue
+      }
       let content = 'OK'
       if (call.name === 'cursor_position') content = JSON.stringify([cursor.x, cursor.y])
       else {
-        const action = claudeAction(call.name, call.input, cursor)
+        const action = await decode(env, call, () => claudeAction(call.name, call.input, cursor))
+        if (action.error) {
+          results.push({
+            type: 'tool_result',
+            toolset_name: 'computer',
+            tool_use_id: call.id,
+            content: action.error,
+            is_error: true,
+          })
+          continue
+        }
         await env.act(action)
         if (action.x !== undefined) cursor = { x: action.x, y: action.y }
         if (action.path) cursor = action.path.at(-1)
         if (action.type === 'screenshot') content = [image()]
       }
-      const result = { type: 'tool_result', toolset_name: 'computer', tool_use_id: call.id, content }
-      results.push(result)
-      if (Array.isArray(content)) {
-        observations.push(result)
-        if (observations.length > 16) observations.shift().content = 'Earlier screenshot omitted.'
-      }
+      results.push({ type: 'tool_result', toolset_name: 'computer', tool_use_id: call.id, content })
     }
-    if (env.checked && body.tools.length === 1) body.tools.push({ type: 'computer_toolset_20260801', configs })
+    if (!env.checked && calls.every((c) => c.toolset_name === 'computer'))
+      requireThat(++reminders < 3, 'The model skipped the required Workday query. No browser actions were taken.')
     messages.push({ role: 'user', content: results })
   }
 }

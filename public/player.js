@@ -3,18 +3,20 @@ import * as recordings from './history.js'
 import { current, state } from './store.js'
 import { spendAt } from './ledger.js'
 
-let wanted,
+let codeOpen,
+  wanted,
   playing,
   speed = 1
 export let frame,
   following = true
 export function resetPlayer() {
   stopPlayback()
-  frame = wanted = undefined
+  frame = wanted = codeOpen = undefined
   following = true
   if (!current()) return
   emptyScreen('Waiting for the first screen…')
   $('codeStep').hidden = true
+  $('queryName').textContent = ''
   $('actions').checked = false
   $('steps').classList.remove('actionsOnly')
 }
@@ -25,18 +27,45 @@ function emptyScreen(message) {
   $('wait').hidden = false
   $('wait').textContent = message
 }
+// Display the query in the viewer. Opening it manually never seeks or pauses a live run.
+function queryPanel(r) {
+  const pending = following && typeof r.querying === 'object' && r.querying
+  const index = pending ? r.steps.length : r.steps.findLastIndex((s, i) => i < frame && s.type === 'code')
+  const query = pending || r.steps[index]
+  const panel = $('codeStep'),
+    button = $('toggleCode')
+  const auto = !!pending || index === frame - 1
+  if (!auto && codeOpen === false) codeOpen = undefined
+  button.hidden = !query
+  panel.hidden = !query || !!r.pending || !(codeOpen ?? auto)
+  button.setAttribute('aria-pressed', String(!panel.hidden))
+  if (panel.hidden) return
+  const title = 'Step ' + (index + 1) + ' · ' + query.action
+  if ($('queryName').textContent === title) return
+  $('queryName').textContent = title
+  $('sourceCode').textContent = query.code
+  let output = query.output || 'Waiting for Workday…'
+  if (query.output) {
+    try {
+      output = JSON.stringify(JSON.parse(output), null, 2)
+    } catch {}
+  }
+  $('codeValue').textContent = output
+  $('sourceCode').parentNode.scrollTop = 0
+}
+function toggleCode() {
+  codeOpen = $('codeStep').hidden
+  controls()
+  if (codeOpen) $('player').scrollIntoView({ block: 'nearest', behavior: reduced() ? 'instant' : 'smooth' })
+  else $('toggleCode').focus({ preventScroll: true })
+}
 function controls() {
   const r = current()
   if (!r) return
   const n = wanted ?? 0,
     max = r.frame ?? 0
   spendAt(r, frame)
-  const step = r.steps[frame - 1]
-  $('codeStep').hidden = step?.type !== 'code'
-  if (!$('codeStep').hidden) {
-    $('sourceCode').textContent = step.code
-    $('codeValue').textContent = step.output
-  }
+  queryPanel(r)
   $('play').disabled = $('seek').disabled = !max
   $('seek').max = max
   $('seek').value = n
@@ -142,6 +171,7 @@ function pause() {
   controls()
 }
 function jump(i, live = false) {
+  codeOpen = undefined
   pause()
   seek(i, live)
 }
@@ -174,7 +204,9 @@ function liveView() {
   const preview = $('connections').open && !$('preview').hidden
   const watching = run && !run.end && !run.pending && following && !playing
   const visible = state?.expires && !document.hidden
-  const target = visible && (preview ? $('previewImage') : watching ? $('liveImage') : null)
+  const target =
+    visible &&
+    ($('baseline').open ? $('startingScreen') : preview ? $('previewImage') : watching ? $('liveImage') : null)
   if (stream?.target === target) return
   clearTimeout(stream?.timer)
   stream?.target?.replaceChildren()
@@ -196,6 +228,7 @@ function liveView() {
   }
   tick()
 }
+$('baseline').addEventListener('close', liveView)
 document.addEventListener('visibilitychange', liveView)
 
 $('seek').oninput = (e) => jump(+e.target.value)
@@ -241,6 +274,8 @@ async function zoom() {
 }
 document.addEventListener('keydown', (e) => {
   const el = e.target
+  if (e.key === 'Escape' && current() && !$('codeStep').hidden && !document.querySelector('dialog[open]'))
+    return toggleCode()
   if (e.key === 'Escape') return leaveTheater()
   if (!current() || $('viewer').hidden || e.altKey || e.metaKey || e.ctrlKey) return
   if (document.querySelector('dialog[open]') || el.closest('input,select,textarea,[contenteditable]')) return
@@ -259,6 +294,7 @@ document.addEventListener('keydown', (e) => {
 })
 
 export const playback = {
+  toggleCode,
   prev: () => jump(advance(-1)),
   next: () => jump(advance(1)),
   speed(b) {
