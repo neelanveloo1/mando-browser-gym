@@ -1,17 +1,10 @@
 // Exercise the bundled Worker and actual D1 schema without provisioning browsers.
-import { uiModules } from '../../assets.mjs'
+import { uiModules } from '../../host/assets.mjs'
 import { readFileSync } from 'node:fs'
-import { DatabaseSync } from 'node:sqlite'
+import { DB } from './database.mjs'
+import worker from '../dist/server/index.js'
 import assert from 'node:assert/strict'
 
-const source = readFileSync('dist/server/index.js')
-const worker = (await import('data:text/javascript;base64,' + source.toString('base64'))).default
-const db = new DatabaseSync(':memory:')
-db.exec(readFileSync('drizzle/0000_browser.sql', 'utf8'))
-const DB = { prepare(sql) {
-  const query = db.prepare(sql)
-  return { bind: (...args) => ({ first: () => query.get(...args), run: () => query.run(...args) }) }
-}}
 const origin = 'https://gym.example'
 const env = { DB, GYM_BROKER:'test', LAUNCHER:'https://test.invalid/launch', BROWSER_UNTIL:Date.now()+60000 }
 const post = (path,cookie='',from=origin,body={}) => worker.fetch(new Request(origin+path,{
@@ -19,13 +12,14 @@ const post = (path,cookie='',from=origin,body={}) => worker.fetch(new Request(or
 }),env)
 const live = cookie => worker.fetch(new Request(origin+'/live.jpg',{headers:{cookie}}),env)
 const launches = new Set()
+let canStop = false
 const received = []
 globalThis.fetch = async (url, init) => {
   assert.equal(init.redirect,'manual')
   if (url===env.LAUNCHER) {
     assert.equal(init.headers.Authorization,'Bearer test')
     const {hash,end}=JSON.parse(init.body)
-    if (end) return Response.json({ended:launches.delete(hash)})
+    if (end) return Response.json({ended:canStop && launches.delete(hash)})
     launches.add(hash)
     return Response.json({endpoint:'https://'+hash+'.vercel.run'})
   }
@@ -85,6 +79,11 @@ assert.equal((await post('/signin',attach(second),origin,{...replay,sealed:token
 assert.equal((await post('/key',attach(second),origin,{model:'openai',sealed:modelToken})).status,400)
 assert.equal((await post('/key',attach(second),origin,{model:'example',sealed:token})).status,400)
 assert.equal(received.length,n)
+const retry = await post('/end',first)
+assert.equal(retry.status,503)
+assert(!retry.headers.has('set-cookie'))
+assert.equal(launches.size,2)
+canStop = true
 assert.equal((await post('/end', first)).status,200)
 assert.deepEqual(await (await post('/signin',attach(second),origin,replay)).json(),{})
 assert.deepEqual(await (await post('/key',attach(second),origin,{model:'claude',sealed:modelToken})).json(),{})
@@ -94,12 +93,16 @@ assert.match((await post('/forget',attach(second))).headers.get('set-cookie'),/^
 console.log('Verified saved login and keys, opt-out, rejection, tamper detection, scope and device isolation, reuse and forgetting.')
 assert.equal((await live(first)).status,410)
 assert.equal((await live(second)).status,200)
-await post('/end',second)
+await DB.prepare('UPDATE browser_session SET requests=? WHERE expires>0').bind(4800).run()
+assert.equal((await post('/state',second)).status,410)
+assert.equal(launches.size,0)
 for (let n=0;n<4;n++)await post('/end',await start())
 assert.equal((await post('/session')).status,429)
 assert.equal(launches.size,0)
 env.BROWSER_UNTIL=0
-assert.equal((await post('/state')).status,200)
+const state = await post('/state')
+assert.equal(state.status,200)
+assert.equal((await state.json()).hosted,true)
 assert.equal((await post('/session')).status,503)
 console.log('Verified same-origin launches, private frames, termination, concurrency, hourly limits and pilot expiry.')
 

@@ -86,7 +86,17 @@ export async function returnHome(page) {
 
 export async function openBrowser() {
   requireThat(tenant, 'Enter your GMS tenant in Connections.')
-  const browser = await chromium.launch({ headless: true, executablePath: process.env.GYM_CHROME || undefined })
+  const local = Boolean(process.send)
+  const launchOptions = process.env.GYM_CHROME
+    ? { executablePath: process.env.GYM_CHROME }
+    : local
+      ? { channel: 'chromium' }
+      : {}
+  const browser = await chromium.launch(launchOptions).catch(() => {
+    throw new GymError(
+      local ? 'Chromium could not start. Run npm run browser or check GYM_CHROME.' : 'Chrome could not start.',
+    )
+  })
   try {
     const context = await browser.newContext({
       viewport: size,

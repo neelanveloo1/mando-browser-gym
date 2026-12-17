@@ -338,3 +338,56 @@ for (const name of ['gemini', 'claude'])
     assert.equal(send.mock.callCount(), 1)
     assert.deepEqual(meter, [7])
   })
+
+for (const name of Object.keys(agents)) {
+  test(name + ' cancels queued input after a focus miss and resumes on the next response', async (t) => {
+    const [click, done] = replies[name]
+    const type = structuredClone(click)
+    if (name === 'openai') {
+      type.id = 'respType'
+      Object.assign(type.output[0], {
+        id: 'inputType',
+        call_id: 'type1',
+        actions: [
+          { type: 'type', text: 'query' },
+          { type: 'keypress', keys: ['Enter'] },
+        ],
+      })
+    }
+    if (name === 'gemini')
+      Object.assign(type.steps[0], { name: 'type', arguments: { text: 'query', press_enter: true } })
+    if (name === 'claude') {
+      Object.assign(type.content[0], { name: 'type', input: { text: 'query' } })
+      Object.assign(type.content[1], { name: 'key', input: { key: 'Return' } })
+    }
+    const sequence = [query(name, 'first'), type, click, done]
+    const requests = [],
+      events = []
+    t.mock.method(globalThis, 'fetch', async (_, init) => {
+      requests.push(JSON.parse(init.body))
+      return Response.json(sequence.shift())
+    })
+    const env = {
+      task: 'Search',
+      signal: new AbortController().signal,
+      png: () => Buffer.alloc(0),
+      url: () => '',
+      approve() {},
+      observe() {},
+      code() {
+        env.checked = true
+        return '{"value":1}'
+      },
+      act({ type }) {
+        events.push(type)
+        if (type === 'type') return { error: 'Typing skipped' }
+      },
+    }
+    assert.equal(await agents[name](env, 'fixture'), 'Done')
+    assert.deepEqual(
+      events.filter((type) => type !== 'screenshot'),
+      ['type', 'click'],
+    )
+    if (name !== 'openai') assert.match(JSON.stringify(requests[2]), /Typing skipped/)
+  })
+}

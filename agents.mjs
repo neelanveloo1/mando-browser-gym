@@ -98,19 +98,33 @@ const outputText = (blocks) =>
     .map((b) => b.text)
     .join(' ')
 
+// A skipped input invalidates dependent actions until the model sees a fresh screen.
+function batch(env) {
+  let failure
+  return async (action) => {
+    if (!failure) failure = (await env.act(action))?.error
+    return failure
+  }
+}
+
 async function openai(env, key) {
+  let act
   const client = new OpenAI({ apiKey: key, baseURL: 'https://api.openai.com/v1', timeout: 90000, maxRetries: 0 })
   // The SDK loop returns only its last response. Count every call on this client.
   const create = client.responses.create.bind(client.responses)
   client.responses.create = async (body, options) => {
     // Force only the opening query. The SDK reuses run parameters across turns.
     if (!env.checked) body = { ...body, tool_choice: { type: 'function', name: tool.name }, parallel_tool_calls: false }
+    act = batch(env)
     const response = await create(body, options)
     env.usage?.(response.usage)
     return response
   }
   const driver = Object.fromEntries(
-    ['click', 'double_click', 'keypress', 'type', 'move', 'scroll', 'drag', 'wait'].map((t) => [t, env.act]),
+    ['click', 'double_click', 'keypress', 'type', 'move', 'scroll', 'drag', 'wait'].map((t) => [
+      t,
+      (action) => act(action),
+    ]),
   )
   const image = (type) => ({ type, detail: 'original', image_url: 'data:image/png;base64,' + png(env) })
   driver.screenshot = async () => {
@@ -225,6 +239,7 @@ async function gemini(env, key) {
     if (!calls.length) return outputText(steps.filter((s) => s.type === 'model_output').flatMap((s) => s.content))
     body.previous_interaction_id = r.id
     body.input = []
+    const act = batch(env)
     for (const call of calls) {
       const a = call.arguments,
         check = a.safety_decision || call.safety_decision
@@ -253,7 +268,14 @@ async function gemini(env, key) {
       }
       const actions = await decode(env, call, () => gemActions(call.name, a))
       if (actions.error) result.error = actions.error
-      else for (const action of actions) await env.act(action)
+      else
+        for (const action of actions) {
+          const error = await act(action)
+          if (error) {
+            result.error = error
+            break
+          }
+        }
       result.url = env.url()
       body.input.push({
         type: 'function_result',
@@ -328,6 +350,7 @@ async function claude(env, key) {
     }
     messages.push({ role: 'assistant', content: r.content })
     const results = []
+    const act = batch(env)
     const needsQuery = !env.checked
     for (const call of calls) {
       if (call.name === tool.name && !call.toolset_name) {
@@ -349,17 +372,17 @@ async function claude(env, key) {
       if (call.name === 'cursor_position') content = JSON.stringify([cursor.x, cursor.y])
       else {
         const action = await decode(env, call, () => claudeAction(call.name, call.input, cursor))
-        if (action.error) {
+        const error = action.error || (await act(action))
+        if (error) {
           results.push({
             type: 'tool_result',
             toolset_name: 'computer',
             tool_use_id: call.id,
-            content: action.error,
+            content: error,
             is_error: true,
           })
           continue
         }
-        await env.act(action)
         if (action.x !== undefined) cursor = { x: action.x, y: action.y }
         if (action.path) cursor = action.path.at(-1)
         if (action.type === 'screenshot') content = [image()]

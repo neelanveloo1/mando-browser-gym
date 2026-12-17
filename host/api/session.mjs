@@ -1,6 +1,7 @@
 // The public site sends a session digest only. GMS and provider secrets never pass through this launcher.
 import { Sandbox } from '@vercel/sandbox'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
+import { runnerFiles } from '../assets.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 const port = 4242
 const allow = ['*.workday.com', '*.workdaycdn.com', '*.myworkdaycdn.com',
@@ -28,7 +29,7 @@ export default async function session(req, res) {
       resources:{vcpus:1},timeout:25*60*1000, region:'iad1'})
     phase='source'
     const dir = process.cwd()+'/runner'
-    await box.writeFiles(readdirSync(dir).map(path=>({path,content:readFileSync(dir+'/'+path)})))
+    await box.writeFiles(runnerFiles.map(path=>({path,content:readFileSync(dir+'/'+path)})))
     phase='browser'
     const check=await box.runCommand({cmd:'node',args:['--input-type=module','-e',
       "import {chromium} from 'playwright-core';const browser=await chromium.launch();await browser.close()"

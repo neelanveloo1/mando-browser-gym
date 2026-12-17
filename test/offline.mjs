@@ -1,0 +1,79 @@
+// Preloaded by the end-to-end test. Only the forked runner gets fake external services.
+import { chromium } from 'playwright-core'
+import assert from 'node:assert/strict'
+
+if (process.env.GYM_SESSION_HASH) {
+  let page
+  const launch = chromium.launch.bind(chromium)
+  chromium.launch = async (options) => {
+    const browser = await launch({ ...options, args: ['--host-resolver-rules=MAP * ~NOTFOUND'] })
+    const create = browser.newContext.bind(browser)
+    browser.newContext = async (options) => {
+      const context = await create(options)
+      context.on('page', (p) => {
+        page = p
+        p.route('**/*', (route) => {
+          const html = (body) => route.fulfill({ contentType: 'text/html', body })
+          switch (new URL(route.request().url()).pathname) {
+            case '/wday/authgwy/fixture/login.htmld':
+              return html(
+                '<script>location.replace("https://wd2-impl-identity.workday.com/wday/authgwy/fixture/upc/login")</script>',
+              )
+            case '/wday/authgwy/fixture/upc/login':
+              return html(`<label>Username<input name="username"></label><label>Password<input type="password"></label>
+                <button onclick="if (document.querySelector('[name=username]').value==='fixture' && document.querySelector('[type=password]').value==='fixture-password') location.href='https://wd2-impl.workday.com/fixture/d/home.htmld'">Sign In</button>`)
+            case '/fixture/d/home.htmld':
+              return html(`<input placeholder="Search"><h1>Tenant theme</h1>
+                <button style="position:absolute;left:30px;top:140px;width:140px;height:60px"
+                  onclick="localStorage.theme='Blue';location.reload()">Apply blue</button>
+                <p id="current"></p><script>current.textContent=localStorage.theme||'Green'</script>`)
+            default:
+              return route.abort()
+          }
+        })
+      })
+      return context
+    }
+    return browser
+  }
+  let turn = 0
+  globalThis.fetch = async (url, init) => {
+    if (url === 'https://wd2-impl-services1.workday.com/ccx/service/fixture/Human_Resources/v43.0') {
+      assert.match(init.body, /Get_Organizations_Request/)
+      return new Response(`<Envelope><Body><Get_Organizations_Response>
+        <Response_Results><Total_Results>12</Total_Results><Total_Pages>1</Total_Pages></Response_Results>
+        <Response_Data><Organization><Organization_Reference Descriptor="Test"/></Organization></Response_Data>
+        </Get_Organizations_Response></Body></Envelope>`)
+    }
+    assert.equal(url, 'https://api.anthropic.com/v1/messages')
+    assert.equal(init.headers['x-api-key'], 'fixture-only-key')
+    assert.doesNotMatch(init.body, /fixture-password|fixture-only-key/)
+    const reply = (block) =>
+      Response.json({
+        usage: { input_tokens: 10000, output_tokens: 1000 },
+        stop_reason: block.type === 'text' ? 'end_turn' : 'tool_use',
+        content: [block],
+      })
+    switch (turn++ % 3) {
+      case 0:
+        return reply({
+          type: 'tool_use',
+          id: 'q1',
+          name: 'workday_code',
+          input: { source: 'Tenant', page: 1, code: 'return total' },
+        })
+      case 1:
+        assert.match(JSON.parse(init.body).messages.at(-1).content[0].content, /"value":12/)
+        return reply({
+          type: 'tool_use',
+          toolset_name: 'computer',
+          name: 'left_click',
+          id: 'c1',
+          input: { coordinate: [80, 165] },
+        })
+      case 2:
+        assert.equal(await page.locator('#current').innerText(), 'Blue')
+        return reply({ type: 'text', text: 'Verified blue after reload.' })
+    }
+  }
+}

@@ -77,7 +77,7 @@ async function action(path, data) {
             ? 'Ready'
             : 'Sign in'
       return {
-        hosted: true,
+        hosted: !process.send,
         supportsCode: true,
         models,
         workday,
@@ -153,7 +153,8 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET') {
       if (path === '/live.jpg') {
-        const image = await liveFrame()
+        // A navigation or teardown may interrupt a preview. The player polls again.
+        const image = await liveFrame().catch(() => null)
         return image ? send(res, 'image/jpeg', image) : res.writeHead(204).end()
       }
       if (!/^\/[a-f0-9-]{36}-\d+\.png$/.test(path)) return res.writeHead(404).end()
@@ -178,12 +179,17 @@ const server = http.createServer(async (req, res) => {
     )
   }
 })
-server.listen(Number(process.env.PORT || 4242), '0.0.0.0', () => console.log('Browser session ready'))
+// Local runners report a private ephemeral port to their parent over IPC.
+if (process.send) {
+  server.listen(0, '127.0.0.1', () => process.send(server.address().port))
+  process.once('disconnect', shutdown)
+} else server.listen(Number(process.env.PORT || 4242), '0.0.0.0', () => console.log('Browser session ready'))
 async function shutdown() {
+  server.close()
   keys.clear()
   active?.control.abort()
   await session?.browser.close()
-  server.close()
+  if (process.send) process.exit(0)
 }
 process.once('SIGINT', shutdown)
 process.once('SIGTERM', shutdown)

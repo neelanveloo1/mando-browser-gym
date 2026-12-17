@@ -1,6 +1,6 @@
 import { setTenant } from '../browser.mjs'
 setTenant('example_dpt1')
-import test from 'node:test'
+import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,11 +8,12 @@ import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { agents } from '../agents.mjs'
 
+const dir = mkdtempSync(join(tmpdir(), 'mando-gym-test-'))
+process.env.GYM_DATA = dir
+after(() => rmSync(dir, { recursive: true, force: true }))
+const gym = await import('../gym.mjs')
+
 test('missed input is inert, a changed frame requires fresh consent, and Back executes once', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'mando-gym-test-'))
-  process.env.GYM_DATA = dir
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const gym = await import('../gym.mjs')
   let view = 'condition',
     count = 0,
     clicks = 0
@@ -36,7 +37,8 @@ test('missed input is inert, a changed frame requires fresh consent, and Back ex
     assert.equal(env.checked, false)
     await env.code({ source: 'Tenant', page: 1, code: 'return total' })
     assert.equal(env.checked, true)
-    await env.act({ type: 'type', text: 'ignored text' })
+    const skipped = await env.act({ type: 'type', text: 'ignored text' })
+    assert.match(skipped.error, /Typing skipped/)
     await env.act({ type: 'click', x: 4, y: 10 })
     await env.act({ type: 'click', button: 'back' })
     return 'done'
@@ -71,3 +73,44 @@ test('missed input is inert, a changed frame requires fresh consent, and Back ex
   assert(gym.needsBaseline())
   assert.throws(() => gym.start({ task: 'again', model: 'openai' }, page, 'fixture'), /starting state/)
 })
+
+for (const phase of ['approval capture', 'final readiness check', 'step limit']) {
+  test('no dispatch after ' + phase, { timeout: 4000 }, async (t) => {
+    let checking = false,
+      clicks = 0
+    const stop = () => gym.decide(gym.active.r.id, null, true)
+    const page = {
+      isClosed: () => false,
+      frames: () => [],
+      url: () => 'https://impl.workday.com/example_dpt1/d/home.htmld',
+      screenshot() {
+        if (checking && phase === 'approval capture') stop()
+        return Buffer.from('page')
+      },
+      evaluate(_, point) {
+        if (point) {
+          checking = true
+          return { label: 'Settings' }
+        }
+        if (checking && phase === 'final readiness check') stop()
+        return true
+      },
+      mouse: { click: () => clicks++ },
+    }
+    t.mock.method(agents, 'openai', async (env) => {
+      await env.code({ source: 'Tenant', page: 1, code: 'return total' })
+      if (phase === 'approval capture') {
+        checking = true
+        await env.approve('Review')
+      }
+      if (phase === 'step limit') gym.active.r.steps.length = 340
+      await env.act({ type: 'click', x: 10, y: 12 })
+    })
+    gym.start({ task: 'Inspect', model: 'openai', baseline: true }, page, 'fixture', async () => ({ total: 1 }))
+    while (gym.active) await wait(10, undefined, { signal: t.signal })
+    const [run] = gym.runs
+    assert.equal(clicks, 0)
+    assert.equal(run.pending, undefined)
+    assert.equal(run.error, phase === 'step limit' ? 'Step limit reached.' : 'Stopped by reviewer.')
+  })
+}

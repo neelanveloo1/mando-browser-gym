@@ -11,3 +11,12 @@ dist/
 *.key
 *.csv
 *.zip
+
+# Deployment secrets and local recordings
+.dev.vars*
+*.sqlite*
+*.har
+*.webm
+runs/
+playwright-report/
+test-results/

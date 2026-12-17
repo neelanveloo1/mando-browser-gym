@@ -10,7 +10,22 @@ export let state,
   recordingProblem = false
 let selected,
   serial = 0
+// A live runner still sends finished attempts until expiry. Do not save them again in another tab.
 const hiddenRuns = new Set()
+const deletionKey = 'gym.deleted'
+function syncDeletions(value) {
+  if (!value) return
+  const { expires, ids } = JSON.parse(value)
+  if (expires > Date.now()) {
+    for (const id of ids) {
+      if (!hiddenRuns.has(id) && recordings.available) recordings.remove(id).catch(storageProblem)
+      hiddenRuns.add(id)
+    }
+  }
+}
+globalThis.addEventListener?.('storage', (event) => {
+  if (event.key === deletionKey) syncDeletions(event.newValue)
+})
 
 export function select(id) {
   selected = id
@@ -47,7 +62,7 @@ async function openArchive() {
   try {
     await recordings.open()
     known = localStorage.getItem('gym.visited') === '1'
-    for (const id of JSON.parse(sessionStorage.getItem('deletedReplays') || '[]')) hiddenRuns.add(id)
+    syncDeletions(localStorage.getItem(deletionKey))
   } catch {
     storageProblem()
   }
@@ -91,8 +106,13 @@ export async function removeRun(key) {
   await recordings.remove(key)
   hiddenRuns.add(key)
   try {
-    sessionStorage.setItem('deletedReplays', JSON.stringify([...hiddenRuns]))
-  } catch {}
+    localStorage.setItem(
+      deletionKey,
+      JSON.stringify({ expires: state.expires || Date.now() + 60_000, ids: [...hiddenRuns] }),
+    )
+  } catch {
+    storageProblem()
+  }
 }
 
 export async function saveReview(r, draft) {

@@ -1,4 +1,4 @@
-// USD per million tokens at standard API prices, 2026-12-15. Links in README.
+// Estimated USD per million tokens, 2026-12-15.
 // Columns: fresh input, output, cache read, short write, long write.
 const prices = {
   'claude-opus-5-5': [4, 20, 0.2, 5, 8],

@@ -10,10 +10,12 @@ import { openWorkday } from './workday.mjs'
 
 export const root = process.env.GYM_DATA || mkdtempSync(tmpdir() + '/mando-gym-')
 mkdirSync(root, { recursive: true, mode: 0o700 })
+const checkBudget = (r) => requireThat(r.steps.length < 340, 'Step limit reached.')
 export const runs = []
 export const needsBaseline = () => runs.some((r) => r.steps.length)
 // The same step object drives live progress and the saved browser replay.
 function append(r, step) {
+  checkBudget(r)
   const m = r.meter
   if (m?.responses > m?.missing) step.spend = m.usd
   if (m?.missing) step.partial = true
@@ -54,7 +56,6 @@ export function start({ task, model, baseline }, page, key, read) {
 }
 async function run(r, page, key, session, read) {
   const { signal } = session.control
-  const budget = 340
   const timeout = setTimeout(() => session.control.abort('limit'), 20 * 60 * 1000)
   let screen,
     mcp,
@@ -81,6 +82,7 @@ async function run(r, page, key, session, read) {
   async function observe() {
     signal.throwIfAborted()
     const img = await grab()
+    signal.throwIfAborted()
     if (!screen || !screen.equals(img)) {
       if (screen) append(r, { action: 'Screen updated', at: Date.now(), type: 'observe' })
       frame(img, r.steps.length)
@@ -91,6 +93,8 @@ async function run(r, page, key, session, read) {
   async function approve(action, where, refreshed = false) {
     signal.throwIfAborted()
     const before = await observe()
+    signal.throwIfAborted()
+    checkBudget(r)
     r.pending = { action, where, refreshed, token: randomUUID() }
     await new Promise((resolve, reject) => {
       const cancel = () => reject(new GymError('Stopped'))
@@ -104,24 +108,22 @@ async function run(r, page, key, session, read) {
     delete r.pending
     // Discard the original approval if a Workday widget repainted in the meantime.
     if (!before.equals(await observe())) {
-      requireThat(r.steps.length < budget, 'Screen kept changing. No action taken.')
       return approve(action, where, true)
     }
   }
   async function skip(action) {
     requireQuery()
     signal.throwIfAborted()
-    requireThat(r.steps.length < budget, 'Step limit reached.')
     const img = await grab()
+    signal.throwIfAborted()
     append(r, { type: 'blocked', action, at: Date.now() })
     frame(img, r.steps.length)
-    return img
+    return { error: action }
   }
   // Every adapter enters here before a mouse or keyboard action reaches Chrome.
   async function act(a) {
     requireQuery()
     signal.throwIfAborted()
-    requireThat(r.steps.length < budget, 'Step limit reached.')
     requireThat(await ready(page), 'Session ended or left the selected tenant.')
     // Back and Forward are navigation requests, never undo or a replay of an input.
     const combo = a.type === 'keypress' && Array.isArray(a.keys) ? a.keys.join('+').toLowerCase() : ''
@@ -147,8 +149,8 @@ async function run(r, page, key, session, read) {
       await approve(info.action, info.where)
       requireThat(JSON.stringify(info) === JSON.stringify(await target()), 'Target changed during review.')
     }
-    signal.throwIfAborted()
     requireThat(await ready(page), 'Session ended or left the selected tenant.')
+    signal.throwIfAborted()
     const step = {
       at: Date.now(),
       type: history ? 'history' : a.type,
@@ -167,7 +169,6 @@ async function run(r, page, key, session, read) {
     const img = await grab()
     delete step.uncertain
     frame(img, r.steps.length)
-    return img
   }
   try {
     await observe()
@@ -178,8 +179,9 @@ async function run(r, page, key, session, read) {
       },
       code: async (args) => {
         signal.throwIfAborted()
-        requireThat(r.steps.length < budget, 'Step limit reached.')
+        checkBudget(r)
         requireThat(await ready(page), 'Session ended or left the selected tenant.')
+        signal.throwIfAborted()
         const source = typeof args?.source === 'string' ? ' · ' + args.source.slice(0, 60).replaceAll('_', ' ') : ''
         const code = typeof args?.code === 'string' ? args.code.slice(0, 2500) : ''
         r.querying = { action: 'Querying' + source, code }

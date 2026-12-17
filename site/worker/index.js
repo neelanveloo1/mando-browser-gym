@@ -13,7 +13,7 @@ const encode = b=>Array.from(new Uint8Array(b), x=>x.toString(16).padStart(2,'0'
 const digest = async id=>encode(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('Bearer '+id)))
 const methods=new Set(['/state','/start','/key','/connect','/signin','/decision','/home','/disconnect','/end','/forget'])
 const expired = () => json({expired:true,error:'Session ended. Start a fresh browser to continue.'},410,cookie('',0))
-const enabled = env => !!env.GYM_BROKER && !!env.LAUNCHER && Date.now() < Number(env.BROWSER_UNTIL)
+const enabled = env => !!env.launch || (!!env.GYM_BROKER && !!env.LAUNCHER && Date.now() < Number(env.BROWSER_UNTIL))
 
 // The device holds both halves. Only the Worker sees the HttpOnly key.
 const deviceCookie = (key) => cookie(key, key ? 31536000 : 0, 'gym-device')
@@ -43,12 +43,15 @@ async function credential(req,path) {
 }
 
 async function broker(env,hash,end=false){
+  if(env.launch)return env.launch(hash,end)
   const r=await fetch(env.LAUNCHER,{
     method:'POST', redirect:'manual', headers:{Authorization:'Bearer '+env.GYM_BROKER,'Content-Type':'application/json'},
     body:JSON.stringify({hash,end})
   })
   if (!r.ok)throw Error('Launcher HTTP '+r.status)
-  return r.json()
+  const data=await r.json()
+  if(!end && !/^https:\/\/[a-z0-9-]+\.vercel\.run$/.test(data.endpoint))throw Error()
+  return data
 }
 async function create(env) {
   if(!enabled(env))return fail('Hosted browsers are offline.',503)
@@ -65,7 +68,6 @@ async function create(env) {
   if(!reserved)return fail('The pilot has reached its browser limit. Saved runs are still available.',429)
   try{
     const {endpoint}=await broker(env,hash)
-    if(!/^https:\/\/[a-z0-9-]+\.vercel\.run$/.test(endpoint))throw Error()
     await env.DB.prepare('UPDATE browser_session SET endpoint=? WHERE hash=?').bind(endpoint,hash).run()
     return json({expires},200,cookie(id,Math.max(1, Math.floor((expires-Date.now())/1000))))
   }catch(error){
@@ -89,19 +91,21 @@ async function route(req,env) {
   if(path==='/forget')return json({},200,deviceCookie(''))
   const id=req.headers.get('Cookie')?.match(/(?:^|; *)__Host-gym=([0-9a-f]{64})(?:;|$)/)?.[1]
   if(!id){
-    if(path==='/state')return json({...initial,enabled:enabled(env)})
+    if(path==='/state')return json({...initial,hosted:!env.launch,enabled:enabled(env)})
     if(path==='/session')return create(env)
     return expired()
   }
   const hash=await digest(id)
-  const session=await env.DB.prepare('UPDATE browser_session SET requests=requests+1 WHERE hash=? AND expires>? AND requests<4800 RETURNING endpoint,expires').bind(hash,Date.now()).first()
+  const session=await env.DB.prepare('UPDATE browser_session SET requests=requests+1 WHERE hash=? AND expires>? RETURNING endpoint,expires,requests').bind(hash,Date.now()).first()
   if(!session?.endpoint)return expired()
-  if(path==='/session')return json({expires:session.expires})
-  if(path==='/end'){
-    await env.DB.prepare('UPDATE browser_session SET expires=0,endpoint=NULL WHERE hash=?').bind(hash).run()
+  if(path==='/end' || session.requests>4800){
+    // Keep a retry path until the launcher confirms that the browser has stopped.
     const stopped=await broker(env,hash,true).catch(()=>null)
-    return json({ended:true,stopped:!!stopped?.ended},200,cookie('',0))
+    if(!stopped?.ended)return fail('Could not confirm that the browser stopped. Try End session again.',503)
+    await env.DB.prepare('UPDATE browser_session SET expires=0,endpoint=NULL WHERE hash=?').bind(hash).run()
+    return path==='/end'?json({ended:true,stopped:true},200,cookie('',0)):expired()
   }
+  if(path==='/session')return json({expires:session.expires})
   if(Number(req.headers.get('Content-Length'))>20000)return fail('Request too large.',413)
   let connection
   if (path==='/signin' || path==='/key') {
@@ -110,7 +114,7 @@ async function route(req,env) {
   }
   const res=await fetch(session.endpoint+path,{
     method:req.method,redirect:'manual',headers:{Authorization:'Bearer '+id,'Content-Type':'application/json'},
-    body:frame?undefined:connection?.body ?? req.body
+    duplex:'half',body:frame?undefined:connection?.body ?? req.body
   })
   if(res.status===403||res.status===404||res.status===410)return expired()
   if(frame && res.status===204)return new Response(null,{status:204,headers})

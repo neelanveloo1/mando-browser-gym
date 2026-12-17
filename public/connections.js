@@ -83,7 +83,7 @@ export function updateConnections() {
       ? 'Stop the run to edit connections.'
       : state.expires
         ? (ready ? 'Signed in · ' : 'Private browser · ') + $('sessionClock').textContent
-        : 'Private Chrome on Vercel. Your session expires in 25 minutes.'
+        : (state.hosted ? 'Private Chrome on Vercel' : 'Local Chromium') + ' · 25-minute session'
   $('continue').disabled = locked || state.enabled === false
   if (stage !== previous) {
     if (previous) clearFields()

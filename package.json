@@ -8,7 +8,9 @@
   "scripts": {
     "build": "node host/prepare.mjs && node site/scripts/build.mjs",
     "test": "node --test test/*.test.mjs && npm run build && cd site && node scripts/validate-artifact.mjs && node scripts/session-test.mjs",
-    "start": "node server.mjs"
+    "browser": "playwright-core install chromium --no-shell",
+    "start": "node site/scripts/build.mjs && node local.mjs",
+    "test:e2e": "node site/scripts/build.mjs && node --test test/local.e2e.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.0",

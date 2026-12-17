@@ -1,12 +1,12 @@
 // Build the Sites Worker from an explicit allowlist of the gym's UI assets.
 import {readFileSync as read, writeFileSync as write, mkdirSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
-import {uiModules} from '../../assets.mjs'
+import {uiModules} from '../../host/assets.mjs'
 import {models} from '../../agents.mjs'
 
 process.chdir(fileURLToPath(new URL('..',import.meta.url)))
 const modules='../node_modules/'
-const initial = {models, hosted:true, workday:'Connect', tenant:'', connected:[], runs:[]}
+const initial = {models, workday:'Connect', tenant:'', connected:[], runs:[]}
 const html=read('../public/index.html','utf8')
 const assets={
   '/':['text/html; charset=utf-8',html],
