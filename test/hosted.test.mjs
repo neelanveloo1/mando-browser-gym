@@ -1,0 +1,91 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import http from 'node:http'
+import { chromium } from 'playwright-core'
+import { Readable } from 'node:stream'
+
+// Exercise the private VM request handler without opening a port or launching a browser.
+test('the runner rejects other sessions and only reports key presence', async (t) => {
+  let handle
+  t.mock.method(http, 'createServer', (handler) => {
+    handle = handler
+    return { listen() {} }
+  })
+  const token = 'Bearer fixture-session'
+  process.env.GYM_SESSION_HASH = createHash('sha256').update(token).digest('hex')
+  await import('../server.mjs')
+  assert.equal(process.env.GYM_SESSION_HASH, undefined)
+
+  async function post(url, data = {}, authorization = token) {
+    const req = Object.assign(Readable.from([JSON.stringify(data)]), {
+      url,
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+    })
+    const res = {
+      setHeader() {},
+      writeHead(status) {
+        this.status = status
+        return this
+      },
+      end(body) {
+        if (body) this.data = JSON.parse(body)
+      },
+    }
+    await handle(req, res)
+    return res
+  }
+  const key = 'example-only-not-real',
+    model = 'claude'
+  assert.equal((await post('/key', { key, model }, 'Bearer other')).status, 403)
+  assert.equal((await post('/key', { key, model: 'constructor' })).status, 400)
+  assert.equal((await post('/key', { key, model })).status, 200)
+  const state = await post('/state')
+  assert.deepEqual(state.data.connected, [model])
+  assert(!JSON.stringify(state.data).includes(key))
+  assert.equal((await post('/state', {}, '')).status, 403)
+  assert.equal((await post('/grade')).status, 400)
+  const legacy = await post('/start', { model, explore: true, task: 'Check settings' })
+  assert.match(legacy.data.error, /Refresh/)
+  const retired = await post('/start', { model, practice: true, task: 'old tab' })
+  assert.match(retired.data.error, /Refresh/)
+  assert.equal((await post('/start', { model, task: 'Read settings' })).status, 400)
+  assert.equal((await post('/key', { model, key: '' })).status, 200)
+  assert.deepEqual((await post('/state')).data.connected, [])
+
+  const opened = []
+  let closed = 0
+  t.mock.method(chromium, 'launch', async () => ({
+    async newContext() {
+      const page = {
+        on() {},
+        setDefaultTimeout() {},
+        goto(url) {
+          opened.push(url)
+        },
+        isClosed: () => false,
+        url: () => opened.at(-1),
+      }
+      return { on() {}, route() {}, newPage: () => page }
+    },
+    close() {
+      closed++
+    },
+  }))
+  assert.equal((await post('/connect', { tenant: 'first' })).status, 200)
+  assert.equal((await post('/connect', { tenant: 'second' })).status, 400)
+  assert.equal((await post('/disconnect')).status, 200)
+  assert.equal(closed, 1)
+  assert.equal((await post('/connect', { tenant: 'second' })).status, 200)
+  assert.equal((await post('/state')).data.tenant, 'second')
+  const stale = await post('/start', { tenant: 'first', task: 'Inspect settings', model })
+  assert.match(stale.data.error, /tenant changed/)
+  assert.deepEqual(
+    opened.map((u) => new URL(u).pathname),
+    ['/wday/authgwy/first/login.htmld', '/wday/authgwy/second/login.htmld'],
+  )
+  assert.equal((await post('/signin', { tenant: 'first' })).status, 400)
+  assert.equal((await post('/disconnect')).status, 200)
+  assert.equal(closed, 2)
+})

@@ -1,0 +1,142 @@
+import { $, html, icon, logo, esc, enter } from './dom.js'
+import { sameTask, unscored } from './runs.js'
+import { ids, state } from './store.js'
+import { badge, badges, count, label, names, namespace, stat, status, time } from './display.js'
+import { charge, checkpoint, settlement, usage } from './ledger.js'
+import { controls, following, liveView, resetPlayer, seek, wanted } from './player.js'
+import { review, reviewState } from './review.js'
+
+let mounted
+export function expandPrompt(b) {
+  const expanded = $('prompt').classList.toggle('expanded')
+  b.textContent = expanded ? 'Show less' : 'Show more'
+  b.setAttribute('aria-expanded', expanded)
+}
+
+function mount(r) {
+  html($('retry'), 'Reuse task' + icon('arrow-up-right'))
+  $('prompt').textContent = r.task
+  $('prompt').classList.remove('expanded')
+  $('expand').setAttribute('aria-expanded', 'false')
+  $('expand').textContent = 'Show more'
+  fitPrompt()
+  $('meta').textContent = namespace(r) + '   /   ' + time(r)
+  $('steps').replaceChildren()
+  $('reports').hidden = true
+  $('reports').replaceChildren()
+  for (const animation of $('detail').getAnimations()) animation.cancel()
+  enter($('detail'), 260)
+}
+function fitPrompt() {
+  const p = $('prompt')
+  if (!p.classList.contains('expanded')) $('expand').hidden = p.scrollHeight <= p.clientHeight + 1
+}
+window.addEventListener('resize', fitPrompt)
+
+function renderTabs(r) {
+  const attempts = state.runs.filter((t) => sameTask(r, t))
+  const tabs = ids()
+    .map((id) => {
+      const t = id === r.model ? r : attempts.find((t) => t.model === id)
+      if (!t)
+        return `<button class="vacant" name="retry" value="${id}" title="Try with ${label({ model: id })}">${logo(id)}${names[id]}${icon('plus')}</button>`
+      return `<button name="openRun" value="${t.id}" title="${label(t)} · ${badges[status(t)]}" aria-pressed="${t.id === r.id}">${logo(id)}<span>${names[id]}</span>${badge(t)}</button>`
+    })
+    .join('')
+  html($('tabs'), tabs)
+  const prev = attempts.filter((t) => t.model === r.model)
+  $('attempt').hidden = prev.length < 2
+  const options = prev.map((t, i) => {
+    const when = t.id === r.id ? '' : ' · ' + time(t)
+    return `<option value="${t.id}">Run ${prev.length - i} · ${badges[status(t)]}${when}</option>`
+  })
+  html($('attempt'), options.join(''))
+  $('attempt').value = r.id
+
+  return prev
+}
+
+function renderFailure(r, prev) {
+  const prior = prev.find((t) => t.id !== r.id && t.steps.length)
+  const stopped = r.error === 'Stopped by reviewer.'
+  const quota = status(r) === 'quota'
+  const title = stopped ? 'Run stopped' : label(r) + (quota ? ' has no available quota' : ' couldn’t start')
+  const connected = state.workday === 'Ready' && r.tenant === state.tenant
+  const message = stopped
+    ? 'Stopped before the first action.'
+    : quota && connected
+      ? 'Google declined the first request. Workday is still connected. Use a key from a project with quota or try the same task with another model.'
+      : r.error
+  let recovery = prior ? `<button name="openRun" value="${prior.id}">View previous replay</button>` : ''
+  recovery += `<button id="replaceKey" name="retry">Change ${esc(state.models[r.model].company)} key</button>`
+  for (const id of ids())
+    if (id !== r.model) recovery += `<button name="retry" value="${id}">${logo(id)}Try ${names[id]}</button>`
+  html(
+    $('terminal'),
+    `${icon('circle-alert')}<h2>${title}</h2><p>${esc(message)}</p><small>No actions taken · Unscored · ${esc(charge(r))}</small>
+      <div class="row">${recovery}</div>`,
+  )
+}
+
+function renderSteps(r) {
+  const steps = $('steps')
+  for (let i = Math.max(0, steps.children.length - 2); i <= r.steps.length; i++) {
+    const s = r.steps[i - 1]
+    let b = steps.children[i]
+    if (!b) {
+      b = document.createElement('button')
+      b.name = 'step'
+      b.value = i
+      b.tabIndex = -1
+      b.classList.toggle('quiet', ['observe', 'screenshot', 'wait', 'move'].includes(s?.type))
+      b.classList.toggle('skipped', s?.type === 'blocked')
+      steps.append(b)
+    }
+    b.disabled = !Number.isInteger(r.frame) || i > r.frame
+    const title = (s?.action || 'Starting screen') + (s?.uncertain ? (r.end ? ' · Unverified' : ' …') : '')
+    b.title = title + (s ? ' · ' + checkpoint(r, i) : '')
+    html(b, `<small>${String(i).padStart(2, '0')}</small><span>${esc(title)}</span>`)
+  }
+}
+
+export function renderDetail(r) {
+  if (mounted !== r?.id) {
+    mounted = r?.id
+    resetPlayer()
+    if (r) mount(r)
+  }
+  if (!r) return liveView()
+  const prev = renderTabs(r)
+  const none = !!r.end && (!Number.isInteger(r.frame) || unscored(r))
+  $('terminal').hidden = !none
+  $('viewer').hidden = none
+  $('grade').hidden = !r.end || none
+  $('watch').hidden = !r.end || none || !r.frame
+  $('stop').hidden = !!r.end
+  $('runCost').title = usage(r) || settlement(r)?.source || 'View run costs'
+
+  if (none) {
+    liveView()
+    return renderFailure(r, prev)
+  }
+  html($('grade'), (r.review ? 'View grade' : 'Grade run') + icon('arrow-down'))
+  html($('status'), badge(r))
+  $('count').textContent = count(r.steps.length, 'step')
+  $('metrics').textContent = stat(r)
+  renderSteps(r)
+  const steps = $('steps')
+  if (r.end && !$('reports').children.length) {
+    $('reports').innerHTML = review(r)
+    $('reports').hidden = false
+    reviewState(r)
+  }
+  if (r.end) {
+    const wrong = steps.children[r.review?.wrong]
+    if (wrong !== steps.querySelector('.wrong')) {
+      steps.querySelector('.wrong')?.classList.remove('wrong')
+      wrong?.classList.add('wrong')
+    }
+  }
+  if (following && Number.isInteger(r.frame) && wanted !== r.frame) return seek(r.frame, true)
+  controls()
+}

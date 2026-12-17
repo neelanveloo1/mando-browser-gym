@@ -1,0 +1,103 @@
+// Server state is replaced on each poll. Import these live bindings instead of
+// retaining references to individual runs between requests.
+import * as recordings from './history.js'
+import { openDevice } from './device.js'
+export { available as archive } from './history.js'
+import { notice } from './dom.js'
+
+export let state,
+  known = false,
+  recordingProblem = false
+let selected,
+  serial = 0
+const hiddenRuns = new Set()
+
+export function select(id) {
+  selected = id
+}
+export const ids = () => Object.keys(state.models)
+export const current = () => findRun(selected)
+export const findRun = (id) => state?.runs.find((r) => r.id === id)
+export const running = () => state?.runs.find((r) => !r.end)
+
+export async function api(path, data = {}, retryState = true) {
+  const res = await fetch('/' + path, {
+    method: 'POST',
+    body: JSON.stringify(data),
+    headers: { 'Content-Type': 'application/json' },
+  })
+  const value = await res.json()
+  if (value.expired && path === 'state' && retryState) return api('state', {}, false)
+  if (value.expired && path === 'end') return
+  if (value.error) throw Error(value.error)
+  return value
+}
+export async function exitSession(end = false) {
+  await recordings.finish()
+  if (end) await api('end')
+  if (location.hash === '#new') history.replaceState(null, '', '#runs')
+  location.reload()
+}
+
+function storageProblem() {
+  if (!recordingProblem) notice('Could not save the full replay. Check browser storage before ending this session.')
+  recordingProblem = true
+}
+async function openArchive() {
+  try {
+    await recordings.open()
+    known = localStorage.getItem('gym.visited') === '1'
+    for (const id of JSON.parse(sessionStorage.getItem('deletedReplays') || '[]')) hiddenRuns.add(id)
+  } catch {
+    storageProblem()
+  }
+}
+
+function mergeArchive() {
+  state.runs = state.runs.filter((r) => !hiddenRuns.has(r.id))
+  if (recordings.available) for (const run of state.runs) recordings.capture(run)?.catch(storageProblem)
+  if (!known && state.workday === 'Ready') {
+    known = true
+    try {
+      localStorage.setItem('gym.visited', '1')
+    } catch {}
+  }
+  recordings.merge(state)
+}
+
+export async function provision() {
+  const session = await api('session')
+  ++serial
+  state.expires = session.expires
+}
+
+export async function loadState() {
+  const seq = ++serial,
+    next = await api('state')
+  if (seq !== serial) return
+  if (state?.expires && !next.expires) {
+    await recordings.finish()
+    if (seq !== serial) return
+  }
+  const first = !state
+  state = next
+
+  if (first && typeof window !== 'undefined') await Promise.all([openArchive(), openDevice().catch(() => {})])
+  mergeArchive()
+  return first
+}
+
+export async function removeRun(key) {
+  await recordings.remove(key)
+  hiddenRuns.add(key)
+  try {
+    sessionStorage.setItem('deletedReplays', JSON.stringify([...hiddenRuns]))
+  } catch {}
+}
+
+export async function saveReview(r, draft) {
+  const review = { ...draft, wrong: draft.verdict === 'fail' ? draft.wrong : null, at: Date.now() }
+  await recordings.grade(r, review)
+  const run = findRun(r.id)
+  if (run) run.review = review
+}

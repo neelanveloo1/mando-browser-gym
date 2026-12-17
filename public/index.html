@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Browser Gym · Mando</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="/icons/circle-dot.svg">
+</head>
+<body>
+<header><nav>
+  <button id="home" aria-label="Browser Gym home">
+    <svg width="93" height="21" viewBox="0 0 370 80" fill="#111" aria-hidden="true">
+      <g stroke="#111" stroke-width="6.76" fill="none" stroke-linecap="round">
+        <path d="M33.8 3.4a37.2 37.2 0 0 0 0 73.2M47.3 3.4a37.2 37.2 0 0 1 0 73.2M17.8 33.2a23.7 23.7 0 0 1 45.5 0M17.8 46.8a23.7 23.7 0 0 0 45.5 0"/>
+        <circle cx="40.56" cy="40" r="10.14"/>
+      </g>
+      <path d="M101.346 64.4666V10.8748H101.416L130.031 51.4535L125.693 50.474L154.238 10.8748H154.378V64.4666H144.233V33.7528L144.863 39L127.442 63.767H127.302L109.391 39L111.14 34.1726V64.4666H101.346ZM159.082 64.4666L182.31 10.9448H182.87L206.097 64.4666H194.344L179.511 26.8264L186.858 21.7891L169.087 64.4666H159.082ZM174.964 45.8564H190.426L193.994 54.3919H171.815L174.964 45.8564ZM256.911 66.5655L217.871 31.3041L220.88 32.9832L221.09 64.4666H210.805V10.9448H211.225L249.425 46.0663L247.186 45.0868L246.976 12.9737H257.191V66.5655H256.911ZM267.653 64.4666V12.9737H283.045C288.222 12.9737 292.63 13.7433 296.268 15.2825C299.906 16.8217 302.821 18.874 305.013 21.4393C307.252 24.0046 308.885 26.8731 309.911 30.0447C310.937 33.2164 311.45 36.4114 311.45 39.6297C311.45 43.4543 310.75 46.9059 309.351 49.9842C307.998 53.016 306.133 55.6279 303.754 57.8201C301.375 59.9656 298.623 61.6214 295.498 62.7875C292.373 63.9069 289.062 64.4666 285.563 64.4666H267.653ZM277.798 54.6718H283.814C286.38 54.6718 288.712 54.3453 290.811 53.6923C292.91 52.9926 294.705 51.9898 296.198 50.6839C297.737 49.3779 298.903 47.7454 299.696 45.7864C300.536 43.7808 300.955 41.4954 300.955 38.9301C300.955 35.5718 300.396 32.8433 299.276 30.7444C298.203 28.5988 296.851 26.943 295.218 25.777C293.633 24.6109 292 23.818 290.321 23.3982C288.642 22.9318 287.219 22.6986 286.053 22.6986H277.798V54.6718Z"/>
+      <ellipse cx="342" cy="38.75" rx="21.1" ry="21.35" stroke="#111" stroke-width="10.55" fill="none"/>
+    </svg>
+    <span class="mono">Browser Gym</span>
+  </button>
+  <div class="row"><button id="active" aria-label="View active run" hidden></button><button id="past"><img src="/icons/history.svg" alt="">Past runs</button><button id="costs" aria-label="Run costs">Costs</button><small id="sessionClock" hidden></small><button id="settings" aria-label="Connections"><span class="dot" id="connectionDot"></span><span id="sessionLabel">Connections</span><img src="/icons/sliders-horizontal.svg" alt=""></button></div>
+</nav></header>
+<main>
+  <div id="offline" role="alert" hidden>Connection lost. Reconnecting to the hosted browser…</div>
+  <div id="loading" class="skeleton"></div>
+  <section class="bar libraryTop" id="workspaceTop" hidden>
+    <h1 id="libraryTitle" tabindex="-1"><span id="pageTitle">Past runs</span> <span id="runCount"></span></h1>
+    <small id="workspaceStatus"></small>
+    <div class="row">
+      <button id="newTask" name="compose" class="primary"><img src="/icons/plus.svg" alt="">New task</button>
+      <button id="cancelTask" name="past" hidden><img src="/icons/x.svg" alt="">Close task</button>
+    </div>
+  </section>
+  <section id="lobby" hidden>
+    <div class="hero">
+      <div class="intro" id="intro">
+        <h1>What should the agent do <em>in Workday?</em></h1>
+        <p></p>
+      </div>
+      <div class="taskBox">
+        <div class="composer">
+          <div class="bar">
+            <div class="row choices">
+              <button id="tenant" class="plain" name="settings" title="Connections"></button>
+              <small id="editHint">Can save changes</small>
+            </div>
+            <button id="mic" class="plain" aria-pressed="false" aria-label="Dictate a task" title="Dictate a task"><img src="/icons/mic.svg" alt=""><span>Dictate</span></button>
+          </div>
+          <textarea id="task" aria-label="Describe your task" rows="3" maxlength="2000" spellcheck="true" placeholder="What should the agent configure in Workday?"></textarea>
+          <div class="bar bottom">
+            <div class="picker"><span class="plain" id="modelChoice" aria-hidden="true"></span><select id="models" aria-label="Model"></select></div>
+            <button class="primary" id="run" title="Run task (⌘ or Ctrl + Enter)">Run task <img src="/icons/arrow-up-right.svg" alt=""></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section id="library" hidden aria-label="Past runs">
+    <h2 id="stackTitle" hidden>Past runs</h2>
+    <button id="activeRun" name="active" hidden></button>
+    <div class="bar libraryTools" id="libraryTools">
+      <div class="switch" id="runFilters" aria-label="Filter runs"></div>
+      <div class="row"><label class="search"><img src="/icons/search.svg" alt=""><input type="search" id="findTask" aria-label="Search tasks and tenants" placeholder="Search runs"></label>
+        <select id="findModel" aria-label="Filter by model"><option value="">All models</option><option value="claude">Claude</option><option value="openai">OpenAI</option><option value="gemini">Gemini</option></select>
+      </div>
+    </div>
+    <div id="runList" aria-label="Recorded attempts"></div>
+    <div class="bar libraryFoot">
+      <small id="storageNote">Replays and grades stay in this browser profile. Clearing site data removes them.</small>
+    </div>
+  </section>
+  <section id="detail" hidden>
+    <div class="bar trail">
+      <button id="back" name="past" class="link"><img src="/icons/arrow-left.svg" alt="">Past runs</button>
+      <small id="meta"></small>
+      <button id="retry" class="link">Reuse task <img src="/icons/arrow-up-right.svg" alt=""></button>
+    </div>
+    <div class="heading"><h1 id="prompt" tabindex="-1"></h1><button class="link" id="expand" aria-controls="prompt" aria-expanded="false" hidden>Show more</button></div>
+    <div class="toolbar"><div id="tabs" class="row"></div><div class="row tools">
+      <select id="attempt" aria-label="Attempt" hidden></select>
+      <button id="stop" name="decision"><img src="/icons/square.svg" alt="">Stop run</button>
+      <button id="watch" name="play" hidden>Watch replay</button>
+      <button class="primary" id="grade" hidden>Review <img src="/icons/arrow-down.svg" alt=""></button>
+    </div></div>
+    <div id="terminal" hidden></div>
+    <div id="viewer">
+      <section id="player" aria-label="Run replay">
+        <div id="screen">
+          <div id="shot"><div id="image"></div><div id="liveImage"></div><i id="marker" hidden></i></div>
+          <div id="wait" class="skeleton">Waiting for the first screen…</div>
+        </div>
+        <div class="transport">
+          <button class="icon" id="play"></button>
+          <button class="icon" id="prev" title="Previous (←)" aria-label="Previous"><img src="/icons/chevron-left.svg" alt=""></button>
+          <button class="icon" id="next" title="Next (→)" aria-label="Next"><img src="/icons/chevron-right.svg" alt=""></button>
+          <input id="seek" type="range" min="0" max="0" value="0" aria-label="Replay step">
+          <span id="counter"></span>
+          <button class="icon" id="speed" title="Playback speed">1×</button>
+          <button class="icon" id="zoom" title="Full screen" aria-label="Full screen"><img src="/icons/maximize-2.svg" alt=""></button>
+        </div>
+        <div id="access" hidden></div>
+      </section>
+      <aside>
+        <div class="bar summary"><div><b id="count"></b><small id="metrics"></small></div><div id="status"></div></div>
+        <button id="runCost" name="costs" class="plain"></button>
+        <div id="steps" aria-label="Recorded steps"></div>
+        <div class="bar filter"><label><input id="actions" type="checkbox">Actions only</label><button id="latest" class="link"></button></div>
+      </aside>
+    </div>
+    <div id="reports" hidden></div>
+  </section>
+</main>
+<dialog id="deleteDialog" aria-labelledby="deleteTitle">
+  <h2 id="deleteTitle">Delete this replay?</h2>
+  <p id="deleteTask"></p><small>Removes the recording, cost entry and grade from this browser. Workday and provider billing are unchanged.</small>
+  <div class="bar actions"><button id="keepRun" name="close">Cancel</button><button id="deleteRun" class="primary">Delete replay</button></div>
+</dialog>
+<dialog id="ledger" aria-labelledby="costTitle">
+  <div class="bar"><h2 id="costTitle">Run costs</h2><button id="closeLedger" name="close" class="icon" aria-label="Close costs"><img src="/icons/x.svg" alt=""></button></div>
+  <div id="totals"></div>
+  <div id="charges"></div>
+  <p>USD estimates use reported tokens and standard API prices. Untracked attempts are excluded. Missing responses, discounts, retries and account terms can affect the provider bill.</p>
+</dialog>
+<dialog id="connections" aria-labelledby="connectTitle">
+  <div class="bar"><h2 id="connectTitle">Connections</h2><button id="close" class="icon" aria-label="Close"><img src="/icons/x.svg" alt=""></button></div>
+  <div id="accounts">
+    <div class="hostFlow">
+      <section id="preview" hidden>
+        <div class="bar windowTop"><span class="row"><img src="/icons/lock-keyhole.svg" alt=""><span id="tenantAddress"></span></span><small id="liveStatus">Opening…</small></div>
+        <div class="previewScreen skeleton"><span>Opening your private browser…</span><div id="previewImage"></div></div>
+      </section>
+      <section id="setupPanel">
+        <div id="progress" class="row"></div>
+        <details class="taskSummary" id="taskSummaryBox" hidden>
+          <summary><span id="taskSummary"></span><img src="/icons/chevron-down.svg" alt=""></summary>
+          <p></p>
+        </details>
+        <div id="tenantStep" class="hostFields">
+          <label>Workday GMS tenant<input id="wdTenant" placeholder="Tenant ID or sign-in URL" maxlength="2048" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+          <small>Use an implementation tenant with test data.</small>
+        </div>
+        <form id="signInStep" class="hostFields" method="post" hidden>
+          <label>Workday username<input id="wdUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+          <label>Password<input id="wdPass" name="password" type="password" autocomplete="current-password"></label>
+          <small>Your login is used only to sign in to Workday. The model never sees this screen.</small>
+        </form>
+        <div id="modelStep" class="hostFields" hidden>
+          <label>Run with<select id="hostModel"></select></label>
+          <label id="hostKeyLabel"><span></span><input id="hostKey" type="password" autocomplete="off" placeholder="Paste your key" spellcheck="false"></label>
+          <div class="bar" id="keySaved"><small>Key connected</small><button id="removeKey">Remove key</button></div>
+          <small id="providerTerms"></small>
+          <small id="archiveHint" hidden>Browser storage unavailable. Replays expire with this session.</small>
+        </div>
+        <label id="rememberRow" hidden><input type="checkbox" id="remember"><span>Remember on this device<small>Anyone using this browser profile can use saved connections.</small></span></label>
+        <div id="privacy" class="row" role="status"><img src="/icons/shield-check.svg" alt=""><span id="hostStatus"></span></div>
+        <button class="link" id="forgetDevice" hidden>Forget this device</button>
+        <div id="hostEnd" class="bar" hidden><button id="disconnect" class="link">Switch tenant</button><button id="endSession" class="link">End session</button></div>
+      </section>
+    </div>
+  </div>
+  <div class="bar actions"><button id="done" name="close">Cancel</button><button id="continue" class="primary">Run task</button></div>
+</dialog>
+<dialog id="baseline" aria-labelledby="checkTitle">
+  <h2 id="checkTitle">Check the starting state</h2>
+  <p>Models share this GMS tenant. Return to the starting screen and reverse any earlier edits before comparing runs.</p>
+  <p id="tenantWarning" hidden></p>
+  <button class="link" id="returnHome">Open Workday Home <img src="/icons/arrow-up-right.svg" alt=""></button>
+  <div class="bar actions"><button id="cancel" name="close">Cancel</button><button id="confirmed" class="primary">I checked · Run task</button></div>
+</dialog>
+<div id="notice" role="status" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

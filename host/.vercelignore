@@ -1,0 +1,7 @@
+.env*
+.vercel
+.git
+node_modules
+**/node_modules
+**/.gym
+**/.DS_Store

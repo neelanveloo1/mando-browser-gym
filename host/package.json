@@ -1,0 +1,8 @@
+{
+  "name": "mando-gym-sessions",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vercel/sandbox": "5.3.1"
+  }
+}

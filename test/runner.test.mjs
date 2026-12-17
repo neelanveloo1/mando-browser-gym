@@ -1,0 +1,61 @@
+import { setTenant } from '../browser.mjs'
+setTenant('example_dpt1')
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
+import { agents } from '../agents.mjs'
+
+test('missed input is inert, a changed frame requires fresh consent, and Back executes once', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mando-gym-test-'))
+  process.env.GYM_DATA = dir
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const gym = await import('../gym.mjs')
+  let view = 'condition',
+    count = 0,
+    clicks = 0
+  const page = {
+    isClosed: () => false,
+    frames: () => [],
+    url: () => 'https://wd2-impl.workday.com/example_dpt1/d/' + view + '.htmld',
+    evaluate: (_, point) => (point === undefined ? true : { editable: false, label: 'Remove' }),
+    mouse: { click: async () => clicks++ },
+    screenshot: async () => Buffer.from(view),
+    goBack: async () => {
+      count++
+      view = 'process'
+    },
+  }
+  t.mock.method(agents, 'openai', async (env) => {
+    await env.act({ type: 'type', text: 'ignored text' })
+    await env.act({ type: 'click', x: 4, y: 10 })
+    await env.act({ type: 'click', button: 'back' })
+    return 'done'
+  })
+  const id = gym.start({ task: 'inspect', model: 'openai' }, page, 'fixture')
+  const [r] = gym.runs
+  async function until(ok) {
+    for (let n = 0; n < 300 && !ok(); n++) await wait(10)
+    assert(ok())
+  }
+  await until(() => r.pending)
+  assert.equal(r.steps[0].type, 'blocked')
+  assert(!JSON.stringify(r).includes('ignored text'))
+  const stale = r.pending.token
+  page.screenshot = async () => Buffer.from('redrawn ' + view)
+  gym.decide(id, stale)
+  await until(() => r.pending?.refreshed)
+  assert.throws(() => gym.decide(id, stale), /expired/)
+  assert.equal(count, 0)
+  assert.equal(clicks, 0)
+  gym.decide(id, r.pending.token)
+  await until(() => r.end)
+  assert.equal(count, 1)
+  assert.equal(clicks, 1)
+  assert.equal(r.result, 'done')
+  assert.equal(r.steps.at(-1).type, 'history')
+  assert(gym.needsBaseline())
+  assert.throws(() => gym.start({ task: 'again', model: 'openai' }, page, 'fixture'), /starting state/)
+})

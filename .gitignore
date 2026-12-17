@@ -1,0 +1,13 @@
+node_modules/
+.env*
+.gym/
+*.log
+.DS_Store
+dist/
+.vercel/
+.wrangler/
+.openai/
+*.pem
+*.key
+*.csv
+*.zip

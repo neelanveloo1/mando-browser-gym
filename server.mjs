@@ -1,0 +1,183 @@
+// One isolated VM per session. The site owns the cookie and serves all public assets.
+import http from 'node:http'
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { tenant, setTenant, parseTenant, openBrowser, ready, returnHome, requireThat, GymError } from './browser.mjs'
+import { loginPage, signIn } from './session.mjs'
+import { runs, active, start, decide, root, needsBaseline } from './gym.mjs'
+import { models } from './agents.mjs'
+
+const gate = process.env.GYM_SESSION_HASH
+if (!/^[a-f0-9]{64}$/.test(gate)) throw Error('A hosted browser session is required.')
+delete process.env.GYM_SESSION_HASH
+const keys = new Map()
+let session,
+  opening = false,
+  attempts = 0,
+  bytesLeft = 300 * 1024 * 1024
+
+async function connect(path, data) {
+  requireThat(!active && !opening, 'Wait for the current session.')
+  opening = true
+  try {
+    if (path === '/disconnect') {
+      await session?.browser.close()
+      session = undefined
+      return
+    }
+    const chosen = parseTenant(data.tenant || tenant)
+    const page = session?.page
+    if (path === '/connect') {
+      if (page && !page.isClosed()) {
+        requireThat(chosen === tenant, 'Disconnect before switching tenants.')
+        return
+      }
+      await session?.browser.close()
+      setTenant(chosen)
+      session = await openBrowser()
+      return
+    }
+    requireThat(page && !page.isClosed() && chosen === tenant, 'Connect the selected tenant first.')
+    if (path === '/home') await returnHome(page)
+    else {
+      requireThat(attempts < 3, 'Start a fresh browser after three sign-in attempts.')
+      attempts++
+      await signIn(page, data)
+    }
+    await page
+      .locator(
+        'input[placeholder="Search"], [aria-label="Search Workday"], [role=searchbox], [data-automation-id="globalSearchInput"]',
+      )
+      .first()
+      .waitFor({ timeout: 20000 })
+    requireThat(await ready(page), 'Workday has not reached Home yet.')
+  } catch (error) {
+    if (error instanceof GymError) throw error
+    throw new GymError('Could not open Workday. Check the browser and try again.')
+  } finally {
+    opening = false
+    delete data.password
+  }
+}
+
+async function action(path, data) {
+  const page = session?.page
+  switch (path) {
+    case '/state': {
+      const workday = opening
+        ? 'Opening'
+        : !page || page.isClosed()
+          ? 'Connect'
+          : (await ready(page))
+            ? 'Ready'
+            : 'Sign in'
+      return {
+        hosted: true,
+        models,
+        workday,
+        tenant,
+        connected: [...keys.keys()],
+        runs,
+        needsBaseline: needsBaseline(),
+      }
+    }
+    case '/connect':
+    case '/signin':
+    case '/home':
+    case '/disconnect':
+      return connect(path, data)
+    case '/key': {
+      requireThat(!active, 'Finish the current run first.')
+      const { model } = data
+      requireThat(typeof model === 'string' && Object.hasOwn(models, model), 'Unknown provider.')
+      const key = String(data.key || '').trim()
+      if (!key) keys.delete(model)
+      else {
+        requireThat(/^[!-~]{12,1024}$/.test(key), 'Enter a valid API key.')
+        keys.set(model, key)
+      }
+      return
+    }
+    case '/start':
+      // Never silently give an older tab more authority than its controls advertise.
+      requireThat(
+        !data.practice && !Object.hasOwn(data, 'explore'),
+        'Refresh the gym before starting a task. Agents can now save changes in GMS.',
+      )
+      requireThat(!opening && !active, 'Wait for the current session.')
+      requireThat(runs.length < 6, 'This browser has reached its run limit.')
+      requireThat(data.tenant === tenant, 'The connected tenant changed. Check it before running this task.')
+      requireThat((await ready(page)) && page === session?.page && !opening, 'Connect Workday first.')
+      return { id: start(data, page, keys.get(data.model)) }
+    case '/decision':
+      return decide(data.id, data.token, data.stop)
+    default:
+      throw new GymError('Unsupported operation.')
+  }
+}
+
+async function liveFrame() {
+  const page = session?.page
+  if (!page || page.isClosed() || (!loginPage(page.url()) && !(await ready(page)))) return
+  // This masked preview never enters recorded steps or provider inputs.
+  return page.screenshot({
+    type: 'jpeg',
+    quality: 68,
+    timeout: 3000,
+    caret: 'hide',
+    mask: [page.locator('input[type=password],input[autocomplete=one-time-code],input[autocomplete=current-password]')],
+    maskColor: '#e8ecf0',
+  })
+}
+function send(res, type, body) {
+  if ((bytesLeft -= Buffer.byteLength(body)) < 0)
+    return res
+      .writeHead(429, { 'Content-Type': 'application/json' })
+      .end('{"error":"This session reached its transfer limit."}')
+  res.writeHead(200, { 'Content-Type': type }).end(body)
+}
+
+const server = http.createServer(async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  const token = req.headers.authorization || ''
+  const hash = createHash('sha256').update(token).digest()
+  if (!token.startsWith('Bearer ') || !timingSafeEqual(hash, Buffer.from(gate, 'hex'))) return res.writeHead(403).end()
+  const path = req.url
+  try {
+    if (req.method === 'GET') {
+      if (path === '/live.jpg') {
+        const image = await liveFrame()
+        return image ? send(res, 'image/jpeg', image) : res.writeHead(204).end()
+      }
+      if (!/^\/[a-f0-9-]{36}-\d+\.png$/.test(path)) return res.writeHead(404).end()
+      return send(res, 'image/png', readFileSync(root + path))
+    }
+    if (req.method !== 'POST') return res.writeHead(405).end()
+    requireThat(req.headers['content-type'] === 'application/json', 'Expected JSON.')
+    let body = ''
+    for await (const chunk of req.setEncoding('utf8')) {
+      body += chunk
+      requireThat(body.length < 16384, 'Request too long.')
+    }
+    const data = JSON.parse(body)
+    body = ''
+    const result = await action(path, data)
+    send(res, 'application/json', JSON.stringify(result ?? {}))
+  } catch (error) {
+    res.writeHead(400, { 'Content-Type': 'application/json' }).end(
+      JSON.stringify({
+        error: error instanceof GymError ? error.message : 'Unable to complete this request.',
+      }),
+    )
+  }
+})
+server.listen(Number(process.env.PORT || 4242), '0.0.0.0', () => console.log('Browser session ready'))
+async function shutdown() {
+  keys.clear()
+  active?.control.abort()
+  await session?.browser.close()
+  server.close()
+}
+process.once('SIGINT', shutdown)
+process.once('SIGTERM', shutdown)

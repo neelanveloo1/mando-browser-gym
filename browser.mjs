@@ -1,0 +1,325 @@
+import { chromium } from 'playwright-core'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+// The service allows one active tenant. The route guard and the sign-in
+// driver both use the validated ID. We never navigate to an arbitrary URL.
+export let tenant = ''
+export let login = ''
+export function parseTenant(input) {
+  const msg = 'Use a GMS tenant ID or the HTTPS Workday implementation login URL.'
+  requireThat(typeof input === 'string' && input.length <= 2048, msg)
+  let id = input.trim()
+  if (id.startsWith('https://')) {
+    let u
+    try {
+      u = new URL(id)
+    } catch {
+      throw new GymError(msg)
+    }
+    const path = /^\/wday\/authgwy\/([A-Za-z0-9_-]+)\/(?:login\.htmld|upc\/login)$/.exec(u.pathname)
+    requireThat(
+      !u.username && !u.password && !u.port && /^(?:wd\d+-)?impl(?:-identity)?\.workday\.com$/.test(u.hostname) && path,
+      msg,
+    )
+    id = path[1]
+  }
+  requireThat(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(id), msg)
+  return id
+}
+export function setTenant(input) {
+  tenant = parseTenant(input)
+  login = 'https://impl.workday.com/wday/authgwy/' + tenant + '/login.htmld?returnTo=/' + tenant + '/d/home.htmld'
+}
+export const size = { width: 1280, height: 800 }
+export class GymError extends Error {}
+export function requireThat(ok, msg) {
+  if (!ok) throw new GymError(msg)
+}
+export function inTenant(url) {
+  try {
+    const { protocol, hostname, port, pathname, username, password } = new URL(url)
+    return (
+      !!tenant &&
+      protocol === 'https:' &&
+      !port &&
+      !username &&
+      !password &&
+      /^(?:wd\d+-)?impl(?:-services[0-9]*)?\.workday\.com$/.test(hostname) &&
+      pathname.startsWith('/' + tenant + '/') &&
+      !/authgwy|login|signin|logout|%2f|%5c/i.test(pathname)
+    )
+  } catch {
+    return false
+  }
+}
+export async function ready(page) {
+  if (!page || page.isClosed()) return false
+  if (!inTenant(page.url())) return false
+  try {
+    for (const f of page.frames()) {
+      if (
+        await f
+          .locator('input[type=password],input[autocomplete=one-time-code],input[autocomplete=current-password]')
+          .count()
+      )
+        return false
+    }
+    return await page.evaluate(
+      () =>
+        document.readyState !== 'loading' &&
+        document.body.innerText.trim().length > 8 &&
+        !/Sign In to Your Account|verify your identity|Enter your password/i.test(document.body.innerText),
+    )
+  } catch {
+    return false
+  }
+}
+// The page stays inside the same non-persistent Chrome context. No cookies or
+// passwords are exported to disk, returned to the UI or passed to a provider.
+export async function returnHome(page) {
+  requireThat(await ready(page), 'Open the Workday session and sign in.')
+  const target = new URL('/' + tenant + '/d/home.htmld', page.url())
+  requireThat(inTenant(target.href), 'Unexpected Workday tenant.')
+  await page.goto(target.href, { waitUntil: 'domcontentloaded', timeout: 30000 })
+  await page.bringToFront()
+}
+
+export async function openBrowser() {
+  requireThat(tenant, 'Enter your GMS tenant in Connections.')
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.GYM_CHROME || undefined })
+  try {
+    const context = await browser.newContext({
+      viewport: size,
+      deviceScaleFactor: 1,
+      acceptDownloads: false,
+      serviceWorkers: 'block',
+      permissions: [],
+    })
+    const page = await context.newPage()
+    context.on('page', (p) => {
+      if (p !== page) p.close().catch(() => {})
+    })
+    page.on('dialog', (d) => d.dismiss().catch(() => {}))
+    page.on('download', (d) => d.cancel().catch(() => {}))
+    page.setDefaultTimeout(7000)
+    await context.route('**/*', async (route) => {
+      const r = route.request(),
+        u = new URL(r.url())
+      const allowed =
+        u.protocol === 'https:' && !u.port && /\.(?:workday\.com|workdaycdn\.com|myworkdaycdn\.com)$/.test(u.hostname)
+      if (!allowed) return route.abort()
+      if (
+        r.isNavigationRequest() &&
+        !r.frame().parentFrame() &&
+        !inTenant(u.href) &&
+        !(
+          /^((wd\d+-)?impl(-identity)?)\.workday\.com$/.test(u.hostname) &&
+          u.pathname.startsWith('/wday/authgwy/' + tenant + '/')
+        )
+      )
+        return route.abort()
+      return route.continue()
+    })
+    await page.goto(login, { waitUntil: 'domcontentloaded', timeout: 45000 })
+    return { browser, page }
+  } catch (e) {
+    await browser.close()
+    throw e
+  }
+}
+
+export async function capture(page) {
+  requireThat(await ready(page), 'Sign in to the GMS tenant in the gym window. Login pages are excluded from runs.')
+  const url = page.url()
+  const png = await page.screenshot({ type: 'png', scale: 'css', caret: 'hide', timeout: 8000 })
+  requireThat(
+    page.url() === url && (await ready(page)),
+    'The page changed during capture. Check the browser before trying again.',
+  )
+  return png
+}
+
+export function point(p) {
+  requireThat(
+    p &&
+      Number.isInteger(p.x) &&
+      Number.isInteger(p.y) &&
+      p.x >= 0 &&
+      p.y >= 0 &&
+      p.x < size.width &&
+      p.y < size.height,
+    'The model pointed outside the screen.',
+  )
+  return [p.x, p.y]
+}
+const aliases = {
+  return: 'Enter',
+  enter: 'Enter',
+  tab: 'Tab',
+  ctrl: 'Control',
+  control: 'Control',
+  cmd: 'Control',
+  meta: 'Control',
+  super: 'Control',
+  shift: 'Shift',
+  esc: 'Escape',
+  escape: 'Escape',
+  space: 'Space',
+  backspace: 'Backspace',
+  delete: 'Delete',
+  home: 'Home',
+  end: 'End',
+  pageup: 'PageUp',
+  pagedown: 'PageDown',
+  up: 'ArrowUp',
+  down: 'ArrowDown',
+  left: 'ArrowLeft',
+  right: 'ArrowRight',
+  arrowup: 'ArrowUp',
+  arrowdown: 'ArrowDown',
+  arrowleft: 'ArrowLeft',
+  arrowright: 'ArrowRight',
+}
+export function chord(keys) {
+  requireThat(Array.isArray(keys) && keys.length > 0 && keys.length <= 3, 'Unsupported key combination.')
+  const combo = keys
+    .map((k) => (Object.hasOwn(aliases, String(k).toLowerCase()) ? aliases[k.toLowerCase()] : String(k).toLowerCase()))
+    .join('+')
+  requireThat(
+    /^(?:(?:Control\+)?Shift\+)?(Enter|Tab|Escape|Space|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right)|[a-z0-9])$/.test(
+      combo,
+    ) || /^Control\+(a|z|ArrowLeft|ArrowRight|Home|End)$/.test(combo),
+    'The gym blocked a browser or system shortcut.',
+  )
+  return process.platform === 'darwin' ? combo.replace(/^Control\+/, 'Meta+') : combo
+}
+export async function describe(page, a) {
+  let where = null
+  if (['click', 'double_click', 'triple_click', 'move', 'scroll'].includes(a.type)) where = point(a)
+  if (a.type === 'drag') {
+    requireThat(Array.isArray(a.path) && a.path.length >= 2 && a.path.length <= 120, 'Invalid drag path.')
+    for (const p of a.path) point(p)
+    where = point(a.path[0])
+  }
+  const info = await page.evaluate((pos) => {
+    const raw = pos ? document.elementFromPoint(...pos) : document.activeElement
+    const e =
+      raw?.closest(
+        'button,a,input,textarea,select,[role=button],[role=tab],[role=link],[role=menuitem],[contenteditable=true]',
+      ) || raw
+    if (!e) return {}
+    const label = (
+      e.getAttribute('aria-label') ||
+      e.getAttribute('placeholder') ||
+      e.labels?.[0]?.innerText ||
+      e.innerText ||
+      e.title ||
+      ''
+    )
+      .trim()
+      .replace(/\s+/g, ' ')
+      .slice(0, 72)
+    return {
+      label,
+      editable: e.matches(
+        'textarea,input:not([type=button],[type=submit],[type=checkbox],[type=radio],[type=file]),[contenteditable=true]',
+      ),
+      sensitive:
+        e.matches('input[type=password],input[type=file]') ||
+        /password|passcode|one.time code|verification code/i.test(label),
+      role: e.getAttribute('role') || e.tagName,
+    }
+  }, where)
+  const { type } = a,
+    label = info.label || (where ? '(' + where.join(', ') + ')' : '')
+  requireThat(!info.sensitive, 'Credential entry and file access are disabled.')
+  requireThat(type === 'keypress' || !a.keys?.length, 'Modified pointer actions are disabled.')
+  let action
+  switch (type) {
+    case 'screenshot':
+      action = 'Check screen'
+      break
+    case 'wait':
+      action = 'Wait for page'
+      break
+    case 'move':
+      action = 'Hover over ' + label
+      break
+    case 'scroll':
+      action = 'Scroll ' + ((a.scroll_y || a.scroll_x) < 0 ? 'up or left' : 'down or right')
+      break
+    case 'drag':
+      action = 'Drag from ' + label
+      break
+    case 'click':
+    case 'double_click':
+    case 'triple_click':
+      requireThat(!a.button || ['left', 'right'].includes(a.button), 'Unsupported mouse button.')
+      action =
+        (a.button === 'right'
+          ? 'Right-click '
+          : type === 'double_click'
+            ? 'Double-click '
+            : type === 'triple_click'
+              ? 'Triple-click '
+              : 'Click ') + label
+      break
+    case 'type':
+      requireThat(
+        typeof a.text === 'string' && a.text.length <= 1000 && !/[\x00-\x08]/.test(a.text),
+        'Unsupported text input.',
+      )
+      requireThat(info.editable, 'The model tried to type outside a text field.')
+      action = 'Type “' + a.text + '”'
+      break
+    case 'keypress':
+      action = 'Press ' + chord(a.keys)
+      break
+    default:
+      throw new GymError('Unsupported computer action. The run stopped safely.')
+  }
+  const activating = type.endsWith('click') || (type === 'keypress' && /^Press (Enter|Space)$/.test(action))
+  const ask =
+    activating && /\b(delete|remove|rescind|terminate|send|approve|reject|sign|pay|publish|deactivate)\b/i.test(label)
+  return { action, ask, where, focus: [info.role, info.label] }
+}
+export async function perform(page, a) {
+  const m = page.mouse
+  switch (a.type) {
+    case 'click':
+    case 'double_click':
+    case 'triple_click':
+      return m.click(...point(a), {
+        button: a.button || 'left',
+        clickCount: a.type === 'double_click' ? 2 : a.type === 'triple_click' ? 3 : 1,
+      })
+    case 'move':
+      return m.move(...point(a))
+    case 'type':
+      return page.keyboard.insertText(a.text)
+    case 'keypress':
+      return page.keyboard.press(chord(a.keys))
+    case 'scroll':
+      requireThat(
+        [a.scroll_x, a.scroll_y].every((v) => Number.isFinite(v) && Math.abs(v) <= 4000),
+        'Scroll distance out of range.',
+      )
+      await m.move(...point(a))
+      return m.wheel(a.scroll_x, a.scroll_y)
+    case 'drag':
+      await m.move(...point(a.path[0]))
+      await m.down()
+      try {
+        for (const p of a.path.slice(1)) await m.move(...point(p))
+      } finally {
+        await m.up()
+      }
+      return
+    case 'wait':
+      return sleep(Math.max(250, Math.min(5000, (Number(a.seconds) || 1) * 1000)))
+    case 'screenshot':
+      return
+    default:
+      throw new GymError('Unsupported action.')
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "functions": {
+    "api/session.mjs": {
+      "includeFiles": "runner/**",
+      "maxDuration": 120
+    }
+  },
+  "regions": [
+    "iad1"
+  ]
+}
