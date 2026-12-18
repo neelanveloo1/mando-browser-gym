@@ -1,6 +1,8 @@
 // Build the Sites Worker from an explicit allowlist of the gym's UI assets.
 import {readFileSync as read, writeFileSync as write, mkdirSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
+import {resolve} from 'node:path'
+import {build} from 'esbuild'
 import {uiModules} from '../../host/assets.mjs'
 import {models} from '../../agents.mjs'
 
@@ -15,12 +17,15 @@ const assets={
   '/inter.woff2':['font/woff2',read(modules+'@fontsource-variable/inter/files/inter-latin-wght-normal.woff2','base64')],
   '/inter-license.txt':['text/plain',read(modules+'@fontsource-variable/inter/LICENSE','utf8')],
 }
-const source = [html]
-for(const name of uiModules){
-  const script = read('../public/'+name,'utf8')
-  assets['/'+name] = ['text/javascript; charset=utf-8',script]
-  source.push(script)
+// One JS response keeps every import on the same release during a rollout.
+const ui = await build({
+  absWorkingDir:resolve('../public'), entryPoints:['app.js'], bundle:true, format:'esm', write:false, metafile:true,
+})
+for (const file of Object.keys(ui.metafile.inputs)) {
+  if (!uiModules.includes(file)) throw Error('Unexpected UI dependency: '+file)
 }
+assets['/app.js'] = ['text/javascript; charset=utf-8',ui.outputFiles[0].text]
+const source = [html,...uiModules.map(name=>read('../public/'+name,'utf8'))]
 for(const [id,name] of Object.entries({claude:'claude',gemini:'googlegemini',openai:'openai'}))
   assets['/'+id+'.svg']=['image/svg+xml',read(modules+'simple-icons/icons/'+name+'.svg','utf8')]
 const icons = new Set(['pause','rotate-ccw','play','minimize-2','maximize-2'])

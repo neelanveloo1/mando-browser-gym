@@ -1,6 +1,4 @@
 // Exercise the bundled Worker and actual D1 schema without provisioning browsers.
-import { uiModules } from '../../host/assets.mjs'
-import { readFileSync } from 'node:fs'
 import { DB } from './database.mjs'
 import worker from '../dist/server/index.js'
 import assert from 'node:assert/strict'
@@ -113,10 +111,10 @@ const asset = async (path, mime) => {
   assert(response.headers.get('content-type').startsWith(mime), path)
   return response
 }
-for (const file of uiModules) {
-  const script = await asset('/' + file, 'text/javascript')
-  assert.equal(await script.text(), readFileSync('../public/' + file, 'utf8'))
-}
+const app=await (await asset('/app.js','text/javascript')).text()
+assert.doesNotMatch(app,/^import\s/m)
+assert.match(app,/apiWrites/)
+assert.equal((await worker.fetch(new Request(origin+'/runs.js'),env)).status,403)
 for (const icon of ['mic', 'wallet', 'trash-2', 'pause', 'play', 'maximize-2', 'shield-check', 'arrow-up', 'check'])
   await asset('/icons/' + icon + '.svg', 'image/svg+xml')
 const html=await (await asset('/','text/html')).text()
