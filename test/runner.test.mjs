@@ -67,6 +67,35 @@ test('missed input is inert, a changed frame requires fresh consent, and Back ex
   assert.throws(() => gym.start({ task: 'again', model: 'openai' }, page, 'fixture'), /starting state/)
 })
 
+for (const redirected of [false, true]) {
+  test('OK click executes once during ' + (redirected ? 'sign-out' : 'a slow repaint'), async (t) => {
+    let clicks = 0,
+      loading = 0,
+      frames = 0
+    const page = {
+      isClosed: () => false,
+      frames: () => [],
+      url: () => 'https://impl.workday.com/example_dpt1/' + (redirected && clicks ? 'login.htmld' : 'd/home.htmld'),
+      evaluate: (_, point) => (point ? { label: 'OK' } : !clicks || ++loading > 2),
+      mouse: { click: () => clicks++ },
+      screenshot: () => Buffer.from(String(++frames)),
+    }
+    t.mock.method(agents, 'openai', async (env) => {
+      await env.act({ type: 'click', x: 10, y: 12 })
+      return 'done'
+    })
+    gym.start({ task: 'Save', model: 'openai', baseline: true }, page, 'fixture')
+    while (gym.active) await wait(10, undefined, { signal: t.signal })
+    const [run] = gym.runs
+    assert.equal(clicks, 1)
+    // A completed run captures the starting screen, the click and the final observation.
+    assert.equal(frames, redirected ? 1 : 3)
+    assert.equal(!!run.steps[0].uncertain, redirected)
+    if (redirected) assert.match(run.error, /may have taken effect/)
+    else assert.equal(run.result, 'done')
+  })
+}
+
 for (const phase of ['approval capture', 'final readiness check', 'step limit']) {
   test('no dispatch after ' + phase, { timeout: 4000 }, async (t) => {
     let checking = false,

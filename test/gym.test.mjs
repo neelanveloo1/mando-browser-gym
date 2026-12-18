@@ -237,8 +237,10 @@ test('OpenAI preserves provider and browser failures without leaking upstream co
   )
   await assert.rejects(
     agents.openai(env, 'fixture'),
-    (e) => /API key/.test(e.message) && !e.message.includes('PRIVATE'),
+    (e) => /403/.test(e.message) && !e.message.includes('PRIVATE'),
   )
+  status = 401
+  await assert.rejects(agents.openai(env, 'fixture'), /API key.*401/)
   status = 400
   await assert.rejects(agents.openai(env, 'fixture'), /context limit/)
   status = 200

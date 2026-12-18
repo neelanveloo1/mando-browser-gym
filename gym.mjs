@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { tenant, capture, describe, perform, requireThat, GymError, ready } from './browser.mjs'
+import { tenant, inTenant, capture, describe, perform, requireThat, GymError, ready } from './browser.mjs'
 import { agents, models, providerError } from './agents.mjs'
 import { recordUsage } from './meter.mjs'
 import { openWorkday } from './workday.mjs'
@@ -59,13 +59,14 @@ async function run(r, page, key, session, read) {
   let screen, mcp
   async function grab() {
     // Workday can route between tenant views during a capture. Retry the observation only.
-    for (let attempt = 0; ; attempt++) {
+    const deadline = Date.now() + 6000
+    for (;;) {
       signal.throwIfAborted()
       try {
         return await capture(page)
       } catch (e) {
-        if (attempt >= 2 || page.isClosed() || !(await ready(page))) throw e
-        await sleep(400)
+        if (page.isClosed() || !inTenant(page.url()) || Date.now() >= deadline) throw e
+        await sleep(400, undefined, { signal })
       }
     }
   }
@@ -160,8 +161,8 @@ async function run(r, page, key, session, read) {
     } else await perform(page, a)
     await sleep(650)
     const img = await grab()
-    delete step.uncertain
     frame(img, r.steps.length)
+    delete step.uncertain
   }
   try {
     await observe()
@@ -209,14 +210,13 @@ async function run(r, page, key, session, read) {
     await observe()
   } catch (e) {
     if (signal.aborted) r.error = signal.reason === 'limit' ? 'Time limit reached.' : 'Stopped by reviewer.'
+    else if (r.steps.at(-1)?.uncertain)
+      r.error = 'Could not verify the last action in Chrome. It may have taken effect. Check Workday before retrying.'
     else if (e instanceof GymError) r.error = e.message
     else if (e.status) r.error = providerError(e.status)
     else if (e.name === 'TimeoutError') r.error = 'Request timed out. Check the browser before retrying.'
-    else if (screen) {
-      r.error = r.steps.at(-1)?.uncertain
-        ? 'The last browser action could not be verified. Inspect Workday before retrying.'
-        : 'The browser or provider stopped responding. Check the last recorded step.'
-    } else r.error = 'Could not start the browser. Check Chrome and your sign-in.'
+    else if (screen) r.error = 'The browser or provider stopped responding. Check the last recorded step.'
+    else r.error = 'Could not start the browser. Check Chrome and your sign-in.'
   } finally {
     clearTimeout(timeout)
     await mcp?.close()
