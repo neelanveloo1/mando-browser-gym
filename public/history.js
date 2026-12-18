@@ -1,4 +1,4 @@
-import { snapshot } from './runs.js'
+import { archivedReset, snapshot } from './runs.js'
 // Only replay data crosses this boundary. Never store /state, credentials or sign-in previews.
 const saved = new Map(),
   inflight = new Map(),
@@ -32,7 +32,7 @@ export async function open() {
   db = await request(req)
   const rows = await request(db.transaction('runs').objectStore('runs').getAll())
   available = true
-  for (const r of rows) if (!r.practice && r.model !== 'demo') saved.set(r.id, r)
+  for (const r of rows) if (!r.practice && r.model !== 'demo') saved.set(r.id, { ...r, reset: archivedReset(r) })
 }
 export function merge(state) {
   const live = new Map(state.runs.map((r) => [r.id, r]))
@@ -71,7 +71,15 @@ export function frame(r, i) {
   return work
 }
 async function record(r) {
-  if (available) await write((runs) => runs.put(r))
+  if (available)
+    await write((runs) => {
+      const prior = runs.get(r.id)
+      prior.onsuccess = () => {
+        // Another tab may have graded the run while this one was copying frames.
+        if ((prior.result?.review?.at || 0) > (r.review?.at || 0)) r.review = prior.result.review
+        runs.put(r)
+      }
+    })
   saved.set(r.id, r)
 }
 // Commit one frame and its matching action at a time. An expired session can still be replayed through the last saved step.
@@ -96,7 +104,10 @@ async function copy(run) {
       }
       await write((runs, frames) => {
         frames.put(image, frameKey(r.id, i))
-        runs.put(partial)
+        const prior = runs.get(r.id)
+        prior.onsuccess = () => {
+          if (!prior.result || (prior.result.error === partial.error && prior.result.frame < i)) runs.put(partial)
+        }
       })
       saved.set(r.id, partial)
     }

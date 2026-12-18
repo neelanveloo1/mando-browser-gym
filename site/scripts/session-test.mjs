@@ -42,6 +42,8 @@ globalThis.fetch = async (url, init) => {
     return Response.json({})
   }
   if (url.endsWith('live.jpg'))return new Response('image',{headers:{'Content-Type':'image/jpeg'}})
+  if (url.endsWith('/state')) return Response.json({hosted:true,supportsReset:true,
+    runs:[{id:'normal'},{id:'test',reset:{status:'verified'}}]})
   return Response.json({hosted:true})
 }
 assert.equal((await post('/session','','https://foreign.example')).status,403)
@@ -63,6 +65,13 @@ creditStatus=200
 assert.equal((await (await post('/state')).json()).enabled,true)
 const [first,second]=await Promise.all([start(),start()])
 assert.notEqual(first,second)
+const oldTab=await (await post('/state',first)).json()
+assert.deepEqual(oldTab.runs,[{id:'normal'}])
+assert(!oldTab.supportsReset)
+const modern=await (await worker.fetch(new Request(origin+'/state',{method:'POST',
+  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'2'},body:'{}'}),env)).json()
+assert.equal(modern.runs[1].reset.status,'verified')
+assert(modern.supportsReset)
 const [one,two]=runners, tenant='a'.repeat(64), series='b'.repeat(64), fingerprint='c'.repeat(64)
 const check = async (runner,op,extra={}) => (await worker.fetch(new Request(origin+'/checkpoint',{
   method:'POST',headers:{'X-Gym-Runner':runner},

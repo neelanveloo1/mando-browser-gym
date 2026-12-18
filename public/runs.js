@@ -2,6 +2,19 @@ export const isCodex = (r) => r.meter?.source === 'Codex'
 export const priced = (r) => r.meter?.responses > r.meter?.missing
 export const unscored = (r) => !!(r.end && r.error && !r.steps.length)
 export const needsReview = (r) => !!r.end && !unscored(r) && !r.review && Number.isInteger(r.frame)
+// Old tabs retained the restore action, but no proof of the final readback.
+export function archivedReset(run) {
+  if (run.reset) return run.reset
+  const taskSteps = run.steps.findIndex((step) => step.type === 'reset')
+  const action = run.steps[taskSteps]?.action
+  if (!action) return
+  return {
+    scope: action.includes('Put_Training_Type') ? 'training' : 'schedules',
+    status: 'recorded',
+    message: 'The replay includes the restore request. This older recording did not save the verification result.',
+    taskSteps,
+  }
+}
 export const sameTask = (a, b) =>
   a.task === b.task &&
   a.tenant === b.tenant &&

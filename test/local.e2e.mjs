@@ -108,6 +108,12 @@ test(
     assert.equal(await tab.locator('.openRun').count(), 1)
     await tab.click('.openRun')
     await tab.waitForURL(first)
+    // Simulate a background tab loaded before the reset release.
+    await page.route('**/state', (route) => {
+      const headers = route.request().headers()
+      delete headers['x-gym-replay']
+      return route.continue({ headers })
+    })
     for (let attempt = 0; attempt < 2; attempt++) {
       await tab.click('#retry')
       if (!attempt) {
@@ -125,6 +131,10 @@ test(
       await tab.waitForSelector('#afterGrade:visible')
     }
     const comparisonUrl = tab.url()
+    const oldState = page.waitForResponse((res) => new URL(res.url()).pathname === '/state')
+    await page.reload()
+    const legacy = await (await oldState).json()
+    assert(!legacy.supportsReset && !legacy.runs.some((r) => r.reset))
     await tab.click('#settings')
     await tab.click('#endSession')
     await Promise.all([tab.waitForEvent('load'), tab.click('#endSession')])

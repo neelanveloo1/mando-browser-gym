@@ -1,6 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apiTotals, workspace, sameTask, needsReview, costsFor, snapshot } from '../public/runs.js'
+import { apiTotals, workspace, sameTask, needsReview, costsFor, snapshot, archivedReset } from '../public/runs.js'
+
+test('legacy restore actions never masquerade as a verified readback', () => {
+  const steps = [
+    { type: 'code' },
+    { type: 'reset', action: 'Reset · Submitted Put_Work_Schedule_Calendar_Group · Example' },
+  ]
+  const older = archivedReset({ steps })
+  assert.equal(older.status, 'recorded')
+  assert.equal(older.taskSteps, 1)
+  assert.equal(older.scope, 'schedules')
+  assert.equal(archivedReset({ steps: [] }), undefined)
+  assert.equal(archivedReset({ steps, reset: { status: 'verified' } }).status, 'verified')
+})
 
 test('saved replays distinguish local discovery and multiple calls in one script', () => {
   const steps = [0, 2, 0, 4].map((n) => ({ type: 'code', output: JSON.stringify({ calls: Array(n).fill({}) }) }))

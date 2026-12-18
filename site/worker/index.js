@@ -210,7 +210,14 @@ async function route(req,env) {
   if(frame && res.ok && res.headers.get('Content-Type')===type)return new Response(res.body,{headers:{...headers,'Content-Type':type}})
   if(!res.headers.get('Content-Type')?.includes('application/json'))return fail('Browser temporarily unavailable.',503)
   const result=await res.json()
-  if(path==='/state')result.expires=session.expires
+  if(path==='/state'){
+    result.expires=session.expires
+    // Older tabs mirror finished runs into the same IndexedDB and discard reset fields.
+    if(req.headers.get('X-Gym-Replay')!=='2'){
+      result.supportsReset=false
+      if(result.runs)result.runs=result.runs.filter(r=>!r.reset)
+    }
+  }
   if(res.ok && connection?.token)return json({sealed:connection.token},200,connection.headers)
   return json(result,res.status)
 }
