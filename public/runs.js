@@ -10,15 +10,22 @@ export function costsFor(attempts) {
   const measured = attempts.filter(priced)
   return { attempts, api: measured.filter((r) => !isCodex(r)), codex: measured.filter(isCodex) }
 }
-// Older tabs may have archived the complete tool output without its call count.
-export function apiCalls(step) {
-  if (step.type !== 'code') return 0
-  if (Number.isInteger(step.apiCalls)) return step.apiCalls
-  try {
-    const calls = JSON.parse(step.output).calls
-    if (Array.isArray(calls)) return calls.length
-  } catch {}
-  return Number(/Query ·/.test(step.action))
+// Older tabs can save a script's receipts without its summary counters.
+export function apiTotals(steps) {
+  let calls = 0,
+    writes = 0
+  for (const step of steps) {
+    if (step.type !== 'code') continue
+    let receipts
+    if (step.apiCalls == null || step.apiWrites == null) {
+      try {
+        receipts = JSON.parse(step.output).calls
+      } catch {}
+    }
+    calls += step.apiCalls ?? receipts?.length ?? Number(/Query ·/.test(step.action))
+    writes += step.apiWrites ?? (Array.isArray(receipts) ? receipts.filter((c) => c?.kind === 'write').length : 0)
+  }
+  return { calls, writes }
 }
 
 export function snapshot(run) {

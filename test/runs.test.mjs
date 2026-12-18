@@ -1,17 +1,29 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apiCalls, workspace, sameTask, needsReview, costsFor, snapshot } from '../public/runs.js'
+import { apiTotals, workspace, sameTask, needsReview, costsFor, snapshot } from '../public/runs.js'
 
 test('saved replays distinguish local discovery and multiple calls in one script', () => {
   const steps = [0, 2, 0, 4].map((n) => ({ type: 'code', output: JSON.stringify({ calls: Array(n).fill({}) }) }))
-  assert.equal(
-    steps.map(apiCalls).reduce((a, b) => a + b),
-    6,
+  assert.deepEqual(apiTotals(steps), { calls: 6, writes: 0 })
+  assert.deepEqual(
+    apiTotals([
+      { type: 'code', action: 'Query · Locations', output: 'legacy' },
+      { type: 'code', action: 'Failed · JavaScript', output: 'invalid' },
+      { type: 'code', apiCalls: 0 },
+      { type: 'click' },
+    ]),
+    { calls: 1, writes: 0 },
   )
-  assert.equal(apiCalls({ type: 'code', action: 'Query · Locations', output: 'legacy' }), 1)
-  assert.equal(apiCalls({ type: 'code', action: 'Failed · JavaScript', output: 'invalid' }), 0)
-  assert.equal(apiCalls({ type: 'code', apiCalls: 0 }), 0)
-  assert.equal(apiCalls({ type: 'click' }), 0)
+})
+
+test('archived scripts recover write counts from receipts even when an older tab saved only apiCalls', () => {
+  const script = {
+    type: 'code',
+    apiCalls: 3,
+    output: JSON.stringify({ calls: [{ kind: 'write' }, { kind: 'read' }, { kind: 'write' }] }),
+  }
+  assert.deepEqual(apiTotals([script]), { calls: 3, writes: 2 })
+  assert.deepEqual(apiTotals(snapshot({ steps: [{ ...script, apiWrites: 2 }] }).steps), { calls: 3, writes: 2 })
 })
 
 const attempt = {
