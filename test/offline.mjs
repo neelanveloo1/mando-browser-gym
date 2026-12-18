@@ -60,7 +60,7 @@ if (process.env.GYM_SESSION_HASH) {
           type: 'tool_use',
           id: 'q1',
           name: 'workday_code',
-          input: { source: 'Tenant', page: 1, code: 'return total' },
+          input: { code: 'return (await workday.call("Get_Organizations")).total' },
         })
       case 1:
         assert.match(JSON.parse(init.body).messages.at(-1).content[0].content, /"value":12/)

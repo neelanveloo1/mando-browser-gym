@@ -123,12 +123,12 @@ export function renderDetail(r) {
   html($('grade'), (r.review ? 'View grade' : 'Grade run') + icon('arrow-down'))
   html($('status'), badge(r))
   $('count').textContent = r.querying
-    ? 'Querying Workday…'
+    ? 'Running JavaScript…'
     : !r.end && !r.steps.length
-      ? 'Checking tenant…'
+      ? 'Starting agent…'
       : count(r.steps.length, 'step')
-  const queries = r.steps.filter((s) => s.type === 'code').length
-  $('metrics').textContent = (queries ? queries + (queries === 1 ? ' query · ' : ' queries · ') : '') + stat(r)
+  const reads = r.steps.reduce((n, s) => n + (s.apiCalls ?? Number(s.type === 'code')), 0)
+  $('metrics').textContent = (reads ? count(reads, 'API call') + ' · ' : '') + stat(r)
   renderSteps(r)
   const steps = $('steps')
   if (r.end && !$('reports').children.length) {

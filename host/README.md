@@ -52,7 +52,7 @@ When using a Sites project, set its own `SITE_PROJECT_ID` before `npm run build`
 ## 4. Verify before sharing
 
 1. Open the Worker URL in a fresh browser profile. Inspect the response to the UI's same-origin `POST /state`. Expect `enabled: true`, `workday: "Connect"` and empty runs. If disabled, verify bindings and the expiry timestamp.
-2. Follow the [GMS walkthrough](../README.md#run-against-gms) with synthetic tenant data. An authenticated session should show live frames, query output and a priced replay when provider usage is available.
+2. Follow the [GMS walkthrough](../README.md#run-against-gms) with synthetic tenant data. An authenticated session should show live frames, code and API results when used, and a priced replay when provider usage is available.
 3. End the session. Confirm that the sandbox stopped and the saved replay still opens in the original profile. A 503 on launch can indicate expired snapshot, broker mismatch or deployment protection. Inspect the launcher phase without logging request bodies, cookies or headers.
 
 The [Worker](../site/worker/index.js) caps allocation at two concurrent browsers, six qualifying starts per hour and 24 reservations total per database, including failed reservations. The total persists across deployments. Each session is limited to 4,800 routed requests and 25 minutes. The [runner](../server.mjs) also limits transfers. Review access controls, retention and capacity before widening access. Visitors provide their own GMS credentials and model keys. They should never be deployment variables.

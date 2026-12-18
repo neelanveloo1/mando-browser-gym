@@ -30,21 +30,15 @@ test('missed input is inert, a changed frame requires fresh consent, and Back ex
     },
   }
   t.mock.method(agents, 'openai', async (env) => {
-    await assert.rejects(env.act({ type: 'click', x: 1, y: 1 }), /required Workday query/)
-    assert.equal(env.checked, false)
-    await env.code({ source: 'Tenant', page: 1, code: 'return missingVariable' })
-    await assert.rejects(env.act({ type: 'click', x: 1, y: 1 }), /required Workday query/)
-    assert.equal(env.checked, false)
-    await env.code({ source: 'Tenant', page: 1, code: 'return total' })
-    assert.equal(env.checked, true)
     const skipped = await env.act({ type: 'type', text: 'ignored text' })
     assert.match(skipped.error, /Typing skipped/)
+    await env.code({ code: 'return missingVariable' })
+    await env.code({ code: 'return (await workday.call("Get_Job_Families")).total' })
     await env.act({ type: 'click', x: 4, y: 10 })
     await env.act({ type: 'click', button: 'back' })
     return 'done'
   })
   const task = { task: 'inspect', model: 'openai', code: false }
-  assert.throws(() => gym.start(task, page, 'fixture'), /Reconnect Workday/)
   const id = gym.start(task, page, 'fixture', async () => ({ records: [], pages: 1, total: 5 }))
   const [r] = gym.runs
   async function until(ok) {
@@ -52,10 +46,9 @@ test('missed input is inert, a changed frame requires fresh consent, and Back ex
     assert(ok())
   }
   await until(() => r.pending)
-  assert.equal(r.steps[0].type, 'code')
-  assert(JSON.parse(r.steps[0].output).error)
-  assert.equal(JSON.parse(r.steps[1].output).value, 5)
-  assert.equal(r.steps[2].type, 'blocked')
+  assert.equal(r.steps[0].type, 'blocked')
+  assert(JSON.parse(r.steps[1].output).error)
+  assert.equal(JSON.parse(r.steps[2].output).value, 5)
   assert(!JSON.stringify(r).includes('ignored text'))
   const stale = r.pending.token
   page.screenshot = async () => Buffer.from('redrawn ' + view)
@@ -98,7 +91,6 @@ for (const phase of ['approval capture', 'final readiness check', 'step limit'])
       mouse: { click: () => clicks++ },
     }
     t.mock.method(agents, 'openai', async (env) => {
-      await env.code({ source: 'Tenant', page: 1, code: 'return total' })
       if (phase === 'approval capture') {
         checking = true
         await env.approve('Review')

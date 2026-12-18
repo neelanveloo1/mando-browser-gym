@@ -1,4 +1,4 @@
-import { setTenant } from '../browser.mjs'
+import { setTenant, GymError } from '../browser.mjs'
 setTenant('example_dpt1')
 // No keys, tenant access, network, or browser required.
 import test from 'node:test'
@@ -107,7 +107,7 @@ const replies = {
   ],
 }
 function query(name, id) {
-  const input = { source: 'Organizations', page: 1, code: 'return total' }
+  const input = { code: 'return (await workday.call("Get_Organizations")).total' }
   const call = { type: 'function_call', name: 'workday_code', id, arguments: input }
   if (name === 'claude') return { stop_reason: 'tool_use', content: [{ type: 'tool_use', name: call.name, id, input }] }
   if (name === 'gemini') return { id: 'int' + id, steps: [call] }
@@ -120,7 +120,7 @@ function query(name, id) {
 }
 let sharedPrompt
 for (const [name, agent] of Object.entries(agents))
-  test(name + ' forces the same opening query, acts in Chrome, queries again and resumes', async (t) => {
+  test(name + ' can query, act in Chrome, query again and resume without any forced tool', async (t) => {
     const [click, final] = replies[name]
     const again = structuredClone(click)
     if (name === 'openai') {
@@ -147,11 +147,9 @@ for (const [name, agent] of Object.entries(agents))
     })
     const env = {
       task: 'Find a cost center.',
-      checked: false,
       code: async (args) => {
-        assert.equal(args.code, 'return total')
+        assert.match(args.code, /workday.call/)
         events.push('query')
-        env.checked = true
         return '{"value":98765}'
       },
       usage: (u) => usage.push(u.input_tokens),
@@ -166,13 +164,8 @@ for (const [name, agent] of Object.entries(agents))
     assert.equal(requests.length, 5)
     assert.deepEqual(usage, [1, 2, 3, 4, 5])
     const choice = (req) => req.tool_choice ?? req.generation_config?.tool_choice
-    if (name === 'claude') {
-      assert.equal(choice(requests[0]), undefined)
-      assert(requests[0].tools.some((t) => t.name === 'workday_code'))
-      for (const req of requests) assert.deepEqual(req.tools, requests[0].tools)
-      assert(requests[1].tools.some((t) => t.type?.startsWith('computer_toolset')))
-    } else assert(JSON.stringify(choice(requests[0])).includes('workday_code'))
-    for (const req of requests.slice(1)) {
+    for (const req of requests) {
+      assert(req.tools.some((t) => t.type?.startsWith('computer')))
       assert.equal(choice(req), undefined)
       assert(req.tools.some((t) => t.name === 'workday_code'))
     }
@@ -186,7 +179,8 @@ for (const [name, agent] of Object.entries(agents))
     const prompt = requests[0].messages?.[0].content[0] ?? requests[0].input[0].content?.[0] ?? requests[0].input[0]
     sharedPrompt ??= prompt.text
     assert.equal(prompt.text, sharedPrompt)
-    assert.match(prompt.text, /First write JavaScript with workday_code/)
+    assert.match(prompt.text, /whichever order/)
+    assert.doesNotMatch(prompt.text, /query first|first write|if stuck/i)
     assert(prompt.text.endsWith(env.task))
     assert.doesNotMatch(prompt.text, /read.only|branding|hex code/i)
     assert(JSON.stringify(requests[2]).includes(Buffer.from('after').toString('base64')))
@@ -197,35 +191,84 @@ for (const [name, agent] of Object.entries(agents))
     if (name === 'openai') assert.equal(requests[2].input.at(-1).acknowledged_safety_checks[0].id, 'check1')
     if (name === 'claude') assert(requests[2].messages.at(-1).content.every((c) => c.toolset_name === 'computer'))
   })
-test('Opus can recover from an early answer without getting Chrome before a valid query', async (t) => {
-  const requests = []
-  const sequence = [
-    replies.claude[1],
-    replies.claude[0],
-    query('claude', 'first'),
-    query('claude', 'retry'),
-    replies.claude[1],
-  ]
-  t.mock.method(globalThis, 'fetch', async (url, init) => {
-    requests.push(JSON.parse(init.body))
-    return Response.json(sequence.shift())
-  })
-  let calls = 0
-  const env = {
-    task: 'Check the active theme.',
+function mockDriver() {
+  return {
+    task: 'Review configuration',
     signal: new AbortController().signal,
-    png: () => Buffer.alloc(0),
-    code: async () => {
-      env.checked = ++calls === 2
-      return env.checked ? '{"value":1}' : '{"error":"invalid"}'
-    },
+    code: () => assert.fail('Unexpected API call'),
+    png: () => Buffer.from('test'),
+    url: () => '',
+    act() {},
+    observe() {},
+    approve() {},
   }
-  assert.equal(await agents.claude(env, 'fixture'), 'Done')
-  assert.equal(requests.length, 5)
-  assert(requests[2].messages.at(-1).content.every((r) => r.is_error))
-  for (const req of requests) assert.deepEqual(req.tools, requests[0].tools)
-  assert(requests.every((r) => !r.tool_choice))
+}
+for (const [name, agent] of Object.entries(agents)) {
+  for (const useCode of [false, true])
+    test(name + ' can start in Chrome ' + (useCode ? 'and query later' : 'without ever running code'), async (t) => {
+      const [click, done] = replies[name]
+      const seq = useCode ? [click, query(name, 'after'), done] : [click, done]
+      const events = []
+      t.mock.method(globalThis, 'fetch', async () => Response.json(seq.shift()))
+      const env = mockDriver()
+      env.act = (a) => events.push(a.type)
+      env.code = () => {
+        events.push('code')
+        return '{"value":2}'
+      }
+      assert.equal(await agent(env, 'fixture'), 'Done')
+      assert.deepEqual(
+        events.filter((x) => x !== 'screenshot'),
+        useCode ? ['click', 'code'] : ['click'],
+      )
+    })
+}
+
+test('OpenAI preserves provider and browser failures without leaking upstream content', async (t) => {
+  const env = mockDriver()
+  let status = 403
+  t.mock.method(globalThis, 'fetch', async () =>
+    status === 200
+      ? Response.json(replies.openai[0])
+      : Response.json(
+          { error: { message: 'PRIVATE', code: status === 400 ? 'context_length_exceeded' : 'denied' } },
+          { status },
+        ),
+  )
+  await assert.rejects(
+    agents.openai(env, 'fixture'),
+    (e) => /API key/.test(e.message) && !e.message.includes('PRIVATE'),
+  )
+  status = 400
+  await assert.rejects(agents.openai(env, 'fixture'), /context limit/)
+  status = 200
+  env.act = () => {
+    throw new GymError('Target changed during review.')
+  }
+  await assert.rejects(agents.openai(env, 'fixture'), /Target changed/)
+  env.act = () => {
+    throw Error('PRIVATE')
+  }
+  await assert.rejects(agents.openai(env, 'fixture'), (e) => /Chrome/.test(e.message) && !e.message.includes('PRIVATE'))
 })
+
+test('a temporary OpenAI outage after a click only retries inference', async (t) => {
+  const env = mockDriver()
+  let clicks = 0,
+    requests = 0
+  env.act = () => {
+    clicks++
+  }
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests++
+    if (requests === 2) return Response.json({ error: {} }, { status: 503, headers: { 'retry-after-ms': '1' } })
+    return Response.json(replies.openai[requests === 1 ? 0 : 1])
+  })
+  assert.equal(await agents.openai(env, 'fixture'), 'Done')
+  assert.equal(clicks, 1)
+  assert.equal(requests, 3)
+})
+
 for (const name of ['gemini', 'claude'])
   test(name + ' records unsupported tool calls and returns control to the model', async (t) => {
     const [click, done] = replies[name]
@@ -249,7 +292,6 @@ for (const name of ['gemini', 'claude'])
       url: () => '',
       approve() {},
       code: async () => {
-        env.checked = true
         return '{"value":12}'
       },
       skip: async (message) => events.push(message),
@@ -318,7 +360,7 @@ test('Home reuses the GMS origin and never carries query parameters or another t
   assert.equal(visits.length, 1)
 })
 
-for (const name of ['gemini', 'claude'])
+for (const name of Object.keys(agents))
   test(name + ' stops at its turn limit and counts the last response', async (t) => {
     const meter = []
     const send = t.mock.method(globalThis, 'fetch', async () =>
@@ -326,6 +368,8 @@ for (const name of ['gemini', 'claude'])
     )
     const env = {
       task: 'Read settings',
+      code() {},
+      observe() {},
       turns: 1,
       signal: new AbortController().signal,
       png: () => Buffer.alloc(0),
@@ -375,7 +419,6 @@ for (const name of Object.keys(agents)) {
       approve() {},
       observe() {},
       code() {
-        env.checked = true
         return '{"value":1}'
       },
       act({ type }) {

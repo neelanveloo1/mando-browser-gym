@@ -64,6 +64,8 @@ test(
     assert.equal(await page.getAttribute('#pass', 'aria-pressed'), 'true')
     await page.click('#toggleCode')
     assert.match(await page.innerText('#codeValue'), /12/)
+    assert.match(await page.innerText('#codeValue'), /Get_Organizations/)
+    assert.match(await page.innerText('#metrics'), /1 API call/)
 
     // Both remembered credentials should work in a fresh runner without another form.
     await page.click('#retry')

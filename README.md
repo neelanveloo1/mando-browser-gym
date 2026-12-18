@@ -44,8 +44,8 @@ Use a disposable **implementation tenant with synthetic data**, a direct Workday
 1. For a first connection check, enter *Which tenant theme is active? Report its name and leave it unchanged.* This is an instruction to the model. Account permissions enforce any required restrictions.
 2. Choose a model and click **Run task**. Enter your GMS tenant ID or a link like `https://impl.workday.com/wday/authgwy/<tenant>/login.htmld`. The gym constructs the sign-in URL from the validated ID.
 3. Sign in. Once Workday Home loads, enter the selected provider's key and click **Run with …**. Leave **Remember on this device** unchecked on shared machines. Keys are checked by the provider on the first request.
-4. Look for a **Query** step. Select **Code** to inspect the JavaScript and returned data. Watch the subsequent frames and any fallback queries. For an approval prompt, compare the action with the current screen before allowing it. Keep the tab open while it records.
-5. Check the result directly in Workday. Open **Review**, choose **Pass** or **Fail**, optionally mark the first wrong step and add a note, then **Save review**. Use **Past runs** to replay the steps and **Costs** to compare attempts.
+4. Watch the live browser. If the model runs JavaScript, select **Code** to inspect the script, each API operation and its result. A browser-only attempt is valid. Check approval requests against the current screen. Keep the tab open while it records.
+5. Check the result directly in Workday. Select **Grade run**, choose **Pass** or **Fail**, optionally mark the first wrong step and add a note, then **Save review**. Use **Past runs** to replay the steps and **Costs** to compare attempts.
 
 ### Try a configuration change
 
@@ -73,17 +73,29 @@ Browser UI ── same-origin Worker ── private runner ── selected model
 
 Locally, the Worker uses in-memory SQLite and forks a Node process per session. Hosted deployments use D1 and a Vercel Sandbox per session. The local process runs with your OS user's permissions. Use a trusted workstation and a private browser profile. The local process lacks the hosted VM's network policy.
 
-### What is controlled
+### How models choose tools
 
-Every model must attempt `workday_code` before a browser action. An invalid query can be corrected up to three times. A valid request that Workday cannot serve is recorded as unavailable and the model can continue in Chrome. After the opening query, the model chooses its own route and can query again. Exclude that first required query when measuring voluntary tool use. Provider-specific tool formats, safety checks and history handling still differ.
+All three adapters receive the same task, instructions, starting screen and optional `workday_code` tool. The model chooses when to inspect Chrome, call Workday or combine both. There is no opening query. All edits happen in Chrome. Provider tool formats, safety checks and history handling differ.
 
-The [in-memory MCP tool](workday.mjs) accepts a report name, page and JavaScript function body. For example, this call filters a single page of organization references.
+The [MCP tool](workday.mjs) runs an async JavaScript function body in QuickJS. Discover operations locally with `return workday.searchOperations('job family')` or inspect a schema with `return workday.describe('Get_Job_Families')`. Neither makes a network request. For example, to find active job families matching a name across two pages, use this function body.
 
-```json
-{"source":"Organizations","page":1,"code":"return records.filter(r => /sales/i.test(r.name))"}
+```js
+const matches = []
+for (let page = 1; page <= 2; page++) {
+  const { records, pages } = await workday.call('Get_Job_Families', {
+    page, count: 50, criteria: { Include_InActive_Job_Families: false }
+  })
+  for (const { name, ids } of records) {
+    if (/engineering/i.test(name)) matches.push({ name, ids })
+  }
+  if (page >= pages) break
+}
+return matches
 ```
 
-The runner fetches a page using a fixed Workday Human Resources SOAP client and passes projected data to QuickJS. Code has access to `records`, `page`, `pages` and `total`. The `Tenant` source also exposes `tenant` and the organization count. The guest has no credentials, filesystem or network API. Up to 50 records per page, 12 queries per run, 200 ms and 8 MiB per evaluation. Web service permissions can differ from UI permissions. Theme settings, for example, require inspecting Chrome. All writes go through the UI.
+Each call returns `{ records: [{ name, ids, data }], page, pages, total }`. Pass `refs: [{ type: 'WID', id }]` to look up IDs, `asOf` for an effective date, or `include` for response flags. A reference criterion takes `{ type, id }`. Use exact names from `describe`. The replay counts actual API requests, including failed requests, separately from scripts.
+
+The host validates requests against a [configuration subset](workday-schema.mjs) of the [Workday v43.0 SOAP schemas](https://community.workday.com/sites/default/files/file-hosting/productionapi/index.html). It signs requests for the current tenant and returns selected fields. Web Services permissions can differ from browser permissions. The guest has no credentials, filesystem or direct network access. Limits are 12 call attempts per run, 50 records per page, 2,500 characters of code, 6,000 characters of output, 200 ms of guest time and 8 MiB per script.
 
 A session lasts up to 25 minutes and allows six runs, one at a time. Each run has a 20-minute limit and a 340-step budget. The session may expire first. [Model rates](meter.mjs) are a versioned estimate in USD based on the usage returned by each provider. Missing usage produces partial or unpriced runs. Hosting costs are excluded. The gym has no dollar cap and the provider invoice is authoritative.
 
@@ -98,8 +110,9 @@ A session lasts up to 25 minutes and allows six runs, one at a time. Each run ha
 | Session immediately expires | Use the exact printed `mando-gym.localhost` URL in Chrome and allow first-party cookies. |
 | Chromium fails to launch | Rerun `npm run browser` or verify `GYM_CHROME`. The private `node server.mjs` entry point requires a session. Start the UI with `npm start`. |
 | Workday never reaches Home | Verify the implementation ID, direct login and test account. After three sign-in attempts start a fresh session. |
-| Query unavailable | Check Web Services access to the requested report and region. Inspect the error in **Code**. |
+| Workday API unavailable | Check Web Services access to the requested report and region. Inspect the error in **Code**. |
 | Provider rejection or quota limit | Check the selected model ID, API project access, billing and quota with the provider. |
+| OpenAI stops after an action | Check the failure category and inspect the last frame before retrying. The runner retries transient provider requests once. It never replays a browser action to recover. |
 | A browser limit is reached | End unused sessions. See [hosting limits](host/README.md) for the hosted pilot. |
 
 When filing an issue, include the commit, Node version, OS, failing test and a redacted error. Keep credentials, session cookies, Workday data and replay images out of Git and public issues.

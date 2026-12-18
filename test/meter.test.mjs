@@ -76,7 +76,6 @@ test('Claude preserves the full history beyond 16 screenshots and records every 
   const env = {
     task: 'test',
     signal: new AbortController().signal,
-    checked: true,
     png: () => Buffer.from(String(turns)),
     act: async () => {},
     usage: (u) => (observed += u.input_tokens),

@@ -1,5 +1,3 @@
-// A session-scoped Workday Web Services client. The model controls neither the URL
-// nor the XML. Only projected configuration references cross into the JS guest.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -8,62 +6,106 @@ import { XMLParser } from 'fast-xml-parser'
 import variant from '@jitl/quickjs-singlefile-cjs-release-sync'
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
 
-const reports = [
-  'Organizations',
-  'Locations',
-  'Job_Profiles',
-  'Job_Families',
-  'Job_Family_Groups',
-  'Job_Categories',
-  'Job_Classification_Groups',
-  'Holiday_Calendars',
-  'Work_Schedule_Calendars',
-  'Work_Shifts',
-  'Frequencies',
-]
+import { catalog } from './workday-schema.mjs'
+
 export const tool = {
   name: 'workday_code',
-  description:
-    'Read a page of Workday configuration references and run a short JavaScript function body on it. Use return. Available variables: records (array of {name,ids}), page, pages, total. Example: return records.filter(r => /sales/i.test(r.name)). Up to 50 records per page. For settings outside these reports, use Tenant, page 1, return {tenant, total} to verify the tenant and organization count, then inspect the setting in Chrome. No network, file system or browser access. Use Chrome for edits and any other tasks.',
+  description: `Run an async JavaScript function body with an authenticated read-only Workday client. Return JSON.
+workday.searchOperations('job family') lists supported Get_* operations (empty search lists all).
+workday.describe(name) lists ID types, criteria, response flags and data fields for that operation.
+await workday.call(name, options) returns {records:[{name,ids,data}],page,pages,total}. Options are optional: page, count (1-50), asOf (YYYY-MM-DD), refs:[{type,id}], criteria:{field:value}, include:[flag]. A reference criterion takes {type,id}. Use exact field names from describe. You can paginate and join calls. Example: const page = await workday.call('Get_Locations',{count:10}); return page.records.map(r=>r.name)
+12 API reads per run. No other network, file or browser access. Use Chrome for edits and unsupported operations.`,
   parameters: {
     type: 'object',
     additionalProperties: false,
-    required: ['source', 'page', 'code'],
-    properties: {
-      source: { type: 'string', enum: ['Tenant', ...reports] },
-      page: { type: 'integer', minimum: 1, maximum: 100 },
-      code: { type: 'string' },
-    },
+    required: ['code'],
+    properties: { code: { type: 'string' } },
   },
 }
 
+// A fresh QuickJS guest per script. Only JSON crosses the boundary. The host checks
+// every request against its own schema, independently of the copy in the guest.
 let runtime
-async function compute(code, data) {
-  // A new WASM guest for each call. No host callbacks or environment bindings.
+async function compute(code, call, signal) {
   runtime ??= newQuickJSWASMModuleFromVariant(variant)
   const vm = (await runtime).newContext()
-  const expires = Date.now() + 200
+  const queue = []
+  let deadline = Date.now() + 200
   vm.runtime.setMemoryLimit(8 * 1024 * 1024)
   vm.runtime.setMaxStackSize(256 * 1024)
-  vm.runtime.setInterruptHandler(() => Date.now() > expires)
+  vm.runtime.setInterruptHandler(() => signal.aborted || Date.now() > deadline)
+  const send = vm.newFunction('request', (text) => {
+    if (!text || vm.typeof(text) !== 'string' || queue.length >= 12) throw Error('Invalid request')
+    const request = vm.getString(text)
+    if (request.length > 8000) throw Error('Request too large')
+    const promise = vm.newPromise()
+    queue.push({ request, promise })
+    return promise.handle
+  })
+  vm.setProp(vm.global, 'request', send)
+  send.dispose()
+  let task
   try {
-    const program =
-      'JSON.stringify((({tenant,records,page,pages,total})=>{\n' + code + '\n})(' + JSON.stringify(data) + '))'
+    const program = `(async (schema) => {
+      const workday = {
+        searchOperations(q='') {
+          const terms=q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(s=>s.replace(/ies$/, 'y').replace(/s$/, ''))
+          return Object.keys(schema).filter(k=>terms.every(t=>(k+' '+schema[k].service).toLowerCase().replace(/ies/g,'y').includes(t)))
+        },
+        describe: name=>Object.hasOwn(schema,name) ? schema[name] : null,
+        async call(name,options={}) {
+          const reply=JSON.parse(await request(JSON.stringify([name,options])))
+          if(reply.error) throw Error(reply.error)
+          return reply
+        }
+      }
+      try {
+        const value=await (async()=>{\n${code}\n})()
+        return JSON.stringify(value===undefined ? {error:'Return a JSON value.'} : {value})
+      } catch(e) {return JSON.stringify({error:String(e).slice(0,240)})}
+    })(${JSON.stringify(catalog)})`
     const result = vm.evalCode(program)
     if (result.error) {
       result.error.dispose()
-      return { error: 'JavaScript failed or exceeded limits. Simplify the code and return a JSON value.' }
+      return { error: 'Check JavaScript syntax.' }
     }
-    const value = result.value
-    try {
-      if (vm.typeof(value) !== 'string') return { error: 'Use return with a JSON value.' }
-      const output = vm.getString(value)
-      if (output.length > 6000) return { error: 'Result too large. Return a smaller summary.' }
-      return { value: JSON.parse(output) }
-    } finally {
+    task = result.value
+    while (true) {
+      signal.throwIfAborted()
+      const jobs = vm.runtime.executePendingJobs(512)
+      if (jobs.error) {
+        jobs.error.dispose()
+        throw Error()
+      }
+      const state = vm.getPromiseState(task)
+      if (state.type === 'rejected') {
+        state.error.dispose()
+        throw Error()
+      }
+      if (state.type === 'fulfilled') {
+        const output = state.value.consume((h) => (vm.typeof(h) === 'string' ? vm.getString(h) : ''))
+        if (queue.length) return { error: 'Await each workday.call before returning.' }
+        if (output.length > 6000) return { error: 'Result too large. Return a smaller summary.' }
+        const data = JSON.parse(output)
+        return Object.hasOwn(data, 'value') ? { value: data.value } : { error: String(data.error).slice(0, 240) }
+      }
+      if (!queue.length || Date.now() > deadline) throw Error()
+      const { request, promise } = queue[0]
+      const start = Date.now()
+      const answer = await call(JSON.parse(request))
+      deadline += Date.now() - start
+      const json = JSON.stringify(answer)
+      const value = vm.newString(json.length > 500000 ? '{"error":"Use a smaller page."}' : json)
+      promise.resolve(value)
       value.dispose()
+      queue.shift()
     }
+  } catch {
+    signal.throwIfAborted()
+    return { error: 'JavaScript did not finish within limits. Simplify the code and await Workday calls.' }
   } finally {
+    for (const { promise } of queue) promise.dispose()
+    if (task?.alive) task.dispose()
     vm.dispose()
   }
 }
@@ -99,24 +141,104 @@ async function parse(response, source) {
         : 'Workday could not return this report. Continue in Chrome.',
     }
   }
+
   const items = Object.values(report.Response_Data || {}).flatMap(list)
-  const records = items.map((item) => {
-    const ref = Object.entries(item).find(([k]) => k.endsWith('_Reference'))?.[1]
-    const ids = Object.fromEntries(
-      list(ref?.ID)
-        .filter((x) => x['@_type'])
-        .map((x) => [x['@_type'], String(x['#text'])]),
-    )
-    return { name: String(ref?.['@_Descriptor'] || ''), ids }
-  })
-  const { Total_Results, Total_Pages } = report.Response_Results
+  const { Total_Results, Total_Pages } = report.Response_Results || {}
   if (
     !Number.isSafeInteger(+Total_Results) ||
     !Number.isSafeInteger(+Total_Pages) ||
-    (Total_Results > 0 && !records.length)
+    (Total_Results > 0 && !items.length)
   )
     throw Error()
+  const records = items.map((item) => {
+    const ref = Object.entries(item).find(([k]) => k.endsWith('_Reference'))?.[1]
+    const raw = Object.entries(item).find(([k]) => k.endsWith('_Data'))?.[1] || {}
+    const data = {}
+    for (const field of catalog['Get_' + source].fields)
+      if (Object.hasOwn(raw, field)) data[field] = project(raw[field])
+    return { ...reference(ref), data }
+  })
   return { records, total: +Total_Results, pages: +Total_Pages }
+}
+
+function reference(ref) {
+  const ids = Object.fromEntries(
+    list(ref?.ID)
+      .filter((x) => x?.['@_type'])
+      .map((x) => [x['@_type'], String(x['#text'])]),
+  )
+  return { name: String(ref?.['@_Descriptor'] || ''), ids }
+}
+// Only expose configuration values, even when Workday embeds other business objects.
+function project(value) {
+  if (Array.isArray(value)) return value.map(project)
+  if (!value || typeof value !== 'object') return value
+  if (value['@_Descriptor'] || value.ID?.['@_type'] || Array.isArray(value.ID)) return reference(value)
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) =>
+        /^(ID|Name|Summary|Description|Inactive|Effective_Date|Start_Date|End_Date|Date|Job_(Profile|Family|Category|Level)_Reference|Job_Profile_Basic_Data|Organization_Name|Organization_Code|Superior_Organization_Reference|Condition_Rule_Reference|Job_Title|Title|Code)$/.test(
+          key,
+        ),
+      )
+      .map(([key, v]) => [key, project(v)]),
+  )
+}
+
+const validText = (v) => typeof v === 'string' && v.length > 0 && v.length <= 200 && !/[\x00-\x1f]/.test(v)
+const tag = (name, value) => (value ? '<w:' + name + '>' + value + '</w:' + name + '>' : '')
+function refXML(value, types) {
+  if (!types.includes(value?.type) || !validText(value?.id)) throw Error()
+  return '<w:ID w:type="' + value.type + '">' + xml(value.id) + '</w:ID>'
+}
+function requestXML(spec, options) {
+  const { page = 1, count = 50, asOf, refs = [], criteria = {}, include = [], ...unknown } = options
+  if (
+    Object.keys(unknown).length ||
+    !Number.isInteger(page) ||
+    page < 1 ||
+    page > 100 ||
+    !Number.isInteger(count) ||
+    count < 1 ||
+    count > 50
+  )
+    throw Error()
+  if (asOf !== undefined && (typeof asOf !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(asOf))) throw Error()
+  if (
+    !Array.isArray(refs) ||
+    refs.length > 50 ||
+    !Array.isArray(include) ||
+    include.some((k) => !spec.include.includes(k))
+  )
+    throw Error()
+  if (
+    !criteria ||
+    typeof criteria !== 'object' ||
+    Array.isArray(criteria) ||
+    Object.keys(criteria).some((k) => !Object.hasOwn(spec.criteria, k))
+  )
+    throw Error()
+  const match = Object.entries(spec.criteria)
+    .map(([key, type]) => {
+      if (!Object.hasOwn(criteria, key)) return ''
+      const v = criteria[key]
+      if (Array.isArray(type)) return tag(key, refXML(v, type))
+      if (type === 'boolean' ? typeof v !== 'boolean' : !validText(v)) throw Error()
+      return tag(key, xml(String(v)))
+    })
+    .join('')
+  return (
+    tag('Request_References', refs.map((ref) => tag(spec.reference, refXML(ref, spec.ids))).join('')) +
+    tag('Request_Criteria', match) +
+    tag('Response_Filter', tag('As_Of_Effective_Date', asOf) + tag('Page', page) + tag('Count', count)) +
+    tag(
+      'Response_Group',
+      spec.include
+        .filter((k) => include.includes(k))
+        .map((k) => tag(k, 'true'))
+        .join(''),
+    )
+  )
 }
 
 export function connectReports(home, tenant, { user, password }, identityHost) {
@@ -133,9 +255,8 @@ export function connectReports(home, tenant, { user, password }, identityHost) {
   if (!match || !/^[a-z0-9_-]+$/i.test(tenant) || !user || !password) return
   const identity = /^(wd\d+-)?impl-identity\.workday\.com$/.exec(identityHost)
   const region = match[1] || identity?.[1]
-  if (!region || (identity?.[1] && region !== identity[1]))
-    return async () => ({ error: 'Workday service region unavailable. Continue in Chrome.' })
-  const url = 'https://' + region + 'impl-services1.workday.com/ccx/service/' + tenant + '/Human_Resources/v43.0'
+  if (!region || (identity?.[1] && region !== identity[1])) return
+  const base = 'https://' + region + 'impl-services1.workday.com/ccx/service/' + tenant + '/'
   const login = user.trim()
   const username = login.toLowerCase().endsWith('@' + tenant.toLowerCase()) ? login : login + '@' + tenant
   const header = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:w="urn:com.workday/bsvc" xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">
@@ -144,28 +265,48 @@ export function connectReports(home, tenant, { user, password }, identityHost) {
     </wsse:UsernameToken></wsse:Security><w:Workday_Common_Header>
     <w:Include_Reference_Descriptors_In_Response>true</w:Include_Reference_Descriptors_In_Response>
     </w:Workday_Common_Header></s:Header>`
+
   let disabled = false
-  return async (source, page, signal) => {
-    if (disabled) return { error: 'Web services unavailable. Continue in Chrome.' }
-    const summary = source === 'Tenant'
-    if (summary) source = 'Organizations'
-    if (!reports.includes(source) || !Number.isInteger(page) || page < 1 || page > 100) throw Error()
+  return async (operation, options, signal, trace) => {
+    if (disabled) return { error: 'Web services sign-in unavailable. Use Chrome.' }
+    if (typeof operation !== 'string' || !Object.hasOwn(catalog, operation))
+      return { error: 'Unsupported operation. Use workday.searchOperations().' }
+    const spec = catalog[operation]
+    let request
+    try {
+      request = requestXML(spec, options)
+    } catch {
+      return { error: 'Invalid parameters. Check workday.describe("' + operation + '").' }
+    }
     const body =
       header +
-      `<s:Body><w:Get_${source}_Request w:version="v43.0">
-      <w:Response_Filter><w:Page>${page}</w:Page><w:Count>${summary ? 1 : 50}</w:Count></w:Response_Filter>
-      </w:Get_${source}_Request></s:Body></s:Envelope>`
-    const response = await fetch(url, {
-      method: 'POST',
-      redirect: 'error',
-      body,
-      headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: '""' },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-    })
-    const result = await parse(response, source)
-    if (result.denied) disabled = true
-    if (summary && !result.error) return { tenant, total: result.total, records: [], pages: 1 }
-    return result
+      '<s:Body><w:' +
+      operation +
+      '_Request w:version="v43.0">' +
+      request +
+      '</w:' +
+      operation +
+      '_Request></s:Body></s:Envelope>'
+    const entry = { service: spec.service, operation, page: options.page ?? 1 }
+    trace.push(entry)
+    try {
+      const response = await fetch(base + spec.service + '/v43.0', {
+        method: 'POST',
+        redirect: 'error',
+        body,
+        headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: '""' },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      })
+      const result = await parse(response, operation.slice(4))
+      if (result.denied) disabled = true
+      if (result.error) entry.error = result.error
+      else entry.rows = result.records.length
+      return { ...result, page: entry.page }
+    } catch {
+      signal.throwIfAborted()
+      entry.error = 'Workday did not return that page. Try fewer records or use Chrome.'
+      return { error: entry.error }
+    }
   }
 }
 
@@ -175,30 +316,22 @@ export async function openWorkday(read, signal) {
   const client = new Client({ name: 'gym', version: '1.0.0' })
   const [local, remote] = InMemoryTransport.createLinkedPair()
   const { name, description, parameters: inputSchema } = tool
+
   let remaining = 12
-  async function query({ source, page, code } = {}) {
-    if (remaining-- <= 0) return { error: 'Code limit reached. Continue in Chrome.' }
-    if (
-      !inputSchema.properties.source.enum.includes(source) ||
-      !Number.isInteger(page) ||
-      page < 1 ||
-      page > 100 ||
-      (source === 'Tenant' && page !== 1)
-    )
-      return { error: 'Choose a supported source and page.' }
+  async function query({ code } = {}) {
     if (typeof code !== 'string' || !code.trim() || code.length > 2500)
       return { error: 'Use up to 2500 characters of JavaScript.' }
-    let data
-    try {
-      signal.throwIfAborted()
-      data = await read(source, page, signal)
-    } catch {
-      signal.throwIfAborted()
-      return { unavailable: true, error: 'Workday did not return the query. Continue in Chrome.' }
-    }
-    if (data.error) return { unavailable: true, error: data.error }
-    signal.throwIfAborted()
-    return { page, pages: data.pages, total: data.total, ...(await compute(code, { ...data, page })) }
+    const calls = []
+    const result = await compute(
+      code,
+      async ([name, options]) => {
+        if (!read) return { error: 'Workday APIs unavailable for this connection. Use Chrome.' }
+        if (remaining-- <= 0) return { error: 'API call limit reached. Use Chrome.' }
+        return read(name, options, signal, calls)
+      },
+      signal,
+    )
+    return { ...result, calls }
   }
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name, description, inputSchema }] }))
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {

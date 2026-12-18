@@ -44,7 +44,7 @@ function queryPanel(r) {
   if ($('queryName').textContent === title) return
   $('queryName').textContent = title
   $('sourceCode').textContent = query.code
-  let output = query.output || 'Waiting for Workday…'
+  let output = query.output || 'Running code…'
   if (query.output) {
     try {
       output = JSON.stringify(JSON.parse(output), null, 2)

@@ -34,7 +34,6 @@ export function start({ task, model, baseline }, page, key, read) {
   requireThat(typeof model === 'string' && Object.hasOwn(agents, model) && key, 'Connect the selected provider first.')
   requireThat(page, 'Connect Workday first.')
   requireThat(!needsBaseline() || baseline === true, 'Restore and check the GMS starting state before another run.')
-  requireThat(typeof read === 'function', 'Reconnect Workday to start a tenant query.')
   const r = {
     id: randomUUID(),
     start: Date.now(),
@@ -57,11 +56,7 @@ export function start({ task, model, baseline }, page, key, read) {
 async function run(r, page, key, session, read) {
   const { signal } = session.control
   const timeout = setTimeout(() => session.control.abort('limit'), 20 * 60 * 1000)
-  let screen,
-    mcp,
-    checked = false
-  const requireQuery = () =>
-    requireThat(checked, 'The model skipped the required Workday query. No browser actions were taken.')
+  let screen, mcp
   async function grab() {
     // Workday can route between tenant views during a capture. Retry the observation only.
     for (let attempt = 0; ; attempt++) {
@@ -112,7 +107,6 @@ async function run(r, page, key, session, read) {
     }
   }
   async function skip(action) {
-    requireQuery()
     signal.throwIfAborted()
     const img = await grab()
     signal.throwIfAborted()
@@ -122,7 +116,6 @@ async function run(r, page, key, session, read) {
   }
   // Every adapter enters here before a mouse or keyboard action reaches Chrome.
   async function act(a) {
-    requireQuery()
     signal.throwIfAborted()
     requireThat(await ready(page), 'Session ended or left the selected tenant.')
     // Back and Forward are navigation requests, never undo or a replay of an input.
@@ -172,34 +165,31 @@ async function run(r, page, key, session, read) {
   }
   try {
     await observe()
-    mcp = await openWorkday(read, signal)
     const env = {
-      get checked() {
-        return checked
-      },
       code: async (args) => {
         signal.throwIfAborted()
         checkBudget(r)
         requireThat(await ready(page), 'Session ended or left the selected tenant.')
         signal.throwIfAborted()
-        const source = typeof args?.source === 'string' ? ' · ' + args.source.slice(0, 60).replaceAll('_', ' ') : ''
         const code = typeof args?.code === 'string' ? args.code.slice(0, 2500) : ''
-        r.querying = { action: 'Querying' + source, code }
-        const result = await mcp.call(args)
+        r.querying = { action: 'Running JavaScript', code }
+        mcp ??= await openWorkday(read, signal)
+        const result = await mcp.call({ code: args?.code })
         delete r.querying
         signal.throwIfAborted()
         requireThat(await ready(page), 'Session ended or left the selected tenant.')
-        checked ||= Object.hasOwn(result, 'value') || result.unavailable === true
+        const calls = result.calls || []
+        const label = calls.length ? calls.map((c) => c.operation).join(', ') : 'JavaScript'
         const output = JSON.stringify(result)
         append(r, {
           type: 'code',
           at: Date.now(),
-          action: (result.error ? 'Query failed' : 'Query') + source,
+          action: (result.error ? 'Failed · ' : '') + label,
+          apiCalls: calls.length,
           code,
           output,
         })
         frame(screen, r.steps.length)
-        requireThat(checked || r.steps.length < 3, 'The model could not write a valid tenant query in three attempts.')
         return output
       },
       usage: (usage) => recordUsage(r, usage),
@@ -214,7 +204,6 @@ async function run(r, page, key, session, read) {
       url: () => page.url().split(/[?#]/)[0],
     }
     const result = await agents[r.model](env, key)
-    requireQuery()
     r.result = result
     requireThat(r.result, 'The model returned no final answer.')
     await observe()
@@ -224,9 +213,9 @@ async function run(r, page, key, session, read) {
     else if (e.status) r.error = providerError(e.status)
     else if (e.name === 'TimeoutError') r.error = 'Request timed out. Check the browser before retrying.'
     else if (screen) {
-      const place = String(e.stack || '').match(/\b(agents|browser|gym)\.mjs(?:\?v=\d+)?:(\d+)/)
-      const source = place ? ' (' + place[1] + ' line ' + place[2] + ')' : ''
-      r.error = 'Agent or browser connection failed' + source + '. Check the last step before retrying.'
+      r.error = r.steps.at(-1)?.uncertain
+        ? 'The last browser action could not be verified. Inspect Workday before retrying.'
+        : 'The browser or provider stopped responding. Check the last recorded step.'
     } else r.error = 'Could not start the browser. Check Chrome and your sign-in.'
   } finally {
     clearTimeout(timeout)
