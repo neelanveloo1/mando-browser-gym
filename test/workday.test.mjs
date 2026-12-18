@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { QuickJSContext, QuickJSWASMModule } from 'quickjs-emscripten-core'
 import { openWorkday, connectWorkday } from '../workday.mjs'
 
 const home = 'https://wd2-impl.workday.com/fixture/d/home.htmld'
@@ -262,4 +263,27 @@ test('unreadable write receipts are unverified, even on HTTP 200', async (t) => 
   const result = await run('return ' + save)
   assert.equal(result.calls[0].status, 'unverified')
   assert.match(result.error, /may have taken effect/)
+})
+
+test('a teardown fault preserves a completed write and replaces the runtime without repeating the script', async (t) => {
+  const contexts = t.mock.method(QuickJSWASMModule.prototype, 'newContext')
+  const dispose = QuickJSContext.prototype.dispose
+  t.mock.method(
+    QuickJSContext.prototype,
+    'dispose',
+    function () {
+      dispose.call(this)
+      throw Error('failed teardown')
+    },
+    { times: 1 },
+  )
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(receipt))
+  const run = await fixture(t, undefined, { authorize: async () => {} })
+  const result = await run('return await ' + save)
+  assert.equal(result.value.saved, true)
+  assert.equal(result.calls[0].status, 'confirmed')
+  assert.equal((await run('return 42')).value, 42)
+  assert.equal(fetch.mock.callCount(), 1)
+  const [first, next] = contexts.mock.calls
+  assert.notEqual(first.this, next.this)
 })

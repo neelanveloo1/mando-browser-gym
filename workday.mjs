@@ -115,7 +115,13 @@ async function compute(code, call, signal) {
   } finally {
     for (const { promise } of queue) promise.dispose()
     if (task?.alive) task.dispose()
-    vm.dispose()
+    try {
+      vm.dispose()
+    } catch {
+      // Teardown can abort the WASM module after a result is already serialized.
+      // Keep that result and its receipts. Never replay a script to recover it.
+      runtime = undefined
+    }
   }
 }
 
