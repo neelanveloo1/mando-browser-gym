@@ -11,6 +11,7 @@ const post = (path,cookie='',from=origin,body={}) => worker.fetch(new Request(or
 }),env)
 const live = cookie => worker.fetch(new Request(origin+'/live.jpg',{headers:{cookie}}),env)
 const launches = new Set()
+const runners = []
 let canStop = false, creditStatus = 200, extended = 0
 const received = []
 globalThis.fetch = async (url, init) => {
@@ -28,6 +29,7 @@ globalThis.fetch = async (url, init) => {
       return Response.json({expires:renew+300000})
     }
     launches.add(hash)
+    runners.push(JSON.parse(init.body).runner)
     return Response.json({endpoint:'https://'+hash+'.vercel.run',expires:Date.now()+300000})
   }
   const hash=new URL(url).hostname.split('.')[0]
@@ -61,6 +63,33 @@ creditStatus=200
 assert.equal((await (await post('/state')).json()).enabled,true)
 const [first,second]=await Promise.all([start(),start()])
 assert.notEqual(first,second)
+const [one,two]=runners, tenant='a'.repeat(64), series='b'.repeat(64), fingerprint='c'.repeat(64)
+const check = async (runner,op,extra={}) => (await worker.fetch(new Request(origin+'/checkpoint',{
+  method:'POST',headers:{'X-Gym-Runner':runner},
+  body:JSON.stringify({op,tenant,attempt:runner,exclusive:true,series,scope:'d'.repeat(64),fingerprint,...extra})
+}),env)).status
+assert.equal((await post('/checkpoint',first)).status,403)
+assert.equal(await check(first.split('=')[1],'acquire'),403)
+assert.equal(await check(one,'acquire'),200)
+assert.equal(await check(two,'acquire',{exclusive:false}),409)
+assert.equal(await check(two,'compare'),403)
+assert.equal(await check(one,'compare'),200)
+assert.equal(await check(one,'release',{attempt:two}),200)
+assert.equal(await check(two,'acquire'),409)
+assert.equal(await check(one,'release'),200)
+assert.equal(await check(two,'acquire'),200)
+assert.equal(await check(two,'compare',{fingerprint:tenant}),409)
+assert.equal(await check(two,'compare',{series:one,fingerprint:tenant}),409)
+assert.equal(await check(two,'compare'),200)
+assert.equal(await check(two,'verified'),200)
+assert.equal(await check(two,'compare',{series:one}),200)
+assert.equal(await check(two,'verified',{series:one}),200)
+assert.equal(await check(two,'compare',{fingerprint:tenant}),409)
+assert.equal(await check(two,'release'),200)
+assert.equal(await check(one,'acquire',{exclusive:false}),200)
+assert.equal(await check(two,'acquire'),409)
+assert.equal(await check(two,'acquire',{exclusive:false}),200)
+assert.equal(await check(two,'release'),200)
 assert.equal((await post('/grade',first)).status,404)
 assert.equal((await post('/import',first)).status,404)
 const others=await Promise.all(Array.from({length:7},()=>start()))
@@ -103,6 +132,10 @@ assert(!retry.headers.has('set-cookie'))
 assert.equal(launches.size,2)
 canStop = true
 assert.equal((await post('/end', first)).status,200)
+assert.equal(await check(one,'acquire'),403)
+assert.equal(await check(two,'acquire'),200)
+assert.equal(await check(two,'compare',{fingerprint:tenant}),409)
+assert.equal(await check(two,'release'),200)
 assert.deepEqual(await (await post('/signin',attach(second),origin,replay)).json(),{})
 assert.deepEqual(await (await post('/key',attach(second),origin,{model:'claude',sealed:modelToken})).json(),{})
 assert.deepEqual(received.slice(n),[login,key])

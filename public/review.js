@@ -41,6 +41,7 @@ function formatReport(text) {
 function review(r) {
   const { wrong, note } = drafts.get(r.id) || r.review || {}
   const options = r.steps
+    .slice(0, r.reset?.taskSteps)
     .map(
       (s, i) =>
         `<option value="${i + 1}" ${wrong === i + 1 ? 'selected' : ''}>Step ${i + 1} · ${esc(s.action.slice(0, 55))}</option>`,

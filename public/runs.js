@@ -2,7 +2,11 @@ export const isCodex = (r) => r.meter?.source === 'Codex'
 export const priced = (r) => r.meter?.responses > r.meter?.missing
 export const unscored = (r) => !!(r.end && r.error && !r.steps.length)
 export const needsReview = (r) => !!r.end && !unscored(r) && !r.review && Number.isInteger(r.frame)
-export const sameTask = (a, b) => a.task === b.task && a.tenant === b.tenant
+export const sameTask = (a, b) =>
+  a.task === b.task &&
+  a.tenant === b.tenant &&
+  a.reset?.scope === b.reset?.scope &&
+  a.reset?.fingerprint === b.reset?.fingerprint
 export function workspace(state, known, hash) {
   return known || state.workday === 'Ready' || state.runs.length > 0 || ['#runs', '#new'].includes(hash)
 }
@@ -33,6 +37,19 @@ export function snapshot(run) {
     Object.fromEntries(keys.filter((k) => Object.hasOwn(object, k)).map((k) => [k, object[k]]))
   return {
     ...fields(run, ['id', 'start', 'end', 'model', 'version', 'explore', 'tenant', 'task', 'frame', 'error', 'result']),
+    ...(run.reset && {
+      reset: fields(run.reset, [
+        'scope',
+        'status',
+        'fingerprint',
+        'taskSteps',
+        'taskEnd',
+        'taskUsd',
+        'assisted',
+        'message',
+        'changes',
+      ]),
+    }),
     steps: run.steps.map((step) =>
       fields(step, [
         'at',

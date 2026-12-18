@@ -2,7 +2,18 @@
 import http from 'node:http'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { tenant, setTenant, parseTenant, openBrowser, ready, returnHome, requireThat, GymError } from './browser.mjs'
+import {
+  tenant,
+  setTenant,
+  parseTenant,
+  openBrowser,
+  freshHome,
+  waitForHome,
+  ready,
+  returnHome,
+  requireThat,
+  GymError,
+} from './browser.mjs'
 import { loginPage, signIn } from './session.mjs'
 import { runs, active, start, decide, root, needsBaseline } from './gym.mjs'
 import { models } from './agents.mjs'
@@ -13,6 +24,21 @@ if (!/^[a-f0-9]{64}$/.test(gate)) throw Error('A hosted browser session is requi
 delete process.env.GYM_SESSION_HASH
 const keys = new Map()
 const renewURL = process.env.GYM_RENEW_URL
+const checkpointURL = process.env.GYM_CHECKPOINT_URL || (renewURL && new URL('/checkpoint', renewURL))
+const runner = process.env.GYM_RUNNER
+delete process.env.GYM_RUNNER
+delete process.env.GYM_CHECKPOINT_URL
+async function checkpoint(data) {
+  const result = await fetch(checkpointURL, {
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+    headers: { 'X-Gym-Runner': runner, 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  }).catch(() => null)
+  if (result?.status === 409) throw new GymError((await result.json()).error)
+  requireThat(result?.ok && (await result.json())?.ok === true, 'Could not verify the tenant reservation. Try again.')
+}
 let expires = Number(process.env.GYM_EXPIRES)
 delete process.env.GYM_RENEW_URL
 delete process.env.GYM_EXPIRES
@@ -78,13 +104,7 @@ async function connect(path, data) {
       attempts++
       identityHost = await signIn(page, data)
     }
-    await page
-      .locator(
-        'input[placeholder="Search"], [aria-label="Search Workday"], [role=searchbox], [data-automation-id="globalSearchInput"]',
-      )
-      .first()
-      .waitFor({ timeout: 20000 })
-    requireThat(await ready(page), 'Workday has not reached Home yet.')
+    await waitForHome(page)
     if (path === '/signin') session.workday = connectWorkday(page.url(), tenant, data, identityHost)
   } catch (error) {
     if (error instanceof GymError) throw error
@@ -111,6 +131,7 @@ async function action(path, data) {
         hosted: !process.send,
         ending,
         supportsWrites: !!data.frames,
+        supportsReset: !!checkpointURL && !!runner,
         models,
         workday,
         tenant,
@@ -154,7 +175,7 @@ async function action(path, data) {
       requireThat(data.tenant === tenant, 'The connected tenant changed. Check it before running this task.')
       requireThat(data.apiWrites === true, 'Refresh the gym before starting. Agents can now save through Workday APIs.')
       requireThat((await ready(page)) && page === session?.page && !opening, 'Connect Workday first.')
-      return { id: start(data, page, keys.get(data.model), session.workday) }
+      return { id: start(data, page, keys.get(data.model), session.workday, checkpoint, () => freshHome(session)) }
     case '/decision':
       return decide(data.id, data.token, data.stop)
     default:

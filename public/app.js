@@ -136,8 +136,19 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     return
   }
   const { model, sourceTenant } = task
+  const scope = $('resetScope').value
+  if (scope && !state.supportsReset)
+    return notice('End the older browser in Connections and start a new session to use reset.')
   const different = sourceTenant && state.tenant && sourceTenant !== state.tenant
-  if (!baseline && (different || state.needsBaseline)) {
+  const attempts = state.runs.filter((r) => r.tenant === tenant && r.task === text)
+  const untracked =
+    scope &&
+    attempts.some((r) => !r.reset && r.steps.length) &&
+    !attempts.some((r) => r.reset?.scope === scope && r.reset.fingerprint)
+  if (!baseline && (different || untracked || (!scope && state.needsBaseline))) {
+    $('checkText').textContent = untracked
+      ? 'This task ran earlier without a snapshot. Check for leftover changes first. The gym will use the current records as its starting point.'
+      : 'Start each model on the same screen. Returning Home leaves earlier edits in place, so restore any changed settings before comparing results.'
     $('tenantWarning').hidden = !different
     $('tenantWarning').textContent =
       `You’re reusing a task from ${sourceTenant} in ${state.tenant}. Confirm this is the intended tenant.`
@@ -148,7 +159,7 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
   }
   if (!state.supportsWrites)
     return notice('End the older browser in Connections and start a new session to run this task.')
-  const { id } = await api('start', { task: text, model, baseline, tenant, apiWrites: true })
+  const { id } = await api('start', { task: text, model, scope, baseline, tenant, apiWrites: true })
   $('baseline').close()
   composer.clearTask()
   await refresh()
@@ -161,7 +172,7 @@ function retry(b) {
   composer.reuse(run, b.value || run.model)
   homeScroll = 0
   show('new')
-  if (!running() && b.value && composer.readyToRun() && state.needsBaseline) return launch()
+  if (!running() && b.value && composer.readyToRun() && (state.needsBaseline || run.reset)) return launch()
   if (!running() && (b.value || b.id === 'replaceKey')) connections(true, b.id === 'replaceKey')
 }
 

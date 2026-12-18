@@ -86,6 +86,11 @@ async function copy(run) {
         frame: i,
         end: r.steps[i - 1]?.at || r.start,
         error: 'Recording interrupted. Showing the last saved screen.',
+        reset: r.reset && {
+          ...r.reset,
+          status: 'blocked',
+          message: 'Recording interrupted. Check the tenant before retrying.',
+        },
         result: undefined,
         review: undefined,
       }

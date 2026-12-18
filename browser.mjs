@@ -98,38 +98,7 @@ export async function openBrowser() {
     )
   })
   try {
-    const context = await browser.newContext({
-      viewport: size,
-      deviceScaleFactor: 1,
-      acceptDownloads: false,
-      serviceWorkers: 'block',
-      permissions: [],
-    })
-    const page = await context.newPage()
-    context.on('page', (p) => {
-      if (p !== page) p.close().catch(() => {})
-    })
-    page.on('dialog', (d) => d.dismiss().catch(() => {}))
-    page.on('download', (d) => d.cancel().catch(() => {}))
-    page.setDefaultTimeout(7000)
-    await context.route('**/*', async (route) => {
-      const r = route.request(),
-        u = new URL(r.url())
-      const allowed =
-        u.protocol === 'https:' && !u.port && /\.(?:workday\.com|workdaycdn\.com|myworkdaycdn\.com)$/.test(u.hostname)
-      if (!allowed) return route.abort()
-      if (
-        r.isNavigationRequest() &&
-        !r.frame().parentFrame() &&
-        !inTenant(u.href) &&
-        !(
-          /^((wd\d+-)?impl(-identity)?)\.workday\.com$/.test(u.hostname) &&
-          u.pathname.startsWith('/wday/authgwy/' + tenant + '/')
-        )
-      )
-        return route.abort()
-      return route.continue()
-    })
+    const page = await newPage(browser)
     await page.goto(login, { waitUntil: 'domcontentloaded', timeout: 45000 })
     return { browser, page }
   } catch (e) {
@@ -330,4 +299,69 @@ export async function perform(page, a, signal) {
     default:
       throw new GymError('Unsupported action.')
   }
+}
+
+async function newPage(browser) {
+  const context = await browser.newContext({
+    viewport: size,
+    deviceScaleFactor: 1,
+    acceptDownloads: false,
+    serviceWorkers: 'block',
+    permissions: [],
+  })
+  const page = await context.newPage()
+  context.on('page', (p) => {
+    if (p !== page) p.close().catch(() => {})
+  })
+  page.on('dialog', (d) => d.dismiss().catch(() => {}))
+  page.on('download', (d) => d.cancel().catch(() => {}))
+  page.setDefaultTimeout(7000)
+  await context.route('**/*', async (route) => {
+    const r = route.request(),
+      u = new URL(r.url())
+    const allowed =
+      u.protocol === 'https:' && !u.port && /\.(?:workday\.com|workdaycdn\.com|myworkdaycdn\.com)$/.test(u.hostname)
+    if (!allowed) return route.abort()
+    if (
+      r.isNavigationRequest() &&
+      !r.frame().parentFrame() &&
+      !inTenant(u.href) &&
+      !(
+        /^((wd\d+-)?impl(-identity)?)\.workday\.com$/.test(u.hostname) &&
+        u.pathname.startsWith('/wday/authgwy/' + tenant + '/')
+      )
+    )
+      return route.abort()
+    return route.continue()
+  })
+  return page
+}
+
+export async function waitForHome(page) {
+  await page
+    .locator(
+      'input[placeholder="Search"], [aria-label="Search Workday"], [role=searchbox], [data-automation-id="globalSearchInput"]',
+    )
+    .first()
+    .waitFor({ timeout: 20000 })
+  requireThat(await ready(page), 'Workday has not reached Home yet.')
+}
+
+// Carry the signed-in cookies in memory but drop browser history, storage and cached pages.
+export async function freshHome(session) {
+  const previous = session.page
+  const target = new URL('/' + tenant + '/d/home.htmld', previous.url())
+  requireThat(inTenant(target.href), 'Unexpected Workday tenant.')
+  const page = await newPage(session.browser)
+  try {
+    await page.context().addCookies(await previous.context().cookies())
+    await page.goto(target.href, { waitUntil: 'domcontentloaded', timeout: 30000 })
+    await waitForHome(page)
+  } catch {
+    await page.context().close()
+    throw new GymError('Could not open a fresh Workday Home. Reconnect to the tenant.')
+  }
+  session.page = page
+  await previous.context().close()
+  return page
 }

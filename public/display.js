@@ -10,6 +10,7 @@ function label(r) {
 }
 function namespace(r) {
   const tenant = r.tenant ? 'GMS · ' + r.tenant : 'Workday GMS'
+  if (r.reset) return tenant + ' · Reset ' + r.reset.status
   return r.explore ? tenant + ' · Edits were disabled' : tenant
 }
 const time = (r) =>
@@ -36,9 +37,11 @@ const badge = (r) => `<span class="badge ${status(r)}">${badges[status(r)]}</spa
 const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
 function stat(r) {
   if (unscored(r)) return 'No actions'
-  const n = r.steps.reduce((n, s) => n + ({ click: 1, double_click: 2, triple_click: 3 }[s.type] || 0), 0)
+  const n = r.steps
+    .slice(0, r.reset?.taskSteps)
+    .reduce((n, s) => n + ({ click: 1, double_click: 2, triple_click: 3 }[s.type] || 0), 0)
   if (!r.end && !current()) return count(n, 'click')
-  const sec = Math.round(((r.end || Date.now()) - r.start) / 1000)
+  const sec = Math.round(((r.reset?.taskEnd || r.end || Date.now()) - r.start) / 1000)
   return count(n, 'click') + ' · ' + (sec >= 60 ? Math.floor(sec / 60) + 'm ' : '') + (sec % 60) + 's'
 }
 

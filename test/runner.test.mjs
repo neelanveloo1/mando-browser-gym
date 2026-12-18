@@ -188,3 +188,138 @@ test('a lost write response stops the run and preserves the attempt in replay', 
   assert.match(run.steps.at(-1).output, /Orientation/)
   assert.equal(run.result, undefined)
 })
+
+const comparisonPage = {
+  frames: () => [],
+  isClosed: () => false,
+  url: () => 'https://wd2-impl.workday.com/example_dpt1/d/home.htmld',
+  evaluate: (_, point) => (point === undefined ? true : { label: 'Delete test record' }),
+  screenshot: () => Buffer.from('schedule'),
+}
+const scoped = { task: 'Fix the summer hours', model: 'openai', scope: 'schedules', baseline: true }
+const paged = (records) => ({ total: records.length, pages: 1, records })
+
+test('a mismatched baseline blocks every adapter before billing, even with manual confirmation', async (t) => {
+  const { GymError } = await import('../browser.mjs')
+  for (const model of Object.keys(agents)) {
+    const spy = t.mock.method(agents, model, async () => 'should not run')
+    const ops = []
+    gym.start(
+      { ...scoped, model },
+      comparisonPage,
+      'fixture',
+      async () => paged([]),
+      async ({ op }) => {
+        ops.push(op)
+        if (op === 'compare') throw new GymError('Baseline changed')
+      },
+      async () => comparisonPage,
+    )
+    while (gym.active) await wait(5, undefined, { signal: t.signal })
+    assert.deepEqual(ops, ['acquire', 'compare', 'release'])
+    assert.equal(spy.mock.callCount(), 0)
+    assert.equal(gym.runs[0].reset.status, 'blocked')
+    assert.equal(gym.runs[0].error, 'Baseline changed')
+    assert.equal(gym.runs[0].meter, undefined)
+  }
+})
+
+test(
+  'cleanup has a separate context, every input needs approval, and the task result survives',
+  { timeout: 5000 },
+  async (t) => {
+    const ops = [],
+      records = []
+    const page = { ...comparisonPage, mouse: { click: () => records.pop() } }
+    const workday = async (name, options, signal, trace, hooks) => {
+      if (name.startsWith('Get_')) return paged(name.endsWith('Calendars') ? structuredClone(records) : [])
+      await hooks.authorize({ operation: name, review: false })
+      const ids = { WID: 'created' }
+      records.push({ ids, data: { Name: 'Testing calendar' } })
+      const response = { Work_Schedule_Calendar_Reference: { ids } }
+      trace.push({ kind: 'write', status: 'confirmed', operation: name, response })
+      hooks.update(trace)
+      return { saved: true, response }
+    }
+    let calls = 0
+    t.mock.method(agents, 'openai', async (env) => {
+      env.usage({ input_tokens: 1000, output_tokens: 1000 })
+      if (++calls === 1) {
+        assert.equal(env.task, scoped.task)
+        await env.code({
+          code: 'return workday.call("Put_Work_Schedule_Calendar",{body:{Work_Schedule_Calendar_Data:{Name:"Testing calendar"}}})',
+        })
+        return 'Original answer'
+      }
+      assert.match(env.task, /Testing calendar/)
+      assert(!env.task.includes(scoped.task))
+      assert(JSON.parse(await env.code({ code: 'return 1' })).error)
+      await env.act({ type: 'click', x: 10, y: 10 })
+      return 'Cleanup complete'
+    })
+    const id = gym.start(
+      scoped,
+      page,
+      'fixture',
+      workday,
+      async ({ op }) => ops.push(op),
+      async () => page,
+    )
+    const [run] = gym.runs
+    const approved = new Set()
+    while (gym.active) {
+      if (run.pending && !approved.has(run.pending.token)) {
+        assert.equal(records.length, 1)
+        assert.equal(run.result, 'Original answer')
+        assert.equal(run.reset.status, 'restoring')
+        approved.add(run.pending.token)
+        gym.decide(id, run.pending.token)
+      }
+      await wait(5, undefined, { signal: t.signal })
+    }
+    assert.deepEqual(ops, ['acquire', 'compare', 'verified', 'release'])
+    assert.equal(run.reset.status, 'verified')
+    assert.equal(calls, 2)
+    assert.equal(approved.size, 2)
+    assert.equal(run.reset.taskSteps, 1)
+    assert.equal(run.result, 'Original answer')
+    assert.equal(run.meter.usd, 2 * run.reset.taskUsd)
+    assert.match(run.steps.at(-1).action, /Reset · Click/)
+  },
+)
+
+test('a provider failure still restores a confirmed edit without prompting another model', async (t) => {
+  let name = 'Morning'
+  const workday = async (operation, options, signal, trace, hooks) => {
+    const ids = { WID: 'before' }
+    if (operation.startsWith('Get_'))
+      return paged(operation.endsWith('Calendars') ? [{ ids, data: { Name: name } }] : [])
+    await hooks.authorize({ operation, review: false })
+    name = options.body.Work_Schedule_Calendar_Data.Name
+    const response = { Work_Schedule_Calendar_Reference: { ids } }
+    trace.push({ operation, kind: 'write', status: 'confirmed', response })
+    hooks.update?.(trace)
+    return { saved: true, response }
+  }
+  const spy = t.mock.method(agents, 'openai', async (env) => {
+    await env.code({
+      code: 'return workday.call("Put_Work_Schedule_Calendar",{body:{Work_Schedule_Calendar_Data:{Name:"Later"}}})',
+    })
+    throw Object.assign(Error('cutoff'), { status: 429 })
+  })
+  gym.start(
+    scoped,
+    comparisonPage,
+    'fixture',
+    workday,
+    async () => {},
+    async () => comparisonPage,
+  )
+  while (gym.active) await wait(5, undefined, { signal: t.signal })
+  const [run] = gym.runs
+  assert.equal(run.reset.status, 'verified')
+  assert.match(run.error, /limit/)
+  assert.equal(name, 'Morning')
+  assert.equal(spy.mock.callCount(), 1)
+  assert.match(run.steps.at(-1).action, /Reset · Submitted/)
+})

@@ -81,7 +81,11 @@ nav>.row{gap:4px}
 .composer .plain{font-size:13px;min-height:var(--control);padding:6px var(--inset);gap:7px;border-radius:8px}
 #tenant,.picker{margin-left:calc(0px - var(--inset))}
 #tenant .dot{margin:0 2px}
-#editHint{border-left:1px solid var(--line);padding-left:14px;white-space:nowrap}
+#resetScope{height:var(--control);font-size:13px;color:var(--muted);flex:none;border-color:transparent;background-position:right 6px center;padding:0 27px 0 9px}
+#resetScope:hover{border-color:var(--line)}
+#resetStatus,#resetHint{font-size:12px;line-height:1.55;color:#605c52;background:#f4f2ed;border-radius:8px;padding:9px 12px;margin:6px 0 12px;overflow-wrap:anywhere;white-space:pre-line}
+#resetStatus[data-status="verified"]{background:#edf5ee;color:#315e48}
+#resetStatus[data-status="blocked"]{background:#fff0eb;color:#8d3e24}
 #toggleCode{gap:5px;padding:5px 8px;height:32px;border-radius:7px;font-size:12px}
 #toggleCode img{width:16px}
 #toggleCode[aria-pressed=true]{background:#f6efe4;color:#704920}
@@ -350,7 +354,7 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:#a7896
 @container (max-width:420px){
  .composer>.bar{--inset:6px}
  .composer .plain{gap:5px}
- #editHint{padding-left:8px;font-size:11px}
+ #resetScope{padding-left:4px;font-size:12px}
  .choices{gap:2px}
  #mic{min-width:36px;width:36px}
  #mic span{display:none}

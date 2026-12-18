@@ -17,7 +17,7 @@ function row(r) {
   return `<div class="attemptRow"><button class="openRun" name="openRun" value="${r.id}" title="${esc(r.task)}">
       <span class="rowTask"><b>${esc(r.task)}</b><small>${esc(meta)}</small></span>
       <span class="rowModel">${logo(r.model)}${names[r.model]}</span>
-      <span class="rowSteps">${count(r.steps.length, 'step')}<small>${stat(r)}</small></span>
+      <span class="rowSteps">${count(r.reset?.taskSteps ?? r.steps.length, 'step')}<small>${stat(r)}</small></span>
       <span class="rowCost">${esc(charge(r))}</span>
       ${badge(r)}${icon('chevron-right')}</button>${remove}</div>`
 }

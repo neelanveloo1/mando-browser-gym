@@ -20,7 +20,6 @@ function mount(r) {
   $('expand').setAttribute('aria-expanded', 'false')
   $('expand').textContent = 'Show more'
   fitPrompt()
-  $('meta').textContent = namespace(r) + '   /   ' + time(r)
   $('steps').replaceChildren()
   $('reports').hidden = true
   $('reports').replaceChildren()
@@ -62,6 +61,13 @@ function renderFailure(r, prev) {
   const quota = status(r) === 'quota'
   const title = stopped ? 'Run stopped' : label(r) + (quota ? ' has no available quota' : ' couldn’t start')
   const connected = state.workday === 'Ready' && r.tenant === state.tenant
+  if (r.reset?.status === 'blocked' && !r.reset.fingerprint) {
+    html(
+      $('terminal'),
+      '<h2>Comparison paused</h2><p>The model didn’t start. Check the starting records before retrying.</p><div class="row"><button name="retry">Reuse task</button></div>',
+    )
+    return
+  }
   const message = stopped
     ? 'Stopped before the first action.'
     : quota && connected
@@ -107,6 +113,27 @@ export function renderDetail(r) {
     if (r) mount(r)
   }
   if (!r) return liveView()
+  const info = $('resetStatus'),
+    reset = r.reset
+  info.hidden = !reset && !r.reservationError
+  info.dataset.status = reset?.status || ''
+  $('meta').textContent = namespace(r) + '   /   ' + time(r)
+  if (!info.hidden) {
+    const scope = reset?.scope === 'schedules' ? 'Schedule calendars and groups' : 'Training types'
+    const cost =
+      reset?.assisted && reset.taskUsd != null && r.meter
+        ? 'Task $' + reset.taskUsd.toFixed(2) + ' · Cleanup $' + (r.meter.usd - reset.taskUsd).toFixed(2) + ' est.'
+        : ''
+    info.textContent = [
+      reset && scope + ' · ' + reset.message,
+      reset?.taskSteps != null && 'Task ended at step ' + reset.taskSteps,
+      cost,
+      ...(reset?.changes || []),
+      r.reservationError,
+    ]
+      .filter(Boolean)
+      .join('\n')
+  }
   const prev = renderTabs(r)
   const none = !!r.end && (!Number.isInteger(r.frame) || unscored(r))
   $('terminal').hidden = !none

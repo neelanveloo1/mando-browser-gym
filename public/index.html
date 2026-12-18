@@ -45,10 +45,15 @@
           <div class="bar">
             <div class="row choices">
               <button id="tenant" class="plain" name="settings" title="Connections"></button>
-              <small id="editHint">Can save changes</small>
+              <select id="resetScope" aria-label="What to reset after the run">
+                <option value="">Keep changes</option>
+                <option value="schedules">Reset schedules</option>
+                <option value="training">Reset training types</option>
+              </select>
             </div>
             <button id="mic" class="plain" aria-pressed="false" aria-label="Dictate a task" title="Dictate a task"><img src="/icons/mic.svg" alt=""><span>Dictate</span></button>
           </div>
+          <p id="resetHint" hidden></p>
           <textarea id="task" aria-label="Describe your task" rows="3" maxlength="2000" spellcheck="true" placeholder="What should the agent configure in Workday?"></textarea>
           <div class="bar bottom">
             <div class="picker"><span class="plain" id="modelChoice" aria-hidden="true"></span><select id="models" aria-label="Model"></select></div>
@@ -85,6 +90,7 @@
       <button id="watch" name="play" hidden>Watch replay</button>
       <button class="primary" id="grade" hidden>Review <img src="/icons/arrow-down.svg" alt=""></button>
     </div></div>
+    <div id="resetStatus" role="status" hidden></div>
     <div id="terminal" hidden></div>
     <div id="viewer">
       <section id="player" aria-label="Run replay">
@@ -173,7 +179,7 @@
 </dialog>
 <dialog id="baseline" aria-labelledby="checkTitle">
   <h2 id="checkTitle">Check the starting state</h2>
-  <p>Start each model on the same screen. Returning Home leaves earlier edits in place, so restore any changed settings before comparing results.</p>
+  <p id="checkText"></p>
   <div id="startingScreen" aria-label="Current Workday screen"></div>
   <p id="tenantWarning" hidden></p>
   <button class="link" id="returnHome">Open Workday Home <img src="/icons/arrow-up-right.svg" alt=""></button>

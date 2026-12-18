@@ -35,6 +35,21 @@ test(
     const wrongHost = await context.request.get(url.replace('mando-gym.localhost', '127.0.0.1'))
     assert.equal(wrongHost.status(), 403)
     await page.goto(url)
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 820 })
+      await page.selectOption('#resetScope', 'schedules')
+      assert(await page.isVisible('#resetHint'))
+      assert(
+        await page.evaluate(() => {
+          const scope = document.querySelector('#resetScope')
+          return (
+            document.body.scrollWidth <= innerWidth &&
+            scope.getBoundingClientRect().right <= document.querySelector('#mic').getBoundingClientRect().left
+          )
+        }),
+      )
+    }
+    await page.selectOption('#resetScope', '')
     await page.fill('#task', 'Change the tenant branding to blue')
     await page.selectOption('#models', 'claude')
     await page.click('#run')
@@ -93,6 +108,29 @@ test(
     assert.equal(await tab.locator('.openRun').count(), 1)
     await tab.click('.openRun')
     await tab.waitForURL(first)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await tab.click('#retry')
+      if (!attempt) {
+        await tab.fill('#task', 'Rename Orientation to Onboarding')
+        await tab.selectOption('#resetScope', 'training')
+      }
+      assert.equal(await tab.inputValue('#resetScope'), 'training')
+      await tab.waitForSelector('#resetHint:visible')
+      await tab.click('#run')
+      await tab.waitForSelector('#resetStatus[data-status="verified"]:visible')
+      assert.match(await tab.innerText('#resetStatus'), /Original records restored/)
+      assert.match(await tab.innerText('#reports'), /Changed the training type to Onboarding/)
+      await tab.click('#pass')
+      await tab.click('#save')
+      await tab.waitForSelector('#afterGrade:visible')
+    }
+    const comparisonUrl = tab.url()
+    await tab.click('#settings')
+    await tab.click('#endSession')
+    await Promise.all([tab.waitForEvent('load'), tab.click('#endSession')])
+    await tab.goto(comparisonUrl)
+    await tab.waitForSelector('#resetStatus[data-status="verified"]:visible')
+    assert.equal(await tab.getAttribute('#pass', 'aria-pressed'), 'true')
     assert.deepEqual(errors, [])
   },
 )

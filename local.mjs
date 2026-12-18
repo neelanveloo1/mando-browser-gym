@@ -9,7 +9,7 @@ import worker from './site/dist/server/index.js'
 import { DB } from './site/scripts/database.mjs'
 
 const sessions = new Map()
-async function launch(hash, end) {
+async function launch(hash, end, runner) {
   if (end) {
     const child = sessions.get(hash)
     if (child) {
@@ -30,6 +30,8 @@ async function launch(hash, end) {
       LOCALAPPDATA,
       SystemRoot,
       GYM_SESSION_HASH: hash,
+      GYM_RUNNER: runner,
+      GYM_CHECKPOINT_URL: 'http://127.0.0.1:' + server.address().port + '/checkpoint',
       GYM_DATA: dir,
     },
   })
@@ -51,7 +53,8 @@ async function launch(hash, end) {
 const server = http.createServer(async (req, res) => {
   // A dedicated hostname keeps the session cookie off unrelated localhost apps.
   const host = 'mando-gym.localhost:' + server.address().port
-  if (req.headers.host !== host || !req.url.startsWith('/')) return res.writeHead(403).end()
+  const internal = req.url === '/checkpoint' && req.headers.host === '127.0.0.1:' + server.address().port
+  if ((!internal && req.headers.host !== host) || !req.url.startsWith('/')) return res.writeHead(403).end()
   try {
     const chunks = []
     let size = 0

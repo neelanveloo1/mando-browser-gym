@@ -61,7 +61,7 @@ export default async function session(req, res) {
     if(check.exitCode)throw Error()
     phase='startup'
     const expires = box.expiresAt.getTime()
-    await box.runCommand({cmd:'node',args:['server.mjs'],env:{GYM_SESSION_HASH:hash,
+    await box.runCommand({cmd:'node',args:['server.mjs'],env:{GYM_SESSION_HASH:hash,GYM_RUNNER:req.body.runner || '',
       GYM_RENEW_URL:origin+'/renew',GYM_EXPIRES:String(expires)},detached:true})
     const endpoint = box.domain(port)
     for(let attempt=0;attempt<15;attempt++){

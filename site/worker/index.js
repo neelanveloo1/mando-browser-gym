@@ -1,4 +1,4 @@
-// D1 holds short-lived routing data and anonymous compute reservations.
+// D1 holds session routing, reservations and comparison digests.
 // Browser requests are never logged or retried.
 const headers = {
   'Cache-Control':'private, no-store',
@@ -46,8 +46,8 @@ async function credential(req,path) {
 
 // D1 serializes reservations before the launcher checks shared credit. Hold each
 // interval through its runtime and the delay before Vercel reports the charge.
-async function broker(env,hash,{origin,end,renew,check}={}){
-  if(env.launch)return env.launch(hash,end)
+async function broker(env,hash,{origin,end,renew,check,runner}={}){
+  if(env.launch)return env.launch(hash,end,runner)
   const now=Date.now(), ticket=crypto.randomUUID()
   let intervals
   if(!end){
@@ -57,7 +57,7 @@ async function broker(env,hash,{origin,end,renew,check}={}){
   }
   const r=await fetch(env.LAUNCHER,{
     method:'POST', redirect:'manual', headers:{Authorization:'Bearer '+env.GYM_BROKER,'Content-Type':'application/json'},
-    body:JSON.stringify({hash,end,renew,origin,intervals,check})
+    body:JSON.stringify({hash,end,renew,origin,intervals,check,runner})
   })
   const data=await r.json().catch(()=>({}))
   if(!r.ok){
@@ -92,11 +92,12 @@ async function create(env,origin) {
   const hash=await digest(id), now=Date.now()
   await env.DB.prepare('DELETE FROM browser_session WHERE expires<=?').bind(now).run()
   try{
-    const result=await broker(env,hash,{origin})
+    const runner=encode(crypto.getRandomValues(new Uint8Array(32)))
+    const result=await broker(env,hash,{origin,runner})
     if(result.error)return fail(result.error,result.status)
     const {endpoint,expires=Number.MAX_SAFE_INTEGER}=result
-    await env.DB.prepare('INSERT INTO browser_session(hash,started,expires,endpoint) VALUES(?,?,?,?)')
-      .bind(hash,now,expires,endpoint).run()
+    await env.DB.prepare('INSERT INTO browser_session(hash,started,expires,endpoint,runner) VALUES(?,?,?,?,?)')
+      .bind(hash,now,expires,endpoint,await digest(runner)).run()
     return json({expires},200,cookie(id,platformMax/1000))
   }catch{
     return fail('Chrome could not start. Check availability and try again.',503)
@@ -120,8 +121,50 @@ async function extend(req,env) {
   return json({expires:result.expires})
 }
 
+// Only runners can reserve a tenant. A comparison excludes ordinary runs too.
+// The starting digest survives a VM crash. No Workday records are sent here.
+async function checkpoint(req,{DB}) {
+  const key=req.headers.get('X-Gym-Runner')
+  const valid=x=>typeof x==='string' && /^[a-f0-9]{64}$/.test(x)
+  if(!valid(key))return fail('Invalid runner.',403)
+  const owner=(await DB.prepare('SELECT hash FROM browser_session WHERE runner=? AND expires>?')
+    .bind(await digest(key),Date.now()).first())?.hash
+  if(!owner)return fail('Invalid runner.',403)
+  const {op,tenant,attempt,exclusive,series,scope,fingerprint}=await req.json()
+  if(!valid(tenant)||!valid(attempt))return fail('Invalid checkpoint.')
+  if(op==='release'){
+    await DB.prepare('DELETE FROM gym_run WHERE owner=? AND attempt=?').bind(owner,attempt).run()
+    return json({ok:true})
+  }
+  if(op==='acquire'){
+    const lock=await DB.prepare(`INSERT OR IGNORE INTO gym_run(owner,tenant,attempt,exclusive)
+      SELECT hash,?,?,? FROM browser_session WHERE hash=? AND expires>? AND NOT EXISTS (
+        SELECT 1 FROM gym_run r JOIN browser_session s ON s.hash=r.owner
+        WHERE r.tenant=? AND s.expires>? AND (r.exclusive=1 OR ?=1)) RETURNING owner`)
+      .bind(tenant,attempt,+!!exclusive,owner,Date.now(),tenant,Date.now(),+!!exclusive).first()
+    return lock?json({ok:true}):fail('Another run is using this tenant or the session expired. Try again when it finishes.',409)
+  }
+  if(!valid(series)||!valid(scope)||!valid(fingerprint)||!['compare','verified'].includes(op))return fail('Invalid checkpoint.')
+  const held=await DB.prepare(`SELECT 1 FROM gym_run JOIN browser_session ON owner=hash
+    WHERE owner=? AND attempt=? AND tenant=? AND exclusive=1 AND expires>?`)
+    .bind(owner,attempt,tenant,Date.now()).first()
+  if(!held)return fail('Reservation expired.',403)
+  if(op==='verified'){
+    await DB.prepare('DELETE FROM gym_baseline WHERE series=? AND fingerprint=?').bind(scope,fingerprint).run()
+    return json({ok:true})
+  }
+  // A rejected task must never pin a new baseline to a dirty tenant.
+  const conflict=await DB.prepare('SELECT 1 FROM gym_baseline WHERE series IN (?,?) AND fingerprint<>?')
+    .bind(scope,series,fingerprint).first()
+  if(conflict)return fail('Workday differs from the saved baseline. Restore the original records before comparing again.',409)
+  await DB.prepare('INSERT OR IGNORE INTO gym_baseline(series,fingerprint) VALUES(?,?),(?,?)')
+    .bind(scope,fingerprint,series,fingerprint).run()
+  return json({ok:true})
+}
+
 async function route(req,env) {
   const {pathname:path,origin}=new URL(req.url)
+  if(path==='/checkpoint' && req.method==='POST')return checkpoint(req,env)
   if(path==='/renew' && req.method==='POST')return extend(req,env)
   const file=Object.hasOwn(assets,path)?assets[path]:null
   if(file && ['GET','HEAD'].includes(req.method)){
@@ -140,8 +183,9 @@ async function route(req,env) {
     return expired()
   }
   const hash=await digest(id)
-  const session=await env.DB.prepare('SELECT endpoint,expires FROM browser_session WHERE hash=? AND expires>?').bind(hash,Date.now()).first()
+  const session=await env.DB.prepare('SELECT endpoint,expires,runner FROM browser_session WHERE hash=? AND expires>?').bind(hash,Date.now()).first()
   if(!session?.endpoint)return expired()
+  if(path==='/start' && !session.runner)return fail('End this older browser in Connections, then run the task again.',409)
   if(path==='/end'){
     // Keep a retry path until the launcher confirms that the browser has stopped.
     const stopped=await broker(env,hash,{end:true}).catch(()=>null)

@@ -36,11 +36,21 @@ if (process.env.GYM_SESSION_HASH) {
     }
     return browser
   }
-  let turn = 0
+  let turn = 0,
+    training = 'Orientation'
+  const fetchLocal = globalThis.fetch
   globalThis.fetch = async (url, init) => {
+    if (new URL(url).hostname === '127.0.0.1' && new URL(url).pathname === '/checkpoint') return fetchLocal(url, init)
     if (url === 'https://wd2-impl-services1.workday.com/ccx/service/fixture/Human_Resources/v47.1') {
+      if (init.body.includes('Get_Training_Types_Request'))
+        return new Response(`<Envelope><Body><Get_Training_Types_Response>
+        <Response_Results><Total_Results>1</Total_Results><Total_Pages>1</Total_Pages></Response_Results>
+        <Response_Data><Training_Type><Training_Type_Reference><ID type="WID">fixture</ID></Training_Type_Reference>
+        <Training_Type_Data><Training_Type_Name>${training}</Training_Type_Name></Training_Type_Data>
+        </Training_Type></Response_Data></Get_Training_Types_Response></Body></Envelope>`)
       if (init.body.includes('Put_Training_Type_Request')) {
-        assert.match(init.body, /Training_Type_Name>Orientation/)
+        if (training === 'Onboarding') assert.match(init.body, /Training_Type_Reference><w:ID w:type="WID">fixture/)
+        training = init.body.match(/Training_Type_Name>(Orientation|Onboarding)</)[1]
         return new Response(
           '<Envelope><Body><Put_Training_Type_Response><Training_Type_Reference><ID type="WID">fixture</ID></Training_Type_Reference></Put_Training_Type_Response></Body></Envelope>',
         )
@@ -60,6 +70,22 @@ if (process.env.GYM_SESSION_HASH) {
         stop_reason: block.type === 'text' ? 'end_turn' : 'tool_use',
         content: [block],
       })
+    if (init.body.includes('Rename Orientation')) {
+      assert.equal(await page.evaluate(() => localStorage.theme), undefined)
+      if (JSON.parse(init.body).messages.length === 1) {
+        assert.equal(training, 'Orientation')
+        return reply({
+          type: 'tool_use',
+          name: 'workday_code',
+          id: 'rename',
+          input: {
+            code: 'return await workday.call("Put_Training_Type",{body:{Training_Type_Reference:{type:"WID",id:"fixture"},Training_Type_Data:{Training_Type_Name:"Onboarding"}}})',
+          },
+        })
+      }
+      assert.equal(training, 'Onboarding')
+      return reply({ type: 'text', text: 'Changed the training type to Onboarding.' })
+    }
     switch (turn++ % 3) {
       case 0:
         return reply({
