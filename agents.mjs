@@ -231,6 +231,9 @@ async function decode(env, call, translate) {
 }
 export function gemActions(name, a) {
   switch (name) {
+    case 'go_back':
+    case 'go_forward':
+      return [{ type: 'click', button: name === 'go_back' ? 'back' : 'forward' }]
     case 'click':
     case 'double_click':
     case 'triple_click':
@@ -279,7 +282,7 @@ async function gemini(env, key) {
     body.input = []
     const act = batch(env)
     for (const call of calls) {
-      const a = call.arguments,
+      const a = call.arguments ?? {},
         check = a.safety_decision || call.safety_decision
       const result = {}
       if (check) {

@@ -25,6 +25,8 @@ test('GMS only, no login or other tenant captures', async () => {
 test('Constrained keys, coordinates, and browser actions', () => {
   assert.throws(() => point({ x: 1280, y: 0 }))
   assert.throws(() => gemActions('click', { x: 1000, y: 999 }))
+  assert.deepEqual(gemActions('go_back'), [{ type: 'click', button: 'back' }])
+  assert.deepEqual(gemActions('go_forward'), [{ type: 'click', button: 'forward' }])
   assert.throws(() => gemActions('navigate', { url: 'https://example.org' }))
   assert.throws(() => chord(['Control', 'v']))
   assert.throws(() => chord(['Alt', 'Tab']))
