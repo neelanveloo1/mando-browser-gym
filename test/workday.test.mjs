@@ -151,6 +151,18 @@ test('no quota across sequential, simultaneous and later calls or script and res
   assert.equal(read.mock.callCount(), 41)
 })
 
+test('large SOAP pages reach the script intact and memory errors are explicit', async (t) => {
+  const payload = report.replace('<w:Worker_Data>private', '<w:Worker_Data>' + 'x'.repeat(10_020_058))
+  t.mock.method(globalThis, 'fetch', async () => new Response(payload))
+  const memory = t.mock.method(process, 'availableMemory', () => 512 * 1024 * 1024)
+  const run = await fixture(t)
+  assert.equal((await run(code)).value[0].name, 'Sales & Marketing')
+  memory.mock.mockImplementation(() => 100)
+  const result = await run(code)
+  assert.match(result.error, /memory for this XML page/)
+  assert.match(result.calls[0].error, /memory for this XML page/)
+})
+
 test('Workday controls pagination past the old page 100 and count 50 cutoffs', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(report))
   const run = await fixture(t)

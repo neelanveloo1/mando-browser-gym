@@ -95,7 +95,7 @@ return matches
 
 Each call returns `{ records: [{ name, ids, data }], page, pages, total }`. Pass `refs: [{ type: 'WID', id }]` to look up IDs, `asOf` for an effective date, or `include` for response flags. A reference criterion takes `{ type, id }`. Use exact names from `describe`. The replay counts actual API requests, including failed requests, separately from scripts. Workday's page size defaults to 100 and accepts 1–999. A script may fetch additional pages.
 
-The host validates requests against a [configuration subset](workday-schema.mjs) of the [Workday v43.0 SOAP schemas](https://community.workday.com/sites/default/files/file-hosting/productionapi/index.html). It signs requests for the current tenant and returns selected fields. Web Services permissions can differ from browser permissions. The guest has no credentials, filesystem or direct network access. A script runs in an isolated 8 MiB QuickJS context with a 200 ms execution watchdog that excludes network waits. The XML parser accepts responses up to 4 MB.
+The host validates requests against a [configuration subset](workday-schema.mjs) of the [Workday v43.0 SOAP schemas](https://community.workday.com/sites/default/files/file-hosting/productionapi/index.html). It signs requests for the current tenant and returns selected fields. Web Services permissions can differ from browser permissions. The guest has no credentials, filesystem or direct network access. A script runs in an isolated 8 MiB QuickJS context with a 200 ms execution watchdog that excludes network waits. The XML parser checks the available host memory before expanding response pages.
 
 ### What persists during a run
 

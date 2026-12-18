@@ -1,3 +1,4 @@
+import { getHeapStatistics } from 'node:v8'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -122,11 +123,13 @@ const parser = new XMLParser({
   processEntities: true,
 })
 async function parse(response, source) {
+  // XML expands into strings and objects. Reserve space for parsing on this host.
+  const available = Math.min(process.availableMemory(), getHeapStatistics().total_available_size)
   const chunks = []
   let length = 0
   for await (const chunk of response.body) {
     length += chunk.length
-    if (length > 4_000_000) throw Error()
+    if (length * 16 > available) return { error: 'Insufficient runner memory for this XML page.' }
     chunks.push(chunk)
   }
   const body = Buffer.concat(chunks).toString('utf8')
@@ -149,7 +152,7 @@ async function parse(response, source) {
     !Number.isSafeInteger(+Total_Pages) ||
     (Total_Results > 0 && !items.length)
   )
-    throw Error()
+    return { error: 'Workday returned incomplete pagination data.' }
   const records = items.map((item) => {
     const ref = Object.entries(item).find(([k]) => k.endsWith('_Reference'))?.[1]
     const raw = Object.entries(item).find(([k]) => k.endsWith('_Data'))?.[1] || {}
@@ -289,16 +292,18 @@ export function connectReports(home, tenant, { user, password }, identityHost) {
         redirect: 'error',
         body,
         headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: '""' },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+        signal,
       })
-      const result = await parse(response, operation.slice(4))
+      const result = await parse(response, operation.slice(4)).catch(() => ({
+        error: 'Could not parse the Workday response.',
+      }))
       if (result.denied) disabled = true
       if (result.error) entry.error = result.error
       else entry.rows = result.records.length
       return { ...result, page: entry.page }
     } catch {
       signal.throwIfAborted()
-      entry.error = 'Workday did not return that page.'
+      entry.error = 'The Workday request failed before receiving a response.'
       return { error: entry.error }
     }
   }
