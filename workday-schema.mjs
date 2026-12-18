@@ -127,7 +127,9 @@ function filters(spec, options) {
   if (
     Object.keys(unknown).length ||
     !Array.isArray(refs) ||
-    !Array.isArray(include) ||
+    !(Array.isArray(include)
+      ? include.every((key) => typeof key === 'string')
+      : object(include) && Object.values(include).every((flag) => typeof flag === 'boolean')) ||
     !object(criteria) ||
     !Number.isSafeInteger(page) ||
     page < 1 ||
@@ -154,7 +156,8 @@ function filters(spec, options) {
     if (filter.Count) values.Count = count
     if (Object.keys(values).length) payload.Response_Filter = values
   } else if ('page' in options || 'count' in options || asOf !== undefined) throw Error()
-  if (include.length) payload.Response_Group = Object.fromEntries(include.map((k) => [k, true]))
+  if (Object.keys(include).length)
+    payload.Response_Group = Array.isArray(include) ? Object.fromEntries(include.map((k) => [k, true])) : include
   return payload
 }
 export function requestXML(spec, options) {

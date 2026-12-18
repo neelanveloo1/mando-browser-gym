@@ -93,7 +93,7 @@ for (let page = 1; page <= 2; page++) {
 return matches
 ```
 
-A paged read returns `{ records: [{ name, ids, data }], page, pages, total }`. Pass `refs: [{ type: 'WID', id }]` to look up IDs, `asOf` for an effective date, or `include` for response flags. A reference criterion takes `{ type, id }`. Use exact names from `describe`. The replay counts actual API requests, including failed requests, separately from scripts. Workday's page size defaults to 100 and accepts 1–999. A script may fetch additional pages.
+A paged read returns `{ records: [{ name, ids, data }], page, pages, total }`. Pass `refs: [{ type: 'WID', id }]` to look up IDs, `asOf` for an effective date, or `include` for response flags. Supply a list of flag names or a map of flag names to booleans. A reference criterion takes `{ type, id }`. Use exact names from `describe`. The replay counts actual API requests, including failed requests, separately from scripts. Workday's page size defaults to 100 and accepts 1–999. A script may fetch additional pages.
 
 ### Writing through Workday APIs
 
@@ -114,7 +114,7 @@ For updates, read the existing record, supply its reference and preserve unrelat
 
 The [schema client](workday-schema.mjs) uses a pinned v47.1 snapshot of the [Workday Web Services directory](https://community.workday.com/sites/default/files/file-hosting/productionapi/index.html). Run `node host/schema.mjs` to regenerate it from public service definitions. The snapshot indexes 3,124 distinct operation names in 53 tenant services. Availability depends on Workday permissions, required fields and business rules. The host checks field names, encodes SOAP and authenticates to the current implementation tenant. Sensitive requests and mutations other than `Put_*` require one-time review. Credential, security, file and external delivery operations are restricted. Web Services permissions can differ from browser permissions.
 
-The guest has no credentials, filesystem or direct network access. A script runs in an isolated 8 MiB QuickJS context with a 200 ms execution watchdog that excludes network waits. The XML parser checks the available host memory before expanding response pages.
+The guest has no credentials, filesystem or direct network access. A script runs in an isolated 64 MiB QuickJS context with a 200 ms execution watchdog that excludes network waits. The XML parser checks the available host memory before expanding response pages.
 
 ### What persists during a run
 

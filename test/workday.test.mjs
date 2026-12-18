@@ -287,3 +287,28 @@ test('a teardown fault preserves a completed write and replaces the runtime with
   const [first, next] = contexts.mock.calls
   assert.notEqual(first.this, next.this)
 })
+
+test('response flags accept both names and boolean maps without bypassing validation or review', async (t) => {
+  const requests = t.mock.method(globalThis, 'fetch', async () => new Response(report))
+  const run = await fixture(t)
+  const get = (include) => run('return workday.call("Get_Organizations",{include:' + JSON.stringify(include) + '})')
+  await get(['Include_Hierarchy_Data'])
+  await get({ Include_Hierarchy_Data: true })
+  assert.equal(requests.mock.calls[0].arguments[1].body, requests.mock.calls[1].arguments[1].body)
+  await get({ Include_Hierarchy_Data: false })
+  assert.match(requests.mock.calls[2].arguments[1].body, /Include_Hierarchy_Data>false</)
+  assert((await get({ Unknown: true })).error)
+  assert((await get({ Include_Hierarchy_Data: 'on' })).error)
+  const denied = await run('return workday.call("Get_Workers",{include:{Include_Organizations:true}})')
+  assert.match(denied.error, /reviewer/)
+  assert.equal(requests.mock.callCount(), 3)
+})
+
+test('scripts can reduce a large multilingual Workday page inside the sandbox', async (t) => {
+  const records = Array.from({ length: 100 }, (_, i) => ({ name: 'Org ' + i, data: { label: '界'.repeat(16000) } }))
+  const run = await fixture(t, async () => ({ records }))
+  const result = await run(
+    'const rows = (await workday.call("Get_Organizations")).records; return rows.reduce((n,r) => n+r.data.label.length,0)',
+  )
+  assert.equal(result.value, 1_600_000, result.error)
+})

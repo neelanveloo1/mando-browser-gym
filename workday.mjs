@@ -9,13 +9,13 @@ import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
 
 import { resolve, search, describe, xml, requestXML, version } from './workday-schema.mjs'
 
-const guestMemory = 8 * 1024 * 1024
+const guestMemory = 64 * 1024 * 1024
 export const tool = {
   name: 'workday_code',
   description: `Run an async JavaScript function body. Return JSON. Each script has a fresh sandbox and an authenticated Workday Web Services client. No other network, file or browser access.
 workday.searchOperations(query) finds read and write operations by keywords. workday.describe(name, optionalDotPath) shows the request fields. ? means optional, [] repeats, @ denotes an attribute. Use Service.Operation to select a specific service.
 await workday.call(name,{body:{...}}) sends the named operation's request fields as JSON. Use {type,id} for references. Put_* creates or updates real tenant data. When updating, supply the target reference and preserve unrelated fields. Writes return {saved,response}. Do not repeat an uncertain write.
-For Get_* you can also use await workday.call(name,{page,count,asOf,refs,criteria,include}) with any subset of options. Paged results have {records:[{name,ids,data}],page,pages,total}. Count is 1-999. Scripts may combine calls.`,
+For Get_* you can also use await workday.call(name,{page,count,asOf,refs,criteria,include}) with any subset of options. refs is a list of {type,id}, criteria is an object, and include is a list of flag names or a map of names to booleans. Paged results have {records:[{name,ids,data}],page,pages,total}. Count is 1-999. Scripts may combine calls.`,
   parameters: {
     type: 'object',
     additionalProperties: false,
