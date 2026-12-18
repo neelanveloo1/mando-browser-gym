@@ -82,8 +82,10 @@ export function updateConnections() {
     $('hostStatus').textContent = running()
       ? 'Stop the run to edit connections.'
       : state.expires
-        ? (ready ? 'Signed in · ' : 'Private browser · ') + $('sessionClock').textContent
-        : (state.hosted ? 'Private Chrome on Vercel' : 'Local Chromium') + ' · 25-minute session'
+        ? state.ending || (ready ? 'Signed in to Workday' : 'Private browser connected')
+        : state.hosted
+          ? 'Private Chrome on Vercel'
+          : 'Local Chromium'
   if (state.paused) $('hostStatus').textContent = state.paused
   $('continue').disabled = locked || state.enabled === false
   if (stage !== previous) {

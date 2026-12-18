@@ -29,9 +29,8 @@ async function refresh() {
   const first = await loadState()
   if (first === undefined) return
   $('loading').hidden = true
-  $('offline').hidden = !state.transferLimit
-  if (state.transferLimit)
-    $('offline').textContent = 'Live transfer limit reached. Showing saved steps only. Check Workday before retrying.'
+  $('offline').hidden = !state.ending
+  if (state.ending) $('offline').textContent = state.ending
   if (!first) {
     if (state.workday === 'Ready' && !location.hash && !$('lobby').hidden && $('task').value.trim())
       history.replaceState(null, '', '#new')
@@ -99,9 +98,7 @@ function render() {
   $('settings').hidden = state.enabled === false && !state.expires && !saved.size
   $('costs').hidden = !state.expires && !state.runs.length
   $('sessionClock').hidden = !state.expires
-  $('sessionClock').textContent = state.expires
-    ? Math.max(0, Math.ceil((state.expires - Date.now()) / 60000)) + ' min left'
-    : ''
+  $('sessionClock').textContent = state.ending ? 'Ending soon' : 'Connected'
   const ready = state.workday === 'Ready'
   const text = ready ? state.tenant : state.expires || saved.size ? 'Connections' : 'Sign in to GMS'
   $('sessionLabel').textContent = text
@@ -118,7 +115,7 @@ function render() {
 
 const flow = { refresh, show, launch, schedulePoll }
 async function launch(baseline = false, tenant = state.tenant || savedTenant()) {
-  if (state.transferLimit) return notice('End the current browser in Connections before starting a new run.')
+  if (state.ending && !running()) return notice(state.ending)
   if (running()) return show(running().id)
   stopDictation()
   const text = $('task').value.trim()

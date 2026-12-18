@@ -90,7 +90,7 @@ export async function loadState() {
   const seq = ++serial
   const live = state?.runs.filter((r) => !r.archived && r.frame) || []
   const frames = Object.fromEntries(live.map((r) => [r.id, r.frame]))
-  const next = await api('state', { frames })
+  const next = await api('state', { frames, present: typeof document !== 'undefined' && document.hasFocus() })
   if (seq !== serial) return
   for (const r of next.runs) {
     if (r.from) r.steps = findRun(r.id).steps.slice(0, r.from).concat(r.steps)

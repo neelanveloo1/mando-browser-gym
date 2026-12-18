@@ -32,7 +32,6 @@ async function launch(hash, end) {
       GYM_SESSION_HASH: hash,
       GYM_DATA: dir,
     },
-    timeout: 25 * 60_000,
   })
   sessions.set(hash, child)
   child.once('exit', () => {

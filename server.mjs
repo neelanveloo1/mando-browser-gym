@@ -12,10 +12,40 @@ const gate = process.env.GYM_SESSION_HASH
 if (!/^[a-f0-9]{64}$/.test(gate)) throw Error('A hosted browser session is required.')
 delete process.env.GYM_SESSION_HASH
 const keys = new Map()
+const renewURL = process.env.GYM_RENEW_URL
+let expires = Number(process.env.GYM_EXPIRES)
+delete process.env.GYM_RENEW_URL
+delete process.env.GYM_EXPIRES
+let ending,
+  lastActivity = Date.now()
+
+// The VM keeps active work alive even if its viewer closes. An abandoned
+// idle browser simply expires. No model call or browser action is retried.
+async function renew() {
+  if (expires - Date.now() <= 120000 && (active || opening || Date.now() - lastActivity < 5 * 60000)) {
+    try {
+      const r = await fetch(renewURL, {
+        method: 'POST',
+        headers: { 'X-Gym-Renew': gate },
+        redirect: 'error',
+        signal: AbortSignal.timeout(18000),
+      })
+      const status = await r.json()
+      if (!r.ok || !(status.expires > Date.now())) throw Error(status.error)
+      expires = status.expires
+      ending = undefined
+    } catch (error) {
+      ending = error.message?.startsWith('Vercel reached')
+        ? error.message
+        : 'Browser renewal pending. The session will end unless included hosting credits are confirmed.'
+    }
+  }
+  setTimeout(renew, 25000).unref()
+}
+if (renewURL) setTimeout(renew, 25000).unref()
 let session,
   opening = false,
-  attempts = 0,
-  bytesLeft = 300 * 1024 * 1024
+  attempts = 0
 
 async function connect(path, data) {
   requireThat(!active && !opening, 'Wait for the current session.')
@@ -67,6 +97,7 @@ async function connect(path, data) {
 
 async function action(path, data) {
   const page = session?.page
+  if (path !== '/state' || data.present) lastActivity = Date.now()
   switch (path) {
     case '/state': {
       const workday = opening
@@ -78,6 +109,7 @@ async function action(path, data) {
             : 'Sign in'
       return {
         hosted: !process.send,
+        ending,
         supportsWrites: !!data.frames,
         models,
         workday,
@@ -144,12 +176,6 @@ async function liveFrame() {
   })
 }
 function send(res, type, body) {
-  const bytes = Buffer.byteLength(body)
-  if (bytes > bytesLeft)
-    return res
-      .writeHead(429, { 'Content-Type': 'application/json' })
-      .end('{"error":"This session reached its transfer limit."}')
-  bytesLeft -= bytes
   res.writeHead(200, { 'Content-Type': type }).end(body)
 }
 
@@ -163,8 +189,6 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET') {
       if (path === '/live.jpg') {
-        // Preserve the last fifth of the session allowance for recorded screens, actions and results.
-        if (active && bytesLeft < 60 * 1024 * 1024) return res.writeHead(204).end()
         // A navigation or teardown may interrupt a preview. The player polls again.
         const image = await liveFrame().catch(() => null)
         return image ? send(res, 'image/jpeg', image) : res.writeHead(204).end()

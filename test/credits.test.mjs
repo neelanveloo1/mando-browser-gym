@@ -1,47 +1,47 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { generateKeyPairSync, verify } from 'node:crypto'
-import { allowance, signedUpdate } from '../host/credits.mjs'
+import { checkCredits, funded, slice } from '../host/credits.mjs'
 
-test('only fresh included credits with room for a full hour of sessions allow new launches', () => {
-  const now = Date.now()
-  const current = {
-    title: 'Included Allocation (USD)',
-    currency: 'USD',
-    remaining: 1.6,
-    total: 20,
-    periodStart: new Date(now - 1000).toISOString(),
-    periodEnd: new Date(now + 7200000).toISOString(),
-  }
-  const check = (fields) => allowance({ creditLedgers: [{ ...current, ...fields }] }, now)
-  for (const row of [
+const now = Date.now()
+const ledger = {
+  title: 'Included Allocation (USD)',
+  currency: 'USD',
+  remaining: 0.04,
+  total: 20,
+  periodStart: new Date(now - 1000).toISOString(),
+  periodEnd: new Date(now + 7200000).toISOString(),
+}
+test('the credit check reserves running and recently launched browsers at full CPU', () => {
+  const allows = (patch, n = 1) => funded({ creditLedgers: [{ ...ledger, ...patch }] }, now, n)
+  assert(allows({}, 2))
+  assert(!allows({}, 3))
+  for (const remaining of [0, -1, 0.019]) assert(!allows({ remaining }))
+  assert(!allows({ periodEnd: new Date(now + slice - 100).toISOString() }))
+  for (const p of [
     { title: 'Purchased credits' },
-    { currency: 'GBP' },
-    { periodEnd: new Date(now).toISOString() },
-    { periodStart: new Date(now + 1).toISOString() },
-    { remaining: 21 },
+    { currency: 'EUR' },
+    { remaining: 30 },
     { remaining: null },
-    { remaining: '10' },
-    { total: null },
+    { remaining: '40' },
+    { periodEnd: new Date(now).toISOString() },
   ])
-    assert.throws(() => check(row))
-  assert.deepEqual(check({}), { checked: now, allowed: true })
-  assert.equal(check({ periodEnd: new Date(now + 60000).toISOString() }).allowed, false)
-  for (const remaining of [-1, 0, 1.59]) assert.equal(check({ remaining }).allowed, false)
+    assert.throws(() => allows(p))
+  for (const n of [0, NaN, -1, 1.5]) assert.throws(() => allows({}, n))
 })
 
-test('the credit reporter signs only a freshness timestamp and a yes/no decision', () => {
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-  const grant = { checked: 1, allowed: true }
-  const req = signedUpdate({ ...grant, remaining: 5, team: 'test' }, privateKey)
-  assert.equal(req.redirect, 'error')
-  assert.deepEqual(JSON.parse(req.body), grant)
-  assert(
-    verify(
-      'sha256',
-      Buffer.from(req.body),
-      { key: publicKey, dsaEncoding: 'ieee-p1363' },
-      Buffer.from(req.headers['X-Gym-Signature'], 'base64'),
-    ),
-  )
+test('only the Vercel billing endpoint gets the cloud credential, and errors fail closed', async (t) => {
+  t.mock.property(process, 'env', { ...process.env, GYM_CREDIT_READER: 'fixture', GYM_TEAM_ID: 'team_fixture' })
+  let status = 200
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(url.origin, 'https://api.vercel.com')
+    assert.equal(url.searchParams.get('teamId'), 'team_fixture')
+    assert.equal(opts.headers.Authorization, 'Bearer fixture')
+    assert.equal(opts.redirect, 'error')
+    return Response.json({ creditLedgers: [ledger] }, { status })
+  })
+  assert.equal(await checkCredits(1), true)
+  status = 403
+  await assert.rejects(checkCredits(1), /lookup failed/)
+  delete process.env.GYM_CREDIT_READER
+  await assert.rejects(checkCredits(1), /unavailable/)
 })

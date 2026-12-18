@@ -346,7 +346,7 @@ export async function openWorkday(dispatch, signal, hooks = {}) {
   return {
     async call(args) {
       // A single script may paginate for longer than MCP's one-minute default.
-      const result = await client.callTool({ name, arguments: args }, undefined, { signal, timeout: 25 * 60_000 })
+      const result = await client.callTool({ name, arguments: args }, undefined, { signal, timeout: 24 * 60 * 60_000 })
       return JSON.parse(result.content[0].text)
     },
     close: () => client.close(),

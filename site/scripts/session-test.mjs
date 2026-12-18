@@ -2,35 +2,33 @@
 import { DB } from './database.mjs'
 import worker from '../dist/server/index.js'
 import assert from 'node:assert/strict'
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { createHash } from 'node:crypto'
 
 const origin = 'https://gym.example'
-const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'P-256'})
-const env = { DB, GYM_BROKER:'test', LAUNCHER:'https://test.invalid/launch',
-  GYM_CREDIT_KEY:publicKey.export({format:'der',type:'spki'}).toString('base64') }
-const clock=Date.now()
-let checked=clock-10000
-const credit=(allowed,at=++checked,tamper=false)=>{
-  const body=JSON.stringify({checked:at,allowed})
-  const sig=sign('sha256',Buffer.from(body),{key:privateKey,dsaEncoding:'ieee-p1363'})
-  return worker.fetch(new Request(origin+'/credits',{method:'POST',headers:{'X-Gym-Signature':sig.toString('base64')},
-    body:tamper?body+' ':body}),env)
-}
+const env = { DB, GYM_BROKER:'test', LAUNCHER:'https://test.invalid/launch' }
 const post = (path,cookie='',from=origin,body={}) => worker.fetch(new Request(origin+path,{
   method:'POST', headers:{origin:from,cookie,'content-type':'application/json'}, body:JSON.stringify(body)
 }),env)
 const live = cookie => worker.fetch(new Request(origin+'/live.jpg',{headers:{cookie}}),env)
 const launches = new Set()
-let canStop = false, overTransferLimit = false
+let canStop = false, creditStatus = 200, extended = 0
 const received = []
 globalThis.fetch = async (url, init) => {
   assert.equal(init.redirect,'manual')
   if (url===env.LAUNCHER) {
     assert.equal(init.headers.Authorization,'Bearer test')
-    const {hash,end}=JSON.parse(init.body)
+    const {hash,end,renew,intervals,check}=JSON.parse(init.body)
     if (end) return Response.json({ended:canStop && launches.delete(hash)})
+    assert(intervals >= 1)
+    if (creditStatus!==200)return Response.json({phase:'credits'},{status:creditStatus})
+    if(check)return Response.json({})
+    if(renew){
+      assert(launches.has(hash))
+      extended++
+      return Response.json({expires:renew+300000})
+    }
     launches.add(hash)
-    return Response.json({endpoint:'https://'+hash+'.vercel.run'})
+    return Response.json({endpoint:'https://'+hash+'.vercel.run',expires:Date.now()+300000})
   }
   const hash=new URL(url).hostname.split('.')[0]
   assert(launches.has(hash))
@@ -41,7 +39,6 @@ globalThis.fetch = async (url, init) => {
     if(value.password==='rejected')return Response.json({error:'Rejected'},{status:400})
     return Response.json({})
   }
-  if(overTransferLimit && url.endsWith('/state'))return Response.json({error:'This session reached its transfer limit.'},{status:429})
   if (url.endsWith('live.jpg'))return new Response('image',{headers:{'Content-Type':'image/jpeg'}})
   return Response.json({hosted:true})
 }
@@ -55,32 +52,22 @@ const start = async () => {
   assert.match(cookie,/Secure; SameSite=Strict; HttpOnly/)
   return cookie.split(';')[0]
 }
-assert.equal((await post('/session')).status,503)
-assert.equal((await post('/credits')).status,403)
-assert.match((await (await post('/state')).json()).paused,/credit check/)
-assert.equal((await credit(true,checked,true)).status,403)
-assert.equal((await credit(true,clock-3600001)).status,400)
-assert.equal((await credit('yes')).status,400)
-assert.equal((await credit(false)).status,200)
-assert.equal((await credit(true,checked-1)).status,409)
+creditStatus=503
+assert.match((await (await post('/session')).json()).error,/verify included/)
+creditStatus=402
 assert.match((await (await post('/session')).json()).error,/included hosting/)
 assert.equal(launches.size,0)
-assert.equal((await credit(true)).status,200)
-// More historical reservations than the entire old pilot must not block a new browser.
-for(let i=0;i<32;i++)await DB.prepare('INSERT INTO browser_session(hash,started,expires) VALUES(?,?,0)').bind('old'+i,clock-7200000).run()
-const [first,second]=await Promise.all([start(),start()])
-assert.equal((await credit(false)).status,200)
-const paused=await (await post('/state')).json()
-assert.equal(paused.enabled,false)
-assert.match(paused.paused,/included hosting/)
-assert.equal((await post('/session',first)).status,200)
-assert.equal((await post('/state',first)).status,200)
-assert.equal((await credit(true)).status,200)
+creditStatus=200
 assert.equal((await (await post('/state')).json()).enabled,true)
+const [first,second]=await Promise.all([start(),start()])
 assert.notEqual(first,second)
 assert.equal((await post('/grade',first)).status,404)
 assert.equal((await post('/import',first)).status,404)
-assert.equal((await post('/session')).status,429)
+const others=await Promise.all(Array.from({length:7},()=>start()))
+assert.equal(launches.size,9)
+canStop=true
+for(const cookie of others)assert.equal((await post('/end',cookie)).status,200)
+canStop=false
 assert.equal((await live(first)).headers.get('content-type'),'image/jpeg')
 // A credential is saved only after success. Each record requires the device
 // cookie and the exact same endpoint and tenant or model.
@@ -110,11 +97,6 @@ assert.equal((await post('/signin',attach(second),origin,{...replay,sealed:token
 assert.equal((await post('/key',attach(second),origin,{model:'openai',sealed:modelToken})).status,400)
 assert.equal((await post('/key',attach(second),origin,{model:'example',sealed:token})).status,400)
 assert.equal(received.length,n)
-overTransferLimit = true
-const archived = await (await post('/state',first)).json()
-assert(archived.transferLimit && archived.expires && !archived.enabled)
-assert.deepEqual(archived.runs,[])
-overTransferLimit = false
 const retry = await post('/end',first)
 assert.equal(retry.status,503)
 assert(!retry.headers.has('set-cookie'))
@@ -129,32 +111,33 @@ assert.match((await post('/forget',attach(second))).headers.get('set-cookie'),/^
 console.log('Verified saved login and keys, opt-out, rejection, tamper detection, scope and device isolation, reuse and forgetting.')
 assert.equal((await live(first)).status,410)
 assert.equal((await live(second)).status,200)
-await DB.prepare('UPDATE browser_session SET requests=? WHERE expires>0').bind(4800).run()
-assert.equal((await post('/state',second)).status,410)
-assert.equal(launches.size,0)
-for (let n=0;n<4;n++)await post('/end',await start())
-assert.equal((await post('/session')).status,429)
-assert.equal(launches.size,0)
-// A stale approval freezes new starts. A fresh approval restores service.
-await DB.prepare('UPDATE browser_session SET started=?').bind(clock-7200000).run()
-await DB.prepare('UPDATE browser_credit SET checked=?').bind(clock-3600001).run()
-assert.equal((await post('/session')).status,503)
-assert.equal((await credit(true)).status,200)
-const active=await start()
-const pair=await Promise.all([post('/session'),post('/session')])
-assert.deepEqual(pair.map(r=>r.status).sort(),[200,429])
-assert.equal((await post('/end',active)).status,200)
-assert.equal((await post('/end',pair.find(r=>r.ok).headers.get('set-cookie').split(';')[0])).status,200)
-assert.equal((await credit(true)).status,200)
-for(let i=0;i<30;i++){
-  await DB.prepare('UPDATE browser_session SET started=?').bind(clock-7200000).run()
-  await post('/end',await start())
+const digest=createHash('sha256').update('Bearer '+second.split('=')[1]).digest('hex')
+const extend=(hash)=>worker.fetch(new Request(origin+'/renew',{method:'POST',headers:{'X-Gym-Renew':hash}}),env)
+assert.equal((await extend('invalid')).status,403)
+assert.equal((await extend('0'.repeat(64))).status,410)
+assert.equal((await post('/renew',second)).status,403)
+await DB.prepare('UPDATE browser_session SET requests=4801,started=?').bind(Date.now()-3600000).run()
+assert.equal((await post('/state',second)).status,200)
+const later=()=>DB.prepare('UPDATE browser_session SET renew_after=0,expires=?').bind(Date.now()+90000).run()
+await later()
+const renewals=await Promise.all([extend(digest),extend(digest)])
+assert.equal(renewals.filter(r=>r.ok).length,1)
+assert.equal(extended,1)
+assert((await (await post('/state',second)).json()).expires>Date.now()+300000)
+for(let i=0;i<7;i++){
+  await later()
+  assert((await extend(digest)).ok)
 }
+creditStatus=402
+await later()
+assert.equal((await extend(digest)).status,429)
+assert.equal((await post('/state',second)).status,200)
+assert.equal((await post('/end',second)).status,200)
+assert.equal((await extend(digest)).status,410)
+creditStatus=200
+for(let i=0;i<30;i++)await post('/end',await start())
 assert.equal(launches.size,0)
-delete env.GYM_CREDIT_KEY
-assert.equal((await post('/session')).status,503)
-console.log('Verified signed credit checks, renewals, concurrent reservations, session cleanup and launches past 24.')
-
+console.log('Verified concurrent browsers, rolling credit checks, renewal, closure, and more than 24 launches.')
 
 const asset = async (path, mime) => {
   const response = await worker.fetch(new Request(origin + path),env)

@@ -1,4 +1,4 @@
-// D1 holds short-lived routing data and the last signed credit check.
+// D1 holds short-lived routing data and anonymous compute reservations.
 // Browser requests are never logged or retried.
 const headers = {
   'Cache-Control':'private, no-store',
@@ -13,34 +13,9 @@ const encode = b=>Array.from(new Uint8Array(b), x=>x.toString(16).padStart(2,'0'
 const digest = async id=>encode(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('Bearer '+id)))
 const methods=new Set(['/state','/start','/key','/connect','/signin','/decision','/home','/disconnect','/end','/forget'])
 const expired = () => json({expired:true,error:'Session ended. Start a fresh browser to continue.'},410,cookie('',0))
-const enabled = env => !!env.launch || !!(env.GYM_BROKER && env.LAUNCHER && env.GYM_CREDIT_KEY)
-const hour = 3600000
-const decode = s => Uint8Array.from(atob(s), c => c.charCodeAt(0))
-
-async function updateCredits(req, env) {
-  const signature = req.headers.get('X-Gym-Signature')
-  if (!env.GYM_CREDIT_KEY || signature?.length !== 88 || Number(req.headers.get('Content-Length')) > 256)
-    return fail('Invalid credit update.',403)
-  const body = await req.text()
-  try {
-    const key = await crypto.subtle.importKey('spki',decode(env.GYM_CREDIT_KEY),
-      {name:'ECDSA',namedCurve:'P-256'},false,['verify'])
-    if (body.length > 256 || !await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,
-      decode(signature),new TextEncoder().encode(body))) return fail('Invalid credit update.',403)
-  } catch {return fail('Invalid credit update.',403)}
-  const {checked,allowed} = JSON.parse(body)
-  const now = Date.now()
-  if (!Number.isSafeInteger(checked) || typeof allowed!=='boolean' ||
-      checked > now + 60000 || checked <= now - hour) return fail('Invalid credit update.')
-  const saved = await env.DB.prepare(
-    `INSERT INTO browser_credit(id,checked,allowed) VALUES(1,?,?)
-     ON CONFLICT(id) DO UPDATE SET checked=excluded.checked,allowed=excluded.allowed
-     WHERE excluded.checked>browser_credit.checked RETURNING checked`
-  ).bind(checked,allowed?1:0).first()
-  if (!saved) return fail('Outdated credit update.',409)
-  await env.DB.prepare('DELETE FROM browser_session WHERE started<=? AND expires<=?').bind(now-hour,now).run()
-  return json(saved)
-}
+const platformMax = 24 * 3600000
+const unavailable = 'Could not verify included hosting credits. Saved runs are still available.'
+const depleted = 'New browsers are paused until included hosting credits renew. Saved runs are still available.'
 
 // The device holds both halves. Only the Worker sees the HttpOnly key.
 const deviceCookie = (key) => cookie(key, key ? 31536000 : 0, 'gym-device')
@@ -69,56 +44,85 @@ async function credential(req,path) {
   return {body,token:btoa(String.fromCharCode(...iv,...new Uint8Array(ciphertext))),headers:deviceCookie(id)}
 }
 
-async function broker(env,hash,end=false){
+// D1 serializes reservations before the launcher checks shared credit. Hold each
+// interval through its runtime and the delay before Vercel reports the charge.
+async function broker(env,hash,{origin,end,renew,check}={}){
   if(env.launch)return env.launch(hash,end)
+  const now=Date.now(), ticket=crypto.randomUUID()
+  let intervals
+  if(!end){
+    await env.DB.prepare('DELETE FROM browser_interval WHERE issued<?').bind(now-15*60000).run()
+    if(!check)await env.DB.prepare('INSERT INTO browser_interval VALUES(?,?)').bind(ticket,now).run()
+    intervals=(await env.DB.prepare('SELECT COUNT(*) AS n FROM browser_interval').bind().first()).n + (check ? 1 : 0)
+  }
   const r=await fetch(env.LAUNCHER,{
     method:'POST', redirect:'manual', headers:{Authorization:'Bearer '+env.GYM_BROKER,'Content-Type':'application/json'},
-    body:JSON.stringify({hash,end})
+    body:JSON.stringify({hash,end,renew,origin,intervals,check})
   })
-  if (!r.ok)throw Error('Launcher HTTP '+r.status)
-  const data=await r.json()
-  if(!end && !/^https:\/\/[a-z0-9-]+\.vercel\.run$/.test(data.endpoint))throw Error()
+  const data=await r.json().catch(()=>({}))
+  if(!r.ok){
+    if(!end && !check && (r.status===402 || data.phase==='credits' || r.status===409))
+      await env.DB.prepare('DELETE FROM browser_interval WHERE id=?').bind(ticket).run()
+    if(r.status===402)return {error:depleted,status:429}
+    if(r.status===409)return {error:'Vercel reached its 24-hour browser limit. Start a fresh session.',status:409}
+    if(data.phase==='credits')return {error:unavailable,status:503}
+    throw Error('Launcher HTTP '+r.status)
+  }
+  if(check)return {}
+  if(!end && (!Number.isSafeInteger(data.expires) || data.expires<=now))throw Error()
+  if(!end && !renew && !/^https:\/\/[a-z0-9-]+\.vercel\.run$/.test(data.endpoint))throw Error()
   return data
 }
-async function launchPause(env) {
-  if(env.launch)return
-  if(!enabled(env))return {status:503,message:'Hosted browsers are offline. Saved runs are still available.'}
-  const credit=await env.DB.prepare('SELECT allowed FROM browser_credit WHERE checked>?').bind(Date.now()-hour).first()
-  if(!credit)return {status:503,message:'Waiting for a fresh hosting credit check. Saved runs are still available.'}
-  if(!credit.allowed)return {status:429,message:'New browsers are paused to stay within included hosting credits. Saved runs are still available.'}
+
+// Anonymous status is advisory. Launch and renewal always recheck with the launcher.
+let preview, refreshAt=0
+async function availability(env) {
+  if(env.launch)return {enabled:true}
+  if(!env.LAUNCHER || !env.GYM_BROKER)return {enabled:false,paused:unavailable}
+  if(Date.now()>=refreshAt){
+    refreshAt=Date.now()+60000
+    preview=broker(env,undefined,{check:true}).catch(()=>({error:unavailable}))
+  }
+  const {error}=await preview
+  return {enabled:!error,paused:error}
 }
 
-async function create(env) {
-  if(!enabled(env))return fail('Hosted browsers are offline.',503)
+async function create(env,origin) {
   const id=encode(crypto.getRandomValues(new Uint8Array(32)))
-  const hash=await digest(id), now=Date.now(),expires=now+25*60000
-  // Reserve atomically. Each allocated VM can serve many tasks within its session.
-  const reserved=await env.DB.prepare(
-    `INSERT INTO browser_session(hash,started,expires) SELECT ?,?,?
-     WHERE (SELECT COUNT(*) FROM browser_session WHERE expires>?)<2
-     AND (SELECT COUNT(*) FROM browser_session WHERE started>?)<6
-     AND (? OR EXISTS (SELECT 1 FROM browser_credit WHERE checked>? AND allowed=1))
-     RETURNING hash`
-  ).bind(hash,now,expires,now,now-hour,env.launch?1:0,now-hour).first()
-  if(!reserved){
-    const pause=await launchPause(env)
-    if(pause)return fail(pause.message,pause.status)
-    return fail('Browsers are busy. Reuse an open session or try again later.',429)
-  }
+  const hash=await digest(id), now=Date.now()
+  await env.DB.prepare('DELETE FROM browser_session WHERE expires<=?').bind(now).run()
   try{
-    const {endpoint}=await broker(env,hash)
-    await env.DB.prepare('UPDATE browser_session SET endpoint=? WHERE hash=?').bind(endpoint,hash).run()
-    return json({expires},200,cookie(id,Math.max(1, Math.floor((expires-Date.now())/1000))))
-  }catch(error){
-    console.error('Browser launch failed',/^Launcher HTTP \d+$/.test(error.message)?error.message:error.name)
-    await env.DB.prepare('UPDATE browser_session SET expires=0 WHERE hash=?').bind(hash).run()
+    const result=await broker(env,hash,{origin})
+    if(result.error)return fail(result.error,result.status)
+    const {endpoint,expires=Number.MAX_SAFE_INTEGER}=result
+    await env.DB.prepare('INSERT INTO browser_session(hash,started,expires,endpoint) VALUES(?,?,?,?)')
+      .bind(hash,now,expires,endpoint).run()
+    return json({expires},200,cookie(id,platformMax/1000))
+  }catch{
     return fail('Chrome could not start. Check availability and try again.',503)
   }
 }
 
+// This capability belongs to the VM. It can only extend its own live session.
+async function extend(req,env) {
+  const hash=req.headers.get('X-Gym-Renew')
+  if(env.launch || !/^[0-9a-f]{64}$/.test(hash))return fail('Invalid renewal.',403)
+  const now=Date.now()
+  const row=await env.DB.prepare(
+    'UPDATE browser_session SET renew_after=? WHERE hash=? AND expires>? AND renew_after<=? RETURNING expires'
+  ).bind(now+20000,hash,now,now).first()
+  if(!row)return fail('Session ended.',410)
+  if(row.expires-Date.now()>120000)return json({expires:row.expires})
+  const result=await broker(env,hash,{renew:row.expires})
+  if(result.error)return fail(result.error,result.status)
+  await env.DB.prepare('UPDATE browser_session SET expires=? WHERE hash=? AND expires=?')
+    .bind(result.expires,hash,row.expires).run()
+  return json({expires:result.expires})
+}
+
 async function route(req,env) {
   const {pathname:path,origin}=new URL(req.url)
-  if(path==='/credits' && req.method==='POST')return updateCredits(req,env)
+  if(path==='/renew' && req.method==='POST')return extend(req,env)
   const file=Object.hasOwn(assets,path)?assets[path]:null
   if(file && ['GET','HEAD'].includes(req.method)){
     const [type,content]=file
@@ -131,22 +135,19 @@ async function route(req,env) {
   if(path==='/forget')return json({},200,deviceCookie(''))
   const id=req.headers.get('Cookie')?.match(/(?:^|; *)__Host-gym=([0-9a-f]{64})(?:;|$)/)?.[1]
   if(!id){
-    if(path==='/state'){
-      const pause=await launchPause(env)
-      return json({...initial,hosted:!env.launch,enabled:!pause,paused:pause?.message})
-    }
-    if(path==='/session')return create(env)
+    if(path==='/state')return json({...initial,hosted:!env.launch,...await availability(env)})
+    if(path==='/session')return create(env,origin)
     return expired()
   }
   const hash=await digest(id)
-  const session=await env.DB.prepare('UPDATE browser_session SET requests=requests+1 WHERE hash=? AND expires>? RETURNING endpoint,expires,requests').bind(hash,Date.now()).first()
+  const session=await env.DB.prepare('SELECT endpoint,expires FROM browser_session WHERE hash=? AND expires>?').bind(hash,Date.now()).first()
   if(!session?.endpoint)return expired()
-  if(path==='/end' || session.requests>4800){
+  if(path==='/end'){
     // Keep a retry path until the launcher confirms that the browser has stopped.
-    const stopped=await broker(env,hash,true).catch(()=>null)
+    const stopped=await broker(env,hash,{end:true}).catch(()=>null)
     if(!stopped?.ended)return fail('Could not confirm that the browser stopped. Try End session again.',503)
-    await env.DB.prepare('UPDATE browser_session SET expires=0,endpoint=NULL WHERE hash=?').bind(hash).run()
-    return path==='/end'?json({ended:true,stopped:true},200,cookie('',0)):expired()
+    await env.DB.prepare('DELETE FROM browser_session WHERE hash=?').bind(hash).run()
+    return json({ended:true,stopped:true},200,cookie('',0))
   }
   if(path==='/session')return json({expires:session.expires})
   if(Number(req.headers.get('Content-Length'))>20000)return fail('Request too large.',413)
@@ -165,8 +166,6 @@ async function route(req,env) {
   if(frame && res.ok && res.headers.get('Content-Type')===type)return new Response(res.body,{headers:{...headers,'Content-Type':type}})
   if(!res.headers.get('Content-Type')?.includes('application/json'))return fail('Browser temporarily unavailable.',503)
   const result=await res.json()
-  if(path==='/state' && res.status===429 && result.error==='This session reached its transfer limit.')
-    return json({...initial,hosted:!env.launch,expires:session.expires,enabled:false,transferLimit:true})
   if(path==='/state')result.expires=session.expires
   if(res.ok && connection?.token)return json({sealed:connection.token},200,connection.headers)
   return json(result,res.status)

@@ -1,13 +1,12 @@
-// Only the signed launch decision and freshness timestamp leave this machine.
-// $1 for reporting lag + ten cents per launch in the rolling hour.
-// One 25-minute browser at full CPU and 2 GB in iad1 is about 7.1 cents.
-const minimumUSD = 1 + 6 * 0.1
-import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { sign } from 'node:crypto'
-import { pathToFileURL } from 'node:url'
+// Only the launcher can see the team's credit ledger. The Worker gets a decision.
+export const slice = 5 * 60_000
+export const maxDuration = 24 * 60 * 60_000
 
-export function allowance({ creditLedgers }, now) {
+// One full 5-minute interval in iad1 (1 vCPU + 2 GB) plus launcher overhead,
+// rounded up to a cent. Account for concurrent and recently issued intervals.
+const intervalUSD = Math.ceil((100 * (0.128 + 2 * 0.0212) * slice) / 3600000) / 100
+
+export function funded({ creditLedgers }, now, intervals, duration = slice) {
   const ledger = creditLedgers.find(
     (l) =>
       l.currency === 'USD' &&
@@ -17,36 +16,37 @@ export function allowance({ creditLedgers }, now) {
   )
   if (
     !ledger ||
-    !Number.isFinite(ledger.total) ||
     !Number.isFinite(ledger.remaining) ||
-    ledger.remaining > ledger.total
+    !Number.isFinite(ledger.total) ||
+    ledger.remaining > ledger.total ||
+    !Number.isSafeInteger(intervals) ||
+    intervals < 1
   )
-    throw Error('Included credits unavailable')
-  return { checked: now, allowed: ledger.remaining >= minimumUSD && Date.parse(ledger.periodEnd) >= now + 3600000 }
+    throw Error('Invalid usage information')
+  return ledger.remaining >= intervals * intervalUSD && Date.parse(ledger.periodEnd) >= now + duration
 }
 
-export function signedUpdate(grant, key) {
-  const body = JSON.stringify({ checked: grant.checked, allowed: grant.allowed })
-  const signature = sign('sha256', Buffer.from(body), { key, dsaEncoding: 'ieee-p1363' })
-  return {
-    method: 'POST',
+export async function checkCredits(intervals, duration) {
+  const { GYM_CREDIT_READER: token, GYM_TEAM_ID: team } = process.env
+  if (!token || !team) throw Error('Credit reader unavailable')
+  const url = new URL('https://api.vercel.com/v1/invoices/pre-commitment-usage')
+  url.searchParams.set('teamId', team)
+  const r = await fetch(url, {
+    headers: { Authorization: 'Bearer ' + token },
     redirect: 'error',
-    headers: { 'Content-Type': 'application/json', 'X-Gym-Signature': signature.toString('base64') },
-    body,
-  }
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [site, team, pem] = process.argv.slice(2)
-  const url = new URL('/credits', site)
-  if (url.protocol !== 'https:' || !/^team_[a-zA-Z0-9]+$/.test(team)) throw Error('Expected HTTPS origin and team ID')
-  const now = Date.now()
-  const raw = execFileSync('vercel', ['api', '/v1/invoices/pre-commitment-usage?teamId=' + team, '--raw'], {
-    timeout: 30000,
-    stdio: ['ignore', 'pipe', 'ignore'],
+    cache: 'no-store',
+    signal: AbortSignal.timeout(7000),
   })
-  const grant = allowance(JSON.parse(raw), now)
-  const r = await fetch(url, { ...signedUpdate(grant, readFileSync(pem)), signal: AbortSignal.timeout(12000) })
-  if (!r.ok || (await r.json()).checked !== now) throw Error('Credit update failed')
-  console.log('Included credits checked', new Date(now).toISOString())
+  if (!r.ok) {
+    const { error } = await r.json().catch(() => ({}))
+    console.warn(
+      'Credit lookup failed',
+      r.status,
+      /expired|invalid token|token has been|not active|revoked/i.test(error?.message)
+        ? 'invalid credential'
+        : 'permission',
+    )
+    throw Error('Credit lookup failed')
+  }
+  return funded(await r.json(), Date.now(), intervals, duration)
 }

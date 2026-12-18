@@ -120,7 +120,7 @@ The guest has no credentials, filesystem or direct network access. A script runs
 
 The gym keeps the task, model actions and tool results together for the entire attempt. OpenAI's runner replays the input history, Claude receives the message history, and Gemini continues the previous interaction. Each attempt starts a new conversation. Previous runs and grades are for human reviewers only. JavaScript variables are local to a script.
 
-There is no gym quota for Workday calls, turns, steps, script length or result length. Each model can use either tool, both or neither. Workday permissions, the provider's context and output limits, browser safety checks and the [hosting limits](host/README.md) still apply. The private browser lasts up to 25 minutes across all attempts. Runs execute one at a time and the reviewer can stop them. For comparisons, start with the same task and tenant state and check how much session time remains.
+There is no gym quota for Workday calls, turns, steps, script length or result length. Each model can use either tool, both or neither. Workday permissions, the provider's context and output limits, browser safety checks and the [hosting limits](host/README.md) still apply. Active hosted browsers renew automatically while included hosting credit is available. Vercel Pro allows up to 24 hours per browser. Runs execute one at a time and the reviewer can stop them. For comparisons, start with the same task and tenant state and review each replay before grading.
 
 [Model rates](meter.mjs) are a versioned estimate in USD based on the usage returned by each provider. Missing usage produces partial or unpriced runs. Hosting costs are excluded. The gym has no dollar cap and the provider invoice is authoritative.
 
@@ -138,6 +138,6 @@ There is no gym quota for Workday calls, turns, steps, script length or result l
 | Workday API unavailable | Check Web Services access to the requested operation and region. Inspect the error in **Code**. |
 | Provider rejection or quota limit | Check the selected model ID, API project access, billing and quota with the provider. |
 | OpenAI stops after an action | Check the failure category and inspect the last frame before retrying. The runner retries transient provider requests once. It never replays a browser action to recover. |
-| A browser limit is reached | Reuse an open session or try again when capacity returns. For a paused credit check, see [host setup](host/README.md#4-connect-included-credit-checks). |
+| A browser limit is reached | Reuse an open session or try again when capacity returns. For a paused credit check, see [host setup](host/README.md#4-verify-included-credit-access). |
 
 When filing an issue, include the commit, Node version, OS, failing test and a redacted error. Keep credentials, session cookies, Workday data and replay images out of Git and public issues.
