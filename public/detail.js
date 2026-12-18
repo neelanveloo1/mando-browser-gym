@@ -1,5 +1,5 @@
 import { $, html, icon, logo, esc, enter } from './dom.js'
-import { sameTask, unscored } from './runs.js'
+import { apiCalls, sameTask, unscored } from './runs.js'
 import { ids, state } from './store.js'
 import { badge, badges, count, label, names, namespace, stat, status, time } from './display.js'
 import { charge, checkpoint, settlement, usage } from './ledger.js'
@@ -127,7 +127,7 @@ export function renderDetail(r) {
     : !r.end && !r.steps.length
       ? 'Starting agent…'
       : count(r.steps.length, 'step')
-  const reads = r.steps.reduce((n, s) => n + (s.apiCalls ?? Number(s.type === 'code')), 0)
+  const reads = r.steps.reduce((n, s) => n + apiCalls(s), 0)
   $('metrics').textContent = (reads ? count(reads, 'API call') + ' · ' : '') + stat(r)
   renderSteps(r)
   const steps = $('steps')

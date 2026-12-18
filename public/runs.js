@@ -10,6 +10,17 @@ export function costsFor(attempts) {
   const measured = attempts.filter(priced)
   return { attempts, api: measured.filter((r) => !isCodex(r)), codex: measured.filter(isCodex) }
 }
+// Older tabs may have archived the complete tool output without its call count.
+export function apiCalls(step) {
+  if (step.type !== 'code') return 0
+  if (Number.isInteger(step.apiCalls)) return step.apiCalls
+  try {
+    const calls = JSON.parse(step.output).calls
+    if (Array.isArray(calls)) return calls.length
+  } catch {}
+  return Number(/Query ·/.test(step.action))
+}
+
 export function snapshot(run) {
   const fields = (object, keys) =>
     Object.fromEntries(keys.filter((k) => Object.hasOwn(object, k)).map((k) => [k, object[k]]))

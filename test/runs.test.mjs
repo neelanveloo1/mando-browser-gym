@@ -1,6 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { workspace, sameTask, needsReview, costsFor, snapshot } from '../public/runs.js'
+import { apiCalls, workspace, sameTask, needsReview, costsFor, snapshot } from '../public/runs.js'
+
+test('saved replays distinguish local discovery and multiple calls in one script', () => {
+  const steps = [0, 2, 0, 4].map((n) => ({ type: 'code', output: JSON.stringify({ calls: Array(n).fill({}) }) }))
+  assert.equal(
+    steps.map(apiCalls).reduce((a, b) => a + b),
+    6,
+  )
+  assert.equal(apiCalls({ type: 'code', action: 'Query · Locations', output: 'legacy' }), 1)
+  assert.equal(apiCalls({ type: 'code', action: 'Failed · JavaScript', output: 'invalid' }), 0)
+  assert.equal(apiCalls({ type: 'code', apiCalls: 0 }), 0)
+  assert.equal(apiCalls({ type: 'click' }), 0)
+})
 
 const attempt = {
   id: 'a',
