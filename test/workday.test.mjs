@@ -128,7 +128,6 @@ test('JavaScript runs in fresh, bounded WASM contexts without network or credent
   )
   for (const js of [
     'while(true){}',
-    'return ("x").repeat(7000)',
     'return x',
     'return import("node:fs").then',
     '1+1',
@@ -137,13 +136,19 @@ test('JavaScript runs in fresh, bounded WASM contexts without network or credent
     'workday.call("x");return 1',
   ])
     assert((await run(js)).error, js)
+  assert.match((await run('return ("x").repeat(7000)')).error, /7012\/6000 characters/)
   assert.equal((await run('return 1+2')).value, 3)
 })
 test('the read budget counts API calls within scripts, not local discovery', async (t) => {
   const read = t.mock.fn(async () => ({ records: [] }))
   const run = await fixture(t, read)
   const js = 'for(let n=0;n<6;n++)await workday.call("Get_Job_Families");return true'
-  for (let i = 0; i < 2; i++) assert.equal((await run(js)).value, true)
+  assert.equal((await run('return workday.searchOperations()')).callsRemaining, 12)
+  for (const remaining of [6, 0]) {
+    const result = await run(js)
+    assert.equal(result.value, true)
+    assert.equal(result.callsRemaining, remaining)
+  }
   assert.match((await run(code)).error, /limit/)
   assert((await run('return workday.searchOperations()')).value.length > 30)
   assert.equal(read.mock.callCount(), 12)

@@ -8,13 +8,15 @@ import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
 
 import { catalog } from './workday-schema.mjs'
 
+const maxCalls = 12
+const maxOutput = 6000
 export const tool = {
   name: 'workday_code',
   description: `Run an async JavaScript function body with an authenticated read-only Workday client. Return JSON.
 workday.searchOperations('job family') lists supported Get_* operations (empty search lists all).
 workday.describe(name) lists ID types, criteria, response flags and data fields for that operation.
 await workday.call(name, options) returns {records:[{name,ids,data}],page,pages,total}. Options are optional: page, count (1-50), asOf (YYYY-MM-DD), refs:[{type,id}], criteria:{field:value}, include:[flag]. A reference criterion takes {type,id}. Use exact field names from describe. You can paginate and join calls. Example: const page = await workday.call('Get_Locations',{count:10}); return page.records.map(r=>r.name)
-12 API reads per run. No other network, file or browser access. Use Chrome for edits and unsupported operations.`,
+Limit: ${maxCalls} workday.call attempts per run. Scripts can use 2500 characters and return ${maxOutput} JSON characters. Filter and project inside the script before returning. No other network, file or browser access. Use Chrome for edits and unsupported operations.`,
   parameters: {
     type: 'object',
     additionalProperties: false,
@@ -35,7 +37,7 @@ async function compute(code, call, signal) {
   vm.runtime.setMaxStackSize(256 * 1024)
   vm.runtime.setInterruptHandler(() => signal.aborted || Date.now() > deadline)
   const send = vm.newFunction('request', (text) => {
-    if (!text || vm.typeof(text) !== 'string' || queue.length >= 12) throw Error('Invalid request')
+    if (!text || vm.typeof(text) !== 'string' || queue.length >= maxCalls) throw Error('Invalid request')
     const request = vm.getString(text)
     if (request.length > 8000) throw Error('Request too large')
     const promise = vm.newPromise()
@@ -85,7 +87,8 @@ async function compute(code, call, signal) {
       if (state.type === 'fulfilled') {
         const output = state.value.consume((h) => (vm.typeof(h) === 'string' ? vm.getString(h) : ''))
         if (queue.length) return { error: 'Await each workday.call before returning.' }
-        if (output.length > 6000) return { error: 'Result too large. Return a smaller summary.' }
+        if (output.length > maxOutput)
+          return { error: `Result too large (${output.length}/${maxOutput} characters). Return fewer fields or rows.` }
         const data = JSON.parse(output)
         return Object.hasOwn(data, 'value') ? { value: data.value } : { error: String(data.error).slice(0, 240) }
       }
@@ -317,7 +320,7 @@ export async function openWorkday(read, signal) {
   const [local, remote] = InMemoryTransport.createLinkedPair()
   const { name, description, parameters: inputSchema } = tool
 
-  let remaining = 12
+  let remaining = maxCalls
   async function query({ code } = {}) {
     if (typeof code !== 'string' || !code.trim() || code.length > 2500)
       return { error: 'Use up to 2500 characters of JavaScript.' }
@@ -326,12 +329,13 @@ export async function openWorkday(read, signal) {
       code,
       async ([name, options]) => {
         if (!read) return { error: 'Workday APIs unavailable for this connection. Use Chrome.' }
-        if (remaining-- <= 0) return { error: 'API call limit reached. Use Chrome.' }
+        if (!remaining) return { error: 'API call limit reached. Use Chrome.' }
+        remaining--
         return read(name, options, signal, calls)
       },
       signal,
     )
-    return { ...result, calls }
+    return { ...result, calls, callsRemaining: remaining }
   }
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name, description, inputSchema }] }))
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {

@@ -93,7 +93,7 @@ for (let page = 1; page <= 2; page++) {
 return matches
 ```
 
-Each call returns `{ records: [{ name, ids, data }], page, pages, total }`. Pass `refs: [{ type: 'WID', id }]` to look up IDs, `asOf` for an effective date, or `include` for response flags. A reference criterion takes `{ type, id }`. Use exact names from `describe`. The replay counts actual API requests, including failed requests, separately from scripts.
+Each call returns `{ records: [{ name, ids, data }], page, pages, total }`. Pass `refs: [{ type: 'WID', id }]` to look up IDs, `asOf` for an effective date, or `include` for response flags. A reference criterion takes `{ type, id }`. Use exact names from `describe`. The replay counts actual API requests, including failed requests, separately from scripts. Each script result includes `callsRemaining` for the run.
 
 The host validates requests against a [configuration subset](workday-schema.mjs) of the [Workday v43.0 SOAP schemas](https://community.workday.com/sites/default/files/file-hosting/productionapi/index.html). It signs requests for the current tenant and returns selected fields. Web Services permissions can differ from browser permissions. The guest has no credentials, filesystem or direct network access. Limits are 12 call attempts per run, 50 records per page, 2,500 characters of code, 6,000 characters of output, 200 ms of guest time and 8 MiB per script.
 
