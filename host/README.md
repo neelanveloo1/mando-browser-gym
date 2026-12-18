@@ -72,7 +72,7 @@ The reporter requires $1.60 of included credit and at least one hour left in the
 
 ## 5. Verify before sharing
 
-1. Open the Worker URL in a fresh browser profile. Inspect the response to the UI's same-origin `POST /state`. Expect `enabled: true`, `workday: "Connect"` and empty runs. If disabled, verify the bindings. An enabled site still needs a recent signed decision to start a browser.
+1. Open the Worker URL in a fresh browser profile. Inspect the response to the UI's same-origin `POST /state`. Expect `enabled: true`, `workday: "Connect"` and empty runs. If disabled, check the `paused` message and verify the bindings and last signed update.
 2. Follow the [GMS walkthrough](../README.md#run-against-gms) with synthetic tenant data. An authenticated session should show live frames, code and API results when used, and a priced replay when provider usage is available.
 3. End the session. Confirm that the sandbox stopped and the saved replay still opens in the original profile. A 503 on launch can indicate expired snapshot, broker mismatch or deployment protection. Inspect the launcher phase without logging request bodies, cookies or headers.
 

@@ -11,7 +11,7 @@ let fromTask, replacing, stage
 
 export function connections(run = false, replaceKey = false) {
   if (state.enabled === false && (run || !saved.size))
-    return notice('Hosted browsers are offline. Saved runs are still available.')
+    return notice(state.paused || 'Hosted browsers are offline. Saved runs are still available.')
   stopDictation()
   fromTask = run
   replacing = replaceKey ? task.model : null
@@ -84,6 +84,7 @@ export function updateConnections() {
       : state.expires
         ? (ready ? 'Signed in · ' : 'Private browser · ') + $('sessionClock').textContent
         : (state.hosted ? 'Private Chrome on Vercel' : 'Local Chromium') + ' · 25-minute session'
+  if (state.paused) $('hostStatus').textContent = state.paused
   $('continue').disabled = locked || state.enabled === false
   if (stage !== previous) {
     if (previous) clearFields()

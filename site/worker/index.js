@@ -80,6 +80,14 @@ async function broker(env,hash,end=false){
   if(!end && !/^https:\/\/[a-z0-9-]+\.vercel\.run$/.test(data.endpoint))throw Error()
   return data
 }
+async function launchPause(env) {
+  if(env.launch)return
+  if(!enabled(env))return {status:503,message:'Hosted browsers are offline. Saved runs are still available.'}
+  const credit=await env.DB.prepare('SELECT allowed FROM browser_credit WHERE checked>?').bind(Date.now()-hour).first()
+  if(!credit)return {status:503,message:'Waiting for a fresh hosting credit check. Saved runs are still available.'}
+  if(!credit.allowed)return {status:429,message:'New browsers are paused to stay within included hosting credits. Saved runs are still available.'}
+}
+
 async function create(env) {
   if(!enabled(env))return fail('Hosted browsers are offline.',503)
   const id=encode(crypto.getRandomValues(new Uint8Array(32)))
@@ -93,11 +101,8 @@ async function create(env) {
      RETURNING hash`
   ).bind(hash,now,expires,now,now-hour,env.launch?1:0,now-hour).first()
   if(!reserved){
-    if(!env.launch){
-      const credit=await env.DB.prepare('SELECT allowed FROM browser_credit WHERE checked>?').bind(now-hour).first()
-      if(!credit)return fail('Waiting for a fresh hosting credit check. Saved runs are still available.',503)
-      if(!credit.allowed)return fail('New browsers are paused to stay within included hosting credits. Saved runs are still available.',429)
-    }
+    const pause=await launchPause(env)
+    if(pause)return fail(pause.message,pause.status)
     return fail('Browsers are busy. Reuse an open session or try again later.',429)
   }
   try{
@@ -126,7 +131,10 @@ async function route(req,env) {
   if(path==='/forget')return json({},200,deviceCookie(''))
   const id=req.headers.get('Cookie')?.match(/(?:^|; *)__Host-gym=([0-9a-f]{64})(?:;|$)/)?.[1]
   if(!id){
-    if(path==='/state')return json({...initial,hosted:!env.launch,enabled:enabled(env)})
+    if(path==='/state'){
+      const pause=await launchPause(env)
+      return json({...initial,hosted:!env.launch,enabled:!pause,paused:pause?.message})
+    }
     if(path==='/session')return create(env)
     return expired()
   }
