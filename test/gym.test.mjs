@@ -179,7 +179,12 @@ for (const [name, agent] of Object.entries(agents))
     const prompt = requests[0].messages?.[0].content[0] ?? requests[0].input[0].content?.[0] ?? requests[0].input[0]
     sharedPrompt ??= prompt.text
     assert.equal(prompt.text, sharedPrompt)
-    assert.match(prompt.text, /whichever order/)
+    assert.match(prompt.text, /Chrome.*workday_code/)
+    assert.doesNotMatch(prompt.text, /verify saved|how to undo|original values|report evidence/i)
+    assert.doesNotMatch(
+      requests[0].tools.find((t) => t.name === 'workday_code').description,
+      /limit:|use chrome|job family|per run/i,
+    )
     assert.doesNotMatch(prompt.text, /query first|first write|if stuck/i)
     assert(prompt.text.endsWith(env.task))
     assert.doesNotMatch(prompt.text, /read.only|branding|hex code/i)
@@ -235,10 +240,7 @@ test('OpenAI preserves provider and browser failures without leaking upstream co
           { status },
         ),
   )
-  await assert.rejects(
-    agents.openai(env, 'fixture'),
-    (e) => /403/.test(e.message) && !e.message.includes('PRIVATE'),
-  )
+  await assert.rejects(agents.openai(env, 'fixture'), (e) => /403/.test(e.message) && !e.message.includes('PRIVATE'))
   status = 401
   await assert.rejects(agents.openai(env, 'fixture'), /API key.*401/)
   status = 400
@@ -363,27 +365,51 @@ test('Home reuses the GMS origin and never carries query parameters or another t
 })
 
 for (const name of Object.keys(agents))
-  test(name + ' stops at its turn limit and counts the last response', async (t) => {
-    const meter = []
-    const send = t.mock.method(globalThis, 'fetch', async () =>
-      Response.json({ ...replies[name][0], usage: { input_tokens: 7 } }),
-    )
-    const env = {
-      task: 'Read settings',
-      code() {},
-      observe() {},
-      turns: 1,
-      signal: new AbortController().signal,
-      png: () => Buffer.alloc(0),
-      url: () => '',
-      act() {},
-      approve() {},
-      usage: (u) => meter.push(u.input_tokens),
-    }
-    await assert.rejects(agents[name](env, 'test-fixture'), /turn limit/)
-    assert.equal(send.mock.callCount(), 1)
-    assert.deepEqual(meter, [7])
+  test(name + ' keeps its own action and result history beyond 100 turns', async (t) => {
+    const env = mockDriver()
+    let turn = 0
+    let metered = 0
+    env.usage = () => metered++
+    env.code = () => 'result-' + turn
+    t.mock.method(globalThis, 'fetch', async (_, init) => {
+      const req = JSON.parse(init.body)
+      if (turn) {
+        if (name === 'gemini') {
+          assert.equal(req.previous_interaction_id, 'intq' + turn)
+          assert.equal(req.input[0].call_id, 'q' + turn)
+          assert.equal(req.input[0].result[0].text, 'result-' + turn)
+        } else {
+          const history = JSON.stringify(req.messages || req.input)
+          assert(history.includes('"result-1"'))
+          assert(history.includes('"result-' + turn + '"'))
+          assert(history.includes('Get_Organizations'))
+        }
+      }
+      if (name === 'claude') assert.equal(req.max_tokens, 128000)
+      return Response.json(++turn <= 102 ? query(name, 'q' + turn) : replies[name][1])
+    })
+    assert.equal(await agents[name](env, 'fixture'), 'Done')
+    assert.equal(metered, 103)
   })
+
+test('Claude can repeat a key through the same checked driver as a single key', async (t) => {
+  const env = mockDriver(),
+    actions = []
+  env.act = (a) => {
+    actions.push(a.keys)
+  }
+  const seq = [
+    {
+      content: [
+        { type: 'tool_use', toolset_name: 'computer', name: 'key', id: 'c1', input: { text: 'Down', repeat: 3 } },
+      ],
+    },
+    replies.claude[1],
+  ]
+  t.mock.method(globalThis, 'fetch', async () => Response.json(seq.shift()))
+  assert.equal(await agents.claude(env, 'fixture'), 'Done')
+  assert.deepEqual(actions, [['Down'], ['Down'], ['Down']])
+})
 
 for (const name of Object.keys(agents)) {
   test(name + ' cancels queued input after a focus miss and resumes on the next response', async (t) => {

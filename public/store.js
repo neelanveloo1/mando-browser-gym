@@ -87,9 +87,14 @@ export async function provision() {
 }
 
 export async function loadState() {
-  const seq = ++serial,
-    next = await api('state')
+  const seq = ++serial
+  const live = state?.runs.filter((r) => !r.archived && r.frame) || []
+  const frames = Object.fromEntries(live.map((r) => [r.id, r.frame]))
+  const next = await api('state', { frames })
   if (seq !== serial) return
+  for (const r of next.runs) {
+    if (r.from) r.steps = findRun(r.id).steps.slice(0, r.from).concat(r.steps)
+  }
   if (state?.expires && !next.expires) {
     await recordings.finish()
     if (seq !== serial) return

@@ -67,6 +67,28 @@ test('missed input is inert, a changed frame requires fresh consent, and Back ex
   assert.throws(() => gym.start({ task: 'again', model: 'openai' }, page, 'fixture'), /starting state/)
 })
 
+test('a run can continue after 340 recorded steps and preserve a long script intact', async (t) => {
+  const script = 'return "' + 'z'.repeat(8000) + '"'
+  const page = {
+    isClosed: () => false,
+    frames: () => [],
+    url: () => 'https://impl.workday.com/example_dpt1/d/home.htmld',
+    evaluate: () => true,
+    screenshot: () => Buffer.from('page'),
+  }
+  t.mock.method(agents, 'openai', async (env) => {
+    for (let i = 0; i < 341; i++) await env.act({ type: 'screenshot' })
+    return await env.code({ code: script })
+  })
+  gym.start({ task: 'Inspect', model: 'openai', baseline: true }, page, 'fixture')
+  while (gym.active) await wait(10, undefined, { signal: t.signal })
+  const [run] = gym.runs
+  assert.equal(run.error, undefined)
+  assert.equal(run.frame, 342)
+  assert.equal(run.steps.at(-1).code, script)
+  assert.equal(JSON.parse(run.result).value.length, 8000)
+})
+
 for (const redirected of [false, true]) {
   test('OK click executes once during ' + (redirected ? 'sign-out' : 'a slow repaint'), async (t) => {
     let clicks = 0,
@@ -96,7 +118,7 @@ for (const redirected of [false, true]) {
   })
 }
 
-for (const phase of ['approval capture', 'final readiness check', 'step limit']) {
+for (const phase of ['approval capture', 'final readiness check']) {
   test('no dispatch after ' + phase, { timeout: 4000 }, async (t) => {
     let checking = false,
       clicks = 0
@@ -124,7 +146,6 @@ for (const phase of ['approval capture', 'final readiness check', 'step limit'])
         checking = true
         await env.approve('Review')
       }
-      if (phase === 'step limit') gym.active.r.steps.length = 340
       await env.act({ type: 'click', x: 10, y: 12 })
     })
     gym.start({ task: 'Inspect', model: 'openai', baseline: true }, page, 'fixture', async () => ({ total: 1 }))
@@ -132,6 +153,6 @@ for (const phase of ['approval capture', 'final readiness check', 'step limit'])
     const [run] = gym.runs
     assert.equal(clicks, 0)
     assert.equal(run.pending, undefined)
-    assert.equal(run.error, phase === 'step limit' ? 'Step limit reached.' : 'Stopped by reviewer.')
+    assert.equal(run.error, 'Stopped by reviewer.')
   })
 }

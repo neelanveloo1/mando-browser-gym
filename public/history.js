@@ -51,7 +51,7 @@ export async function remove(id) {
   if (copying.has(id)) await copying.get(id).catch(() => {})
   await write((runs, frames) => {
     runs.delete(id)
-    frames.delete(IDBKeyRange.bound([id, 0], [id, 1000]))
+    frames.delete(IDBKeyRange.bound([id, 0], [id, Infinity]))
   })
   saved.delete(id)
 }

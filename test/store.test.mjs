@@ -29,6 +29,20 @@ test('an expired browser can be refreshed without losing the page or retrying a 
   assert.deepEqual(requests, ['/state', '/state'])
 })
 
+test('polling retains large API results and replaces the pending action with its verified frame', async (t) => {
+  const prior = { action: 'Get_Organizations', output: 'a'.repeat(7000) }
+  const click = { action: 'Click OK' }
+  const active = { id: 'live', frame: 1, steps: [prior, { ...click, uncertain: true }] }
+  const next = { id: 'live', frame: 2, from: 1, steps: [click], end: 10 }
+  const replies = [active, next]
+  const fetch = t.mock.method(globalThis, 'fetch', () => Response.json({ runs: [replies.shift()] }))
+  await loadState()
+  select(active.id)
+  await loadState()
+  assert.deepEqual(JSON.parse(fetch.mock.calls[1].arguments[1].body).frames, { live: 1 })
+  assert.deepEqual(current().steps, [prior, click])
+})
+
 test('a grade survives fresh runner state and stays off the network', async (t) => {
   const run = { id: 'graded', model: 'gemini', steps: [{ action: 'click' }], end: 20, frame: 1 }
   t.mock.method(globalThis, 'fetch', async (path) => {

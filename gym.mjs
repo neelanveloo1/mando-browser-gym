@@ -10,12 +10,10 @@ import { openWorkday } from './workday.mjs'
 
 export const root = process.env.GYM_DATA || mkdtempSync(tmpdir() + '/mando-gym-')
 mkdirSync(root, { recursive: true, mode: 0o700 })
-const checkBudget = (r) => requireThat(r.steps.length < 340, 'Step limit reached.')
 export const runs = []
 export const needsBaseline = () => runs.some((r) => r.steps.length)
 // The same step object drives live progress and the saved browser replay.
 function append(r, step) {
-  checkBudget(r)
   const m = r.meter
   if (m?.responses > m?.missing) step.spend = m.usd
   if (m?.missing) step.partial = true
@@ -55,7 +53,6 @@ export function start({ task, model, baseline }, page, key, read) {
 }
 async function run(r, page, key, session, read) {
   const { signal } = session.control
-  const timeout = setTimeout(() => session.control.abort('limit'), 20 * 60 * 1000)
   let screen, mcp
   async function grab() {
     // Workday can route between tenant views during a capture. Retry the observation only.
@@ -90,7 +87,6 @@ async function run(r, page, key, session, read) {
     signal.throwIfAborted()
     const before = await observe()
     signal.throwIfAborted()
-    checkBudget(r)
     r.pending = { action, where, refreshed, token: randomUUID() }
     await new Promise((resolve, reject) => {
       const cancel = () => reject(new GymError('Stopped'))
@@ -158,8 +154,7 @@ async function run(r, page, key, session, read) {
     if (history) {
       const method = history === 'back' ? 'goBack' : 'goForward'
       await page[method]({ waitUntil: 'domcontentloaded', timeout: 15000 })
-    } else await perform(page, a)
-    await sleep(650)
+    } else await perform(page, a, signal)
     const img = await grab()
     frame(img, r.steps.length)
     delete step.uncertain
@@ -169,13 +164,12 @@ async function run(r, page, key, session, read) {
     const env = {
       code: async (args) => {
         signal.throwIfAborted()
-        checkBudget(r)
         requireThat(await ready(page), 'Session ended or left the selected tenant.')
         signal.throwIfAborted()
-        const code = typeof args?.code === 'string' ? args.code.slice(0, 2500) : ''
+        const code = typeof args?.code === 'string' ? args.code : ''
         r.querying = { action: 'Running JavaScript', code }
         mcp ??= await openWorkday(read, signal)
-        const result = await mcp.call({ code: args?.code })
+        const result = await mcp.call({ code })
         delete r.querying
         signal.throwIfAborted()
         requireThat(await ready(page), 'Session ended or left the selected tenant.')
@@ -195,7 +189,6 @@ async function run(r, page, key, session, read) {
       },
       usage: (usage) => recordUsage(r, usage),
       task: r.task,
-      turns: 100,
       signal,
       act,
       skip,
@@ -209,7 +202,7 @@ async function run(r, page, key, session, read) {
     requireThat(r.result, 'The model returned no final answer.')
     await observe()
   } catch (e) {
-    if (signal.aborted) r.error = signal.reason === 'limit' ? 'Time limit reached.' : 'Stopped by reviewer.'
+    if (signal.aborted) r.error = 'Stopped by reviewer.'
     else if (r.steps.at(-1)?.uncertain)
       r.error = 'Could not verify the last action in Chrome. It may have taken effect. Check Workday before retrying.'
     else if (e instanceof GymError) r.error = e.message
@@ -218,7 +211,6 @@ async function run(r, page, key, session, read) {
     else if (screen) r.error = 'The browser or provider stopped responding. Check the last recorded step.'
     else r.error = 'Could not start the browser. Check Chrome and your sign-in.'
   } finally {
-    clearTimeout(timeout)
     await mcp?.close()
     delete r.querying
     delete r.pending

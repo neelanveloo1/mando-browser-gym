@@ -98,13 +98,12 @@ test('the host validates operation, input names, IDs and pagination even if the 
     'return workday.call("constructor")',
     'return workday.call("https://other.invalid")',
     'return workday.call("Get_Organizations",{url:"url"})',
-    'return workday.call("Get_Organizations",{count:200})',
+    'return workday.call("Get_Organizations",{count:1000})',
     'return workday.call("Get_Locations",{page:0})',
     'return workday.call("Get_Locations",{criteria:{Unknown:true}})',
     'return workday.call("Get_Locations",{include:["Include_Workers"]})',
     'workday.describe("Get_Locations").ids.push("tag");return workday.call("Get_Locations",{refs:[{type:"tag",id:"key"}]})',
     ' ',
-    'a'.repeat(2501),
   ])
     assert((await run(js)).error, js)
   assert.equal(requests.mock.callCount(), 0)
@@ -136,20 +135,27 @@ test('JavaScript runs in fresh, bounded WASM contexts without network or credent
     'workday.call("x");return 1',
   ])
     assert((await run(js)).error, js)
-  assert.match((await run('return ("x").repeat(7000)')).error, /7012\/6000 characters/)
   assert.equal((await run('return 1+2')).value, 3)
 })
-test('the read budget counts API calls within scripts, not local discovery', async (t) => {
+test('no quota across sequential, simultaneous and later calls or script and result character cutoffs', async (t) => {
   const read = t.mock.fn(async () => ({ records: [] }))
   const run = await fixture(t, read)
-  const js = 'for(let n=0;n<6;n++)await workday.call("Get_Job_Families");return true'
-  assert.equal((await run('return workday.searchOperations()')).callsRemaining, 12)
-  for (const remaining of [6, 0]) {
-    const result = await run(js)
-    assert.equal(result.value, true)
-    assert.equal(result.callsRemaining, remaining)
-  }
-  assert.match((await run(code)).error, /limit/)
-  assert((await run('return workday.searchOperations()')).value.length > 30)
-  assert.equal(read.mock.callCount(), 12)
+  const large = 'x'.repeat(20000)
+  const result = await run(`const payload="${large}"
+    await Promise.all(Array.from({length:20},()=>workday.call('Get_Job_Families')))
+    for(let i=0;i<20;i++) await workday.call('Get_Job_Families')
+    return payload`)
+  assert.equal(result.value, large)
+  assert(!('callsRemaining' in result))
+  assert.deepEqual((await run(code)).value, [])
+  assert.equal(read.mock.callCount(), 41)
+})
+
+test('Workday controls pagination past the old page 100 and count 50 cutoffs', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(report))
+  const run = await fixture(t)
+  await run(code)
+  await run('return workday.call("Get_Organizations", {page:101,count:999})')
+  assert.match(fetch.mock.calls[0].arguments[1].body, /Count>100</)
+  assert.match(fetch.mock.calls[1].arguments[1].body, /Page>101.*Count>999</)
 })

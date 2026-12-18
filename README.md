@@ -93,11 +93,17 @@ for (let page = 1; page <= 2; page++) {
 return matches
 ```
 
-Each call returns `{ records: [{ name, ids, data }], page, pages, total }`. Pass `refs: [{ type: 'WID', id }]` to look up IDs, `asOf` for an effective date, or `include` for response flags. A reference criterion takes `{ type, id }`. Use exact names from `describe`. The replay counts actual API requests, including failed requests, separately from scripts. Each script result includes `callsRemaining` for the run.
+Each call returns `{ records: [{ name, ids, data }], page, pages, total }`. Pass `refs: [{ type: 'WID', id }]` to look up IDs, `asOf` for an effective date, or `include` for response flags. A reference criterion takes `{ type, id }`. Use exact names from `describe`. The replay counts actual API requests, including failed requests, separately from scripts. Workday's page size defaults to 100 and accepts 1–999. A script may fetch additional pages.
 
-The host validates requests against a [configuration subset](workday-schema.mjs) of the [Workday v43.0 SOAP schemas](https://community.workday.com/sites/default/files/file-hosting/productionapi/index.html). It signs requests for the current tenant and returns selected fields. Web Services permissions can differ from browser permissions. The guest has no credentials, filesystem or direct network access. Limits are 12 call attempts per run, 50 records per page, 2,500 characters of code, 6,000 characters of output, 200 ms of guest time and 8 MiB per script.
+The host validates requests against a [configuration subset](workday-schema.mjs) of the [Workday v43.0 SOAP schemas](https://community.workday.com/sites/default/files/file-hosting/productionapi/index.html). It signs requests for the current tenant and returns selected fields. Web Services permissions can differ from browser permissions. The guest has no credentials, filesystem or direct network access. A script runs in an isolated 8 MiB QuickJS context with a 200 ms execution watchdog that excludes network waits. The XML parser accepts responses up to 4 MB.
 
-A session lasts up to 25 minutes and allows six runs, one at a time. Each run has a 20-minute limit and a 340-step budget. The session may expire first. [Model rates](meter.mjs) are a versioned estimate in USD based on the usage returned by each provider. Missing usage produces partial or unpriced runs. Hosting costs are excluded. The gym has no dollar cap and the provider invoice is authoritative.
+### What persists during a run
+
+The gym keeps the task, model actions and tool results together for the entire attempt. OpenAI's runner replays the input history, Claude receives the message history, and Gemini continues the previous interaction. Each attempt starts a new conversation. Previous runs and grades are for human reviewers only. JavaScript variables are local to a script.
+
+There is no gym quota for Workday calls, turns, steps, script length or result length. Each model can use either tool, both or neither. Workday permissions, the provider's context and output limits, browser safety checks and the [hosting limits](host/README.md) still apply. The private browser lasts up to 25 minutes across all attempts. Runs execute one at a time and the reviewer can stop them. For comparisons, start with the same task and tenant state and check how much session time remains.
+
+[Model rates](meter.mjs) are a versioned estimate in USD based on the usage returned by each provider. Missing usage produces partial or unpriced runs. Hosting costs are excluded. The gym has no dollar cap and the provider invoice is authoritative.
 
 ## Storage and troubleshooting
 

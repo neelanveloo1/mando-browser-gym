@@ -207,7 +207,7 @@ export async function describe(page, a) {
   let where = null
   if (['click', 'double_click', 'triple_click', 'move', 'scroll'].includes(a.type)) where = point(a)
   if (a.type === 'drag') {
-    requireThat(Array.isArray(a.path) && a.path.length >= 2 && a.path.length <= 120, 'Invalid drag path.')
+    requireThat(Array.isArray(a.path) && a.path.length >= 2, 'Invalid drag path.')
     for (const p of a.path) point(p)
     where = point(a.path[0])
   }
@@ -275,10 +275,7 @@ export async function describe(page, a) {
               : 'Click ') + label
       break
     case 'type':
-      requireThat(
-        typeof a.text === 'string' && a.text.length <= 1000 && !/[\x00-\x08]/.test(a.text),
-        'Unsupported text input.',
-      )
+      requireThat(typeof a.text === 'string' && !/[\x00-\x08]/.test(a.text), 'Unsupported text input.')
       requireThat(info.editable, 'The model tried to type outside a text field.')
       action = 'Type “' + a.text + '”'
       break
@@ -293,7 +290,7 @@ export async function describe(page, a) {
     activating && /\b(delete|remove|rescind|terminate|send|approve|reject|sign|pay|publish|deactivate)\b/i.test(label)
   return { action, ask, where, focus: [info.role, info.label] }
 }
-export async function perform(page, a) {
+export async function perform(page, a, signal) {
   const m = page.mouse
   switch (a.type) {
     case 'click':
@@ -310,23 +307,24 @@ export async function perform(page, a) {
     case 'keypress':
       return page.keyboard.press(chord(a.keys))
     case 'scroll':
-      requireThat(
-        [a.scroll_x, a.scroll_y].every((v) => Number.isFinite(v) && Math.abs(v) <= 4000),
-        'Scroll distance out of range.',
-      )
+      requireThat([a.scroll_x, a.scroll_y].every(Number.isFinite), 'Scroll distance out of range.')
       await m.move(...point(a))
       return m.wheel(a.scroll_x, a.scroll_y)
     case 'drag':
       await m.move(...point(a.path[0]))
       await m.down()
       try {
-        for (const p of a.path.slice(1)) await m.move(...point(p))
+        for (const p of a.path.slice(1)) {
+          signal?.throwIfAborted()
+          await m.move(...point(p))
+        }
       } finally {
         await m.up()
       }
       return
     case 'wait':
-      return sleep(Math.max(250, Math.min(5000, (Number(a.seconds) || 1) * 1000)))
+      requireThat(a.seconds == null || (Number.isFinite(a.seconds) && a.seconds >= 0), 'Invalid wait.')
+      return sleep((a.seconds ?? 1) * 1000, undefined, { signal })
     case 'screenshot':
       return
     default:

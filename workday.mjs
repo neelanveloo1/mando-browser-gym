@@ -8,15 +8,13 @@ import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
 
 import { catalog } from './workday-schema.mjs'
 
-const maxCalls = 12
-const maxOutput = 6000
+const guestMemory = 8 * 1024 * 1024
 export const tool = {
   name: 'workday_code',
-  description: `Run an async JavaScript function body with an authenticated read-only Workday client. Return JSON.
-workday.searchOperations('job family') lists supported Get_* operations (empty search lists all).
-workday.describe(name) lists ID types, criteria, response flags and data fields for that operation.
-await workday.call(name, options) returns {records:[{name,ids,data}],page,pages,total}. Options are optional: page, count (1-50), asOf (YYYY-MM-DD), refs:[{type,id}], criteria:{field:value}, include:[flag]. A reference criterion takes {type,id}. Use exact field names from describe. You can paginate and join calls. Example: const page = await workday.call('Get_Locations',{count:10}); return page.records.map(r=>r.name)
-Limit: ${maxCalls} workday.call attempts per run. Scripts can use 2500 characters and return ${maxOutput} JSON characters. Filter and project inside the script before returning. No other network, file or browser access. Use Chrome for edits and unsupported operations.`,
+  description: `Run an async JavaScript function body and return JSON. Each script gets a fresh sandbox and an authenticated Workday read client. No other network, file or browser access.
+workday.searchOperations(query) lists supported Get_* operations. Omit query to list all.
+workday.describe(name) lists ID types, criteria, response flags and data fields.
+await workday.call(name, options) returns {records:[{name,ids,data}],page,pages,total}. Optional parameters: page, count (1-999, default 100), asOf (YYYY-MM-DD), refs:[{type,id}], criteria:{field:value}, include:[flag]. A reference criterion takes {type,id}. Use exact names from describe. Calls may be combined in a script.`,
   parameters: {
     type: 'object',
     additionalProperties: false,
@@ -33,13 +31,16 @@ async function compute(code, call, signal) {
   const vm = (await runtime).newContext()
   const queue = []
   let deadline = Date.now() + 200
-  vm.runtime.setMemoryLimit(8 * 1024 * 1024)
+  let queuedBytes = 0
+  vm.runtime.setMemoryLimit(guestMemory)
   vm.runtime.setMaxStackSize(256 * 1024)
   vm.runtime.setInterruptHandler(() => signal.aborted || Date.now() > deadline)
   const send = vm.newFunction('request', (text) => {
-    if (!text || vm.typeof(text) !== 'string' || queue.length >= maxCalls) throw Error('Invalid request')
+    if (!text || vm.typeof(text) !== 'string') throw Error('Invalid request')
     const request = vm.getString(text)
-    if (request.length > 8000) throw Error('Request too large')
+    // Requests waiting on the host must also fit inside the sandbox's memory allowance.
+    if (queuedBytes + Buffer.byteLength(request) > guestMemory) throw Error('Request queue exceeds sandbox memory')
+    queuedBytes += Buffer.byteLength(request)
     const promise = vm.newPromise()
     queue.push({ request, promise })
     return promise.handle
@@ -87,8 +88,6 @@ async function compute(code, call, signal) {
       if (state.type === 'fulfilled') {
         const output = state.value.consume((h) => (vm.typeof(h) === 'string' ? vm.getString(h) : ''))
         if (queue.length) return { error: 'Await each workday.call before returning.' }
-        if (output.length > maxOutput)
-          return { error: `Result too large (${output.length}/${maxOutput} characters). Return fewer fields or rows.` }
         const data = JSON.parse(output)
         return Object.hasOwn(data, 'value') ? { value: data.value } : { error: String(data.error).slice(0, 240) }
       }
@@ -98,9 +97,10 @@ async function compute(code, call, signal) {
       const answer = await call(JSON.parse(request))
       deadline += Date.now() - start
       const json = JSON.stringify(answer)
-      const value = vm.newString(json.length > 500000 ? '{"error":"Use a smaller page."}' : json)
+      const value = vm.newString(json)
       promise.resolve(value)
       value.dispose()
+      queuedBytes -= Buffer.byteLength(request)
       queue.shift()
     }
   } catch {
@@ -135,13 +135,10 @@ async function parse(response, source) {
   const report = data?.['Get_' + source + '_Response']
   if (!response.ok || !report) {
     const fault = String(data?.Fault?.faultstring || '')
-    const denied =
-      [401, 403].includes(response.status) || /authentication|credential|password|username|login/i.test(fault)
+    const denied = response.status === 401 || /authentication|credential|password|username|login/i.test(fault)
     return {
       denied,
-      error: denied
-        ? 'Web services sign-in unavailable. Continue in Chrome.'
-        : 'Workday could not return this report. Continue in Chrome.',
+      error: denied ? 'Web services sign-in unavailable.' : 'Workday could not return this report.',
     }
   }
 
@@ -195,25 +192,19 @@ function refXML(value, types) {
   return '<w:ID w:type="' + value.type + '">' + xml(value.id) + '</w:ID>'
 }
 function requestXML(spec, options) {
-  const { page = 1, count = 50, asOf, refs = [], criteria = {}, include = [], ...unknown } = options
+  const { page = 1, count = 100, asOf, refs = [], criteria = {}, include = [], ...unknown } = options
   if (
     Object.keys(unknown).length ||
     !Number.isInteger(page) ||
     page < 1 ||
-    page > 100 ||
+    page > 999_999_999_999 ||
     !Number.isInteger(count) ||
     count < 1 ||
-    count > 50
+    count > 999
   )
     throw Error()
   if (asOf !== undefined && (typeof asOf !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(asOf))) throw Error()
-  if (
-    !Array.isArray(refs) ||
-    refs.length > 50 ||
-    !Array.isArray(include) ||
-    include.some((k) => !spec.include.includes(k))
-  )
-    throw Error()
+  if (!Array.isArray(refs) || !Array.isArray(include) || include.some((k) => !spec.include.includes(k))) throw Error()
   if (
     !criteria ||
     typeof criteria !== 'object' ||
@@ -271,7 +262,7 @@ export function connectReports(home, tenant, { user, password }, identityHost) {
 
   let disabled = false
   return async (operation, options, signal, trace) => {
-    if (disabled) return { error: 'Web services sign-in unavailable. Use Chrome.' }
+    if (disabled) return { error: 'Web services sign-in unavailable.' }
     if (typeof operation !== 'string' || !Object.hasOwn(catalog, operation))
       return { error: 'Unsupported operation. Use workday.searchOperations().' }
     const spec = catalog[operation]
@@ -307,7 +298,7 @@ export function connectReports(home, tenant, { user, password }, identityHost) {
       return { ...result, page: entry.page }
     } catch {
       signal.throwIfAborted()
-      entry.error = 'Workday did not return that page. Try fewer records or use Chrome.'
+      entry.error = 'Workday did not return that page.'
       return { error: entry.error }
     }
   }
@@ -320,22 +311,18 @@ export async function openWorkday(read, signal) {
   const [local, remote] = InMemoryTransport.createLinkedPair()
   const { name, description, parameters: inputSchema } = tool
 
-  let remaining = maxCalls
   async function query({ code } = {}) {
-    if (typeof code !== 'string' || !code.trim() || code.length > 2500)
-      return { error: 'Use up to 2500 characters of JavaScript.' }
+    if (typeof code !== 'string' || !code.trim()) return { error: 'Expected JavaScript.' }
     const calls = []
     const result = await compute(
       code,
       async ([name, options]) => {
-        if (!read) return { error: 'Workday APIs unavailable for this connection. Use Chrome.' }
-        if (!remaining) return { error: 'API call limit reached. Use Chrome.' }
-        remaining--
+        if (!read) return { error: 'Workday APIs unavailable for this connection.' }
         return read(name, options, signal, calls)
       },
       signal,
     )
-    return { ...result, calls, callsRemaining: remaining }
+    return { ...result, calls }
   }
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name, description, inputSchema }] }))
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
@@ -347,7 +334,8 @@ export async function openWorkday(read, signal) {
   await client.connect(local)
   return {
     async call(args) {
-      const result = await client.callTool({ name, arguments: args }, undefined, { signal })
+      // A single script may paginate for longer than MCP's one-minute default.
+      const result = await client.callTool({ name, arguments: args }, undefined, { signal, timeout: 25 * 60_000 })
       return JSON.parse(result.content[0].text)
     },
     close: () => client.close(),

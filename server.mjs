@@ -83,7 +83,11 @@ async function action(path, data) {
         workday,
         tenant,
         connected: [...keys.keys()],
-        runs,
+        // Only committed frames can be reused. The last action may still be in flight.
+        runs: runs.map((r) => {
+          const from = data.frames?.[r.id]
+          return Number.isInteger(from) && from > 0 && from <= r.frame ? { ...r, from, steps: r.steps.slice(from) } : r
+        }),
         needsBaseline: needsBaseline(),
       }
     }
@@ -111,7 +115,6 @@ async function action(path, data) {
         'Refresh the gym before starting a task. Agents can now save changes in GMS.',
       )
       requireThat(!opening && !active, 'Wait for the current session.')
-      requireThat(runs.length < 6, 'This browser has reached its run limit.')
       requireThat(data.tenant === tenant, 'The connected tenant changed. Check it before running this task.')
       requireThat((await ready(page)) && page === session?.page && !opening, 'Connect Workday first.')
       return { id: start(data, page, keys.get(data.model), session.read) }
