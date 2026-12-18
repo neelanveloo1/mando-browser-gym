@@ -27,7 +27,19 @@ export function snapshot(run) {
   return {
     ...fields(run, ['id', 'start', 'end', 'model', 'version', 'explore', 'tenant', 'task', 'frame', 'error', 'result']),
     steps: run.steps.map((step) =>
-      fields(step, ['at', 'type', 'action', 'where', 'uncertain', 'code', 'apiCalls', 'output', 'spend', 'partial']),
+      fields(step, [
+        'at',
+        'type',
+        'action',
+        'where',
+        'uncertain',
+        'code',
+        'apiCalls',
+        'apiWrites',
+        'output',
+        'spend',
+        'partial',
+      ]),
     ),
     meter:
       run.meter && fields(run.meter, ['source', 'responses', 'missing', 'input', 'output', 'cached', 'writes', 'usd']),

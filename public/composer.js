@@ -12,7 +12,7 @@ export function renderComposer() {
   document.querySelector('.intro p').textContent =
     state.enabled === false
       ? 'Live sessions are offline. Your saved runs are still available.'
-      : 'Give Claude, OpenAI or Gemini the same task. Watch each choose between Chrome and Workday APIs, then compare results and cost.'
+      : 'Claude, GPT and Gemini can configure Workday through Chrome or APIs. Compare their decisions, results and cost.'
   const down = icon('chevron-down')
   html($('modelChoice'), logo(model) + '<span>' + esc(state.models[model].name) + '</span>' + down)
   const options = ids().map((id) => {

@@ -12,7 +12,7 @@ npm ci --prefix host --ignore-scripts
 npm test
 ```
 
-The build stages an explicit [file list](assets.mjs) under `host/runner/` and bundles the MCP and QuickJS dependencies into `runner/workday.mjs`. The public Worker at `site/dist/server/index.js` contains its own UI assets. Both outputs are ignored by Git. Rebuild before deploying either component. Do not deploy the repository root as a static site.
+The build stages an explicit [file list](assets.mjs) under `host/runner/` and bundles the MCP and QuickJS dependencies into `runner/workday.mjs`. Keep the checked-in `workday-schema.json.gz` beside that module in the runner. The hosted browser uses it for both reads and writes. Deploy the launcher before updating the UI. Older sessions must be ended before starting a run with the new tools. The public Worker at `site/dist/server/index.js` contains its own UI assets. Both outputs are ignored by Git. Rebuild before deploying either component. Do not deploy the repository root as a static site.
 
 ## 2. Create the Chrome image and launcher
 

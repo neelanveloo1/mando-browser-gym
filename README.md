@@ -1,6 +1,6 @@
 # Mando Browser Gym
 
-Give Claude, GPT or Gemini a Workday GMS configuration task. Watch the browser and inspect the JavaScript the model uses to query Workday. Replay the attempt, check the result in GMS and grade it against the time and estimated model spend.
+Give Claude, GPT or Gemini a Workday GMS configuration task. Watch the browser and inspect the JavaScript the model uses to read or change Workday. Replay the attempt, check the result in GMS and grade it against the time and estimated model spend.
 
 [Open the hosted gym](https://mando-browser-gym.opalescentmanatee3.chatgpt.site/) · [Run locally](#run-locally) · [Validate an install](#validate-an-install) · [Run against GMS](#run-against-gms) · [Host your own](host/README.md)
 
@@ -31,9 +31,9 @@ npm test
 npm run test:e2e
 ```
 
-`npm test` tests all three provider adapters, browser controls, the MCP query boundary, cost accounting and replay state. It builds the Worker and runner, then tests the generated app, session cookies, credential reuse and launch limits against the real SQL schema in memory.
+`npm test` tests all three provider adapters, browser controls, the MCP read and write boundary, cost accounting and replay state. It builds the Worker and runner, then tests the generated app, session cookies, credential reuse and launch limits against the real SQL schema in memory.
 
-`npm run test:e2e` starts a temporary server on a free port and drives the UI in Chromium. It uses [synthetic Workday pages, SOAP data and Anthropic responses](test/offline.mjs) only in the test process. The [test](test/local.e2e.mjs) checks a saved edit after reload, the query output, an estimated **$0.18** from fixture token counts, Pass and Fail grades, reconnecting across sessions, two saved attempts and deletion across tabs. Both commands should exit with zero failures. This verifies the integration path without testing a live account's permissions or model access.
+`npm run test:e2e` starts a temporary server on a free port and drives the UI in Chromium. It uses [synthetic Workday pages, SOAP data and Anthropic responses](test/offline.mjs) only in the test process. The [test](test/local.e2e.mjs) checks a saved edit after reload, the API write receipt, an estimated **$0.18** from fixture token counts, Pass and Fail grades, reconnecting across sessions, two saved attempts and deletion across tabs. Both commands should exit with zero failures. This verifies the integration path without testing a live account's permissions or model access.
 
 ## Run against GMS
 
@@ -60,7 +60,7 @@ Pass only if the intended theme changed, the color persists after reopening the 
 ```text
 Browser UI ── same-origin Worker ── private runner ── selected model API
      │                │                  ├── Playwright → GMS in Chromium
-     └── IndexedDB    └── session index  └── MCP → Workday Web Services → QuickJS
+     └── IndexedDB    └── session index  └── MCP → QuickJS → Workday Web Services
 ```
 
 | Component | Where to look | Responsibility |
@@ -69,13 +69,13 @@ Browser UI ── same-origin Worker ── private runner ── selected model
 | Session routing | [Worker](site/worker/index.js), [local.mjs](local.mjs) | Validate origin and cookie, allocate a private runner and proxy its scoped requests |
 | Workday | [server.mjs](server.mjs), [session.mjs](session.mjs), [browser.mjs](browser.mjs) | Hold a single session's keys, sign in and drive a 1280 × 800 Chromium page |
 | Agent loop | [agents.mjs](agents.mjs), [gym.mjs](gym.mjs) | Shared prompt, provider tool translation, approvals, actions and recording |
-| Data and cost | [workday.mjs](workday.mjs), [meter.mjs](meter.mjs) | Query supported reports, evaluate model code and price reported token usage |
+| Data and cost | [workday.mjs](workday.mjs), [meter.mjs](meter.mjs) | Run isolated JavaScript, sign Workday requests and price reported token usage |
 
 Locally, the Worker uses in-memory SQLite and forks a Node process per session. Hosted deployments use D1 and a Vercel Sandbox per session. The local process runs with your OS user's permissions. Use a trusted workstation and a private browser profile. The local process lacks the hosted VM's network policy.
 
 ### How models choose tools
 
-All three adapters receive the same task, instructions, starting screen and optional `workday_code` tool. The model chooses when to inspect Chrome, call Workday or combine both. There is no opening query. All edits happen in Chrome. Provider tool formats, safety checks and history handling differ.
+All three adapters receive the same task, instructions, starting screen and optional `workday_code` tool. The model chooses when to inspect Chrome, call Workday or combine both. A model can complete an edit entirely in code. The gym prescribes no first step or fallback order. Provider tool formats, safety checks and history handling differ.
 
 The [MCP tool](workday.mjs) runs an async JavaScript function body in QuickJS. Discover operations locally with `return workday.searchOperations('job family')` or inspect a schema with `return workday.describe('Get_Job_Families')`. Neither makes a network request. For example, to find active job families matching a name across two pages, use this function body.
 
@@ -93,9 +93,28 @@ for (let page = 1; page <= 2; page++) {
 return matches
 ```
 
-Each call returns `{ records: [{ name, ids, data }], page, pages, total }`. Pass `refs: [{ type: 'WID', id }]` to look up IDs, `asOf` for an effective date, or `include` for response flags. A reference criterion takes `{ type, id }`. Use exact names from `describe`. The replay counts actual API requests, including failed requests, separately from scripts. Workday's page size defaults to 100 and accepts 1–999. A script may fetch additional pages.
+A paged read returns `{ records: [{ name, ids, data }], page, pages, total }`. Pass `refs: [{ type: 'WID', id }]` to look up IDs, `asOf` for an effective date, or `include` for response flags. A reference criterion takes `{ type, id }`. Use exact names from `describe`. The replay counts actual API requests, including failed requests, separately from scripts. Workday's page size defaults to 100 and accepts 1–999. A script may fetch additional pages.
 
-The host validates requests against a [configuration subset](workday-schema.mjs) of the [Workday v43.0 SOAP schemas](https://community.workday.com/sites/default/files/file-hosting/productionapi/index.html). It signs requests for the current tenant and returns selected fields. Web Services permissions can differ from browser permissions. The guest has no credentials, filesystem or direct network access. A script runs in an isolated 8 MiB QuickJS context with a 200 ms execution watchdog that excludes network waits. The XML parser checks the available host memory before expanding response pages.
+### Writing through Workday APIs
+
+`workday.searchOperations('training type')` finds reads and writes. Inspect `workday.describe('Put_Training_Type')` and `workday.describe('Put_Training_Type', 'Training_Type_Data')` for nested fields. Use `Service.Operation` to select a specific service if several expose the same name. A question mark denotes optional fields, brackets denote repeated values and `@` marks XML attributes.
+
+This example **creates a real training type** if the account has permission. Use only in a disposable implementation tenant.
+
+```js
+return workday.call('Put_Training_Type', {
+  body: {
+    '@Add_Only': true,
+    Training_Type_Data: { Training_Type_Name: 'Example orientation' }
+  }
+})
+```
+
+For updates, read the existing record, supply its reference and preserve unrelated fields. Inspect **Code** for each request and the filtered Workday response. A confirmed receipt means Workday acknowledged the call. Check the resulting state separately, especially for asynchronous processes. The write count includes failed attempts. If a write is unverified, the gym stops the run. Check the tenant before retrying. Replays never resubmit a request and the gym does not automatically roll back changes.
+
+The [schema client](workday-schema.mjs) uses a pinned v47.1 snapshot of the [Workday Web Services directory](https://community.workday.com/sites/default/files/file-hosting/productionapi/index.html). Run `node host/schema.mjs` to regenerate it from public service definitions. The snapshot indexes 3,124 distinct operation names in 53 tenant services. Availability depends on Workday permissions, required fields and business rules. The host checks field names, encodes SOAP and authenticates to the current implementation tenant. Sensitive requests and mutations other than `Put_*` require one-time review. Credential, security, file and external delivery operations are restricted. Web Services permissions can differ from browser permissions.
+
+The guest has no credentials, filesystem or direct network access. A script runs in an isolated 8 MiB QuickJS context with a 200 ms execution watchdog that excludes network waits. The XML parser checks the available host memory before expanding response pages.
 
 ### What persists during a run
 
@@ -116,7 +135,7 @@ There is no gym quota for Workday calls, turns, steps, script length or result l
 | Session immediately expires | Use the exact printed `mando-gym.localhost` URL in Chrome and allow first-party cookies. |
 | Chromium fails to launch | Rerun `npm run browser` or verify `GYM_CHROME`. The private `node server.mjs` entry point requires a session. Start the UI with `npm start`. |
 | Workday never reaches Home | Verify the implementation ID, direct login and test account. After three sign-in attempts start a fresh session. |
-| Workday API unavailable | Check Web Services access to the requested report and region. Inspect the error in **Code**. |
+| Workday API unavailable | Check Web Services access to the requested operation and region. Inspect the error in **Code**. |
 | Provider rejection or quota limit | Check the selected model ID, API project access, billing and quota with the provider. |
 | OpenAI stops after an action | Check the failure category and inspect the last frame before retrying. The runner retries transient provider requests once. It never replays a browser action to recover. |
 | A browser limit is reached | End unused sessions. See [hosting limits](host/README.md) for the hosted pilot. |

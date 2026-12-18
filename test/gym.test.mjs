@@ -106,8 +106,8 @@ const replies = {
     },
   ],
 }
-function query(name, id) {
-  const input = { code: 'return (await workday.call("Get_Organizations")).total' }
+function query(name, id, code = 'return (await workday.call("Get_Organizations")).total') {
+  const input = { code }
   const call = { type: 'function_call', name: 'workday_code', id, arguments: input }
   if (name === 'claude') return { stop_reason: 'tool_use', content: [{ type: 'tool_use', name: call.name, id, input }] }
   if (name === 'gemini') return { id: 'int' + id, steps: [call] }
@@ -209,6 +209,27 @@ function mockDriver() {
   }
 }
 for (const [name, agent] of Object.entries(agents)) {
+  test(name + ' can configure entirely through code and see the receipt', async (t) => {
+    const script =
+      'return workday.call("Put_Training_Type",{body:{Training_Type_Data:{Training_Type_Name:"Orientation"}}})'
+    const seq = [query(name, 'write1', script), replies[name][1]],
+      bodies = []
+    t.mock.method(globalThis, 'fetch', async (_, init) => {
+      bodies.push(JSON.parse(init.body))
+      return Response.json(seq.shift())
+    })
+    const env = mockDriver()
+    const scripts = []
+    env.act = (action) => assert.equal(action.type, 'screenshot')
+    env.code = async (arg) => {
+      scripts.push(arg.code)
+      return '{"value":{"saved":true,"response":"saved-by-workday"}}'
+    }
+    assert.equal(await agent(env, 'fixture'), 'Done')
+    assert.deepEqual(scripts, [script])
+    assert.match(JSON.stringify(bodies[0]), /Both can read and change the tenant/)
+    assert.match(JSON.stringify(bodies[1]), /saved-by-workday/)
+  })
   for (const useCode of [false, true])
     test(name + ' can start in Chrome ' + (useCode ? 'and query later' : 'without ever running code'), async (t) => {
       const [click, done] = replies[name]

@@ -156,3 +156,35 @@ for (const phase of ['approval capture', 'final readiness check']) {
     assert.equal(run.error, 'Stopped by reviewer.')
   })
 }
+
+test('a lost write response stops the run and preserves the attempt in replay', async (t) => {
+  const page = {
+    isClosed: () => false,
+    frames: () => [],
+    url: () => 'https://wd2-impl.workday.com/example_dpt1/d/home.htmld',
+    evaluate: () => true,
+    screenshot: () => Buffer.from('page'),
+  }
+  t.mock.method(agents, 'openai', async (env) => {
+    await env.code({
+      code: 'return workday.call("Put_Training_Type",{body:{Training_Type_Data:{Training_Type_Name:"Orientation"}}})',
+    })
+    return 'unexpected continuation'
+  })
+  gym.start(
+    { task: 'Test', model: 'openai', baseline: true },
+    page,
+    'fixture',
+    async (operation, request, signal, trace, hooks) => {
+      trace.push({ kind: 'write', operation, request, status: 'unverified' })
+      hooks.update(trace)
+      return { error: 'unknown' }
+    },
+  )
+  while (gym.active) await wait(10, undefined, { signal: t.signal })
+  const [run] = gym.runs
+  assert.match(run.error, /Unverified API write/)
+  assert.equal(run.steps.at(-1).apiWrites, 1)
+  assert.match(run.steps.at(-1).output, /Orientation/)
+  assert.equal(run.result, undefined)
+})

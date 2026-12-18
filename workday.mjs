@@ -7,15 +7,15 @@ import { XMLParser } from 'fast-xml-parser'
 import variant from '@jitl/quickjs-singlefile-cjs-release-sync'
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
 
-import { catalog } from './workday-schema.mjs'
+import { resolve, search, describe, xml, requestXML, version } from './workday-schema.mjs'
 
 const guestMemory = 8 * 1024 * 1024
 export const tool = {
   name: 'workday_code',
-  description: `Run an async JavaScript function body and return JSON. Each script gets a fresh sandbox and an authenticated Workday read client. No other network, file or browser access.
-workday.searchOperations(query) lists supported Get_* operations. Omit query to list all.
-workday.describe(name) lists ID types, criteria, response flags and data fields.
-await workday.call(name, options) returns {records:[{name,ids,data}],page,pages,total}. Optional parameters: page, count (1-999, default 100), asOf (YYYY-MM-DD), refs:[{type,id}], criteria:{field:value}, include:[flag]. A reference criterion takes {type,id}. Use exact names from describe. Calls may be combined in a script.`,
+  description: `Run an async JavaScript function body. Return JSON. Each script has a fresh sandbox and an authenticated Workday Web Services client. No other network, file or browser access.
+workday.searchOperations(query) finds read and write operations by keywords. workday.describe(name, optionalDotPath) shows the request fields. ? means optional, [] repeats, @ denotes an attribute. Use Service.Operation to select a specific service.
+await workday.call(name,{body:{...}}) sends the named operation's request fields as JSON. Use {type,id} for references. Put_* creates or updates real tenant data. When updating, supply the target reference and preserve unrelated fields. Writes return {saved,response}. Do not repeat an uncertain write.
+For Get_* you can also use await workday.call(name,{page,count,asOf,refs,criteria,include}) with any subset of options. Paged results have {records:[{name,ids,data}],page,pages,total}. Count is 1-999. Scripts may combine calls.`,
   parameters: {
     type: 'object',
     additionalProperties: false,
@@ -24,8 +24,7 @@ await workday.call(name, options) returns {records:[{name,ids,data}],page,pages,
   },
 }
 
-// A fresh QuickJS guest per script. Only JSON crosses the boundary. The host checks
-// every request against its own schema, independently of the copy in the guest.
+// A fresh QuickJS guest per script. Only JSON crosses the boundary.
 let runtime
 async function compute(code, call, signal) {
   runtime ??= newQuickJSWASMModuleFromVariant(variant)
@@ -48,15 +47,21 @@ async function compute(code, call, signal) {
   })
   vm.setProp(vm.global, 'request', send)
   send.dispose()
+  // Catalog lookup is synchronous and local. Only the requested signatures enter QuickJS.
+  const lookup = vm.newFunction('lookup', (query) => {
+    if (!query || vm.typeof(query) !== 'string') throw Error()
+    const [mode, name, path] = JSON.parse(vm.getString(query))
+    const value = mode === 'search' ? search(name) : describe(name, path)
+    return vm.newString(JSON.stringify(value))
+  })
+  vm.setProp(vm.global, 'lookup', lookup)
+  lookup.dispose()
   let task
   try {
-    const program = `(async (schema) => {
+    const program = `(async () => {
       const workday = {
-        searchOperations(q='') {
-          const terms=q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(s=>s.replace(/ies$/, 'y').replace(/s$/, ''))
-          return Object.keys(schema).filter(k=>terms.every(t=>(k+' '+schema[k].service).toLowerCase().replace(/ies/g,'y').includes(t)))
-        },
-        describe: name=>Object.hasOwn(schema,name) ? schema[name] : null,
+        searchOperations:(q='')=>JSON.parse(lookup(JSON.stringify(['search',q]))),
+        describe:(name,path='')=>JSON.parse(lookup(JSON.stringify(['describe',name,path]))),
         async call(name,options={}) {
           const reply=JSON.parse(await request(JSON.stringify([name,options])))
           if(reply.error) throw Error(reply.error)
@@ -67,7 +72,7 @@ async function compute(code, call, signal) {
         const value=await (async()=>{\n${code}\n})()
         return JSON.stringify(value===undefined ? {error:'Return a JSON value.'} : {value})
       } catch(e) {return JSON.stringify({error:String(e).slice(0,240)})}
-    })(${JSON.stringify(catalog)})`
+    })()`
     const result = vm.evalCode(program)
     if (result.error) {
       result.error.dispose()
@@ -114,7 +119,6 @@ async function compute(code, call, signal) {
   }
 }
 
-const xml = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const list = (v) => (v == null ? [] : Array.isArray(v) ? v : [v])
 const parser = new XMLParser({
   removeNSPrefix: true,
@@ -122,29 +126,42 @@ const parser = new XMLParser({
   parseTagValue: false,
   processEntities: true,
 })
-async function parse(response, source) {
+async function parse(response, spec) {
   // XML expands into strings and objects. Reserve space for parsing on this host.
   const available = Math.min(process.availableMemory(), getHeapStatistics().total_available_size)
   const chunks = []
   let length = 0
   for await (const chunk of response.body) {
     length += chunk.length
-    if (length * 16 > available) return { error: 'Insufficient runner memory for this XML page.' }
+    if (length * 16 > available)
+      return { error: 'Insufficient runner memory for this XML page.', uncertain: spec.write }
     chunks.push(chunk)
   }
   const body = Buffer.concat(chunks).toString('utf8')
   if (/<!DOCTYPE|<!ENTITY/i.test(body)) throw Error()
   const data = parser.parse(body)?.Envelope?.Body
-  const report = data?.['Get_' + source + '_Response']
-  if (!response.ok || !report) {
+  const report = data?.[spec.output]
+  if (!response.ok || data?.Fault || (spec.output ? report === undefined : data !== '')) {
     const fault = String(data?.Fault?.faultstring || '')
     const denied = response.status === 401 || /authentication|credential|password|username|login/i.test(fault)
+    const rejected =
+      denied ||
+      /validation|not authorized|security|permission/i.test(fault) ||
+      [400, 403, 404].includes(response.status)
     return {
       denied,
-      error: denied ? 'Web services sign-in unavailable.' : 'Workday could not return this report.',
+      uncertain: spec.write && !rejected,
+      error: denied
+        ? 'Web services sign-in unavailable.'
+        : response.status === 403 || /not authorized|security|permission/i.test(fault)
+          ? 'Workday denied access to this operation.'
+          : /validation/i.test(fault)
+            ? 'Workday rejected the request fields or references.'
+            : 'Workday did not confirm this operation.',
     }
   }
-
+  if (spec.write) return { saved: true, response: project(report) }
+  if (!report?.Response_Results) return { response: project(report) }
   const items = Object.values(report.Response_Data || {}).flatMap(list)
   const { Total_Results, Total_Pages } = report.Response_Results || {}
   if (
@@ -155,11 +172,8 @@ async function parse(response, source) {
     return { error: 'Workday returned incomplete pagination data.' }
   const records = items.map((item) => {
     const ref = Object.entries(item).find(([k]) => k.endsWith('_Reference'))?.[1]
-    const raw = Object.entries(item).find(([k]) => k.endsWith('_Data'))?.[1] || {}
-    const data = {}
-    for (const field of catalog['Get_' + source].fields)
-      if (Object.hasOwn(raw, field)) data[field] = project(raw[field])
-    return { ...reference(ref), data }
+    const raw = Object.entries(item).find(([k]) => k.endsWith('_Data'))?.[1] ?? item
+    return { ...reference(ref), data: project(raw) }
   })
   return { records, total: +Total_Results, pages: +Total_Pages }
 }
@@ -172,73 +186,43 @@ function reference(ref) {
   )
   return { name: String(ref?.['@_Descriptor'] || ''), ids }
 }
-// Only expose configuration values, even when Workday embeds other business objects.
+// Never pass secrets, attachments or embedded personal records into the guest.
+const restricted =
+  /password|credential|authentication|private_key|secret|access_token|refresh_token|security_group|api_key|account_password|attachment|file_content|base64|national_id|government_id|bank_account|payment_election|tax_id|social_security/i
 function project(value) {
   if (Array.isArray(value)) return value.map(project)
   if (!value || typeof value !== 'object') return value
   if (value['@_Descriptor'] || value.ID?.['@_type'] || Array.isArray(value.ID)) return reference(value)
   return Object.fromEntries(
     Object.entries(value)
-      .filter(([key]) =>
-        /^(ID|Name|Summary|Description|Inactive|Effective_Date|Start_Date|End_Date|Date|Job_(Profile|Family|Category|Level)_Reference|Job_Profile_Basic_Data|Organization_Name|Organization_Code|Superior_Organization_Reference|Condition_Rule_Reference|Job_Title|Title|Code)$/.test(
-          key,
-        ),
+      .filter(
+        ([key]) =>
+          !restricted.test(key) &&
+          !/^(Worker_Data|Manager_Reference|Personal_Data|Contact_Data|Home_Address|Birth_Date|Date_of_Birth)$/.test(
+            key,
+          ),
       )
       .map(([key, v]) => [key, project(v)]),
   )
 }
 
-const validText = (v) => typeof v === 'string' && v.length > 0 && v.length <= 200 && !/[\x00-\x1f]/.test(v)
-const tag = (name, value) => (value ? '<w:' + name + '>' + value + '</w:' + name + '>' : '')
-function refXML(value, types) {
-  if (!types.includes(value?.type) || !validText(value?.id)) throw Error()
-  return '<w:ID w:type="' + value.type + '">' + xml(value.id) + '</w:ID>'
-}
-function requestXML(spec, options) {
-  const { page = 1, count = 100, asOf, refs = [], criteria = {}, include = [], ...unknown } = options
-  if (
-    Object.keys(unknown).length ||
-    !Number.isInteger(page) ||
-    page < 1 ||
-    page > 999_999_999_999 ||
-    !Number.isInteger(count) ||
-    count < 1 ||
-    count > 999
-  )
-    throw Error()
-  if (asOf !== undefined && (typeof asOf !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(asOf))) throw Error()
-  if (!Array.isArray(refs) || !Array.isArray(include) || include.some((k) => !spec.include.includes(k))) throw Error()
-  if (
-    !criteria ||
-    typeof criteria !== 'object' ||
-    Array.isArray(criteria) ||
-    Object.keys(criteria).some((k) => !Object.hasOwn(spec.criteria, k))
-  )
-    throw Error()
-  const match = Object.entries(spec.criteria)
-    .map(([key, type]) => {
-      if (!Object.hasOwn(criteria, key)) return ''
-      const v = criteria[key]
-      if (Array.isArray(type)) return tag(key, refXML(v, type))
-      if (type === 'boolean' ? typeof v !== 'boolean' : !validText(v)) throw Error()
-      return tag(key, xml(String(v)))
-    })
-    .join('')
+function needsReview({ service, operation, write }, request) {
+  const personal =
+    /^(Get_Workers|Get_Employees|Get_Candidates|Get_Applicants|Get_Contingent_Workers)$|Payroll|Medical|Personal_Information|Employee_Compensation|Worker_Documents/i
+  if (personal.test(service) || personal.test(operation)) return true
+  if (!write) return false
   return (
-    tag('Request_References', refs.map((ref) => tag(spec.reference, refXML(ref, spec.ids))).join('')) +
-    tag('Request_Criteria', match) +
-    tag('Response_Filter', tag('As_Of_Effective_Date', asOf) + tag('Page', page) + tag('Count', count)) +
-    tag(
-      'Response_Group',
-      spec.include
-        .filter((k) => include.includes(k))
-        .map((k) => tag(k, 'true'))
-        .join(''),
+    !operation.startsWith('Put_') ||
+    /(?:^|_)(?:worker|employee|candidate|payment|payroll|invoice|account|journal|integration|supplier|beneficiary|enrollment|benefits|user|notification|security|role|permission|access|attachment|email|message)(?:_|$)/i.test(
+      operation,
+    ) ||
+    /<w:(?:Delete|Remove|Rescind|Terminate|Approve|Reject|Send|Publish|Deactivate|Inactive|Replace_All|Run_Now|Auto_Complete)(?:_|>| )[^<]*?(?:true|1|<w:)|w:(?:Delete|Replace_All)="(?:true|1)"/i.test(
+      request,
     )
   )
 }
 
-export function connectReports(home, tenant, { user, password }, identityHost) {
+export function connectWorkday(home, tenant, { user, password }, identityHost) {
   const urlParts = new URL(home)
   if (
     urlParts.protocol !== 'https:' ||
@@ -264,53 +248,67 @@ export function connectReports(home, tenant, { user, password }, identityHost) {
     </w:Workday_Common_Header></s:Header>`
 
   let disabled = false
-  return async (operation, options, signal, trace) => {
+  return async (name, options, signal, trace, hooks = {}) => {
     if (disabled) return { error: 'Web services sign-in unavailable.' }
-    if (typeof operation !== 'string' || !Object.hasOwn(catalog, operation))
-      return { error: 'Unsupported operation. Use workday.searchOperations().' }
-    const spec = catalog[operation]
+    const spec = resolve(name)
+    if (!spec) return { error: 'Unknown operation. Check workday.searchOperations().' }
+    const { service, operation, write } = spec
     let request
     try {
       request = requestXML(spec, options)
     } catch {
-      return { error: 'Invalid parameters. Check workday.describe("' + operation + '").' }
+      return { error: 'Invalid request fields. Check workday.describe("' + name + '").' }
     }
-    const body =
-      header +
-      '<s:Body><w:' +
-      operation +
-      '_Request w:version="v43.0">' +
-      request +
-      '</w:' +
-      operation +
-      '_Request></s:Body></s:Envelope>'
-    const entry = { service: spec.service, operation, page: options.page ?? 1 }
+    if (
+      restricted.test(operation) ||
+      restricted.test(request) ||
+      /^(Launch_Integration|Put_Integration|Put_Workday_Account|Put_Security|Send_|Import_File)/i.test(operation)
+    )
+      return { error: 'Credential, security, file and external delivery operations are unavailable.' }
+    const review = needsReview(spec, request)
+    if (review || write) {
+      if (!hooks.authorize) return { error: 'This request requires a connected reviewer session.' }
+      await hooks.authorize({ service, operation, options, review })
+    }
+    signal.throwIfAborted()
+    const entry = { service, operation, kind: write ? 'write' : 'read' }
+    if (write) Object.assign(entry, { request: options, status: 'pending' })
+    else entry.page = options.page ?? options.body?.Response_Filter?.Page ?? 1
+    if (review) entry.approved = true
     trace.push(entry)
+    hooks.update?.(trace)
+    let result
     try {
-      const response = await fetch(base + spec.service + '/v43.0', {
+      const response = await fetch(base + service + '/' + version, {
         method: 'POST',
         redirect: 'error',
-        body,
-        headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: '""' },
         signal,
+        body: header + '<s:Body>' + request + '</s:Body></s:Envelope>',
+        headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: '""' },
       })
-      const result = await parse(response, operation.slice(4)).catch(() => ({
+      result = await parse(response, spec).catch(() => ({
         error: 'Could not parse the Workday response.',
+        uncertain: write,
       }))
-      if (result.denied) disabled = true
-      if (result.error) entry.error = result.error
-      else entry.rows = result.records.length
-      return { ...result, page: entry.page }
     } catch {
-      signal.throwIfAborted()
-      entry.error = 'The Workday request failed before receiving a response.'
-      return { error: entry.error }
+      result = { error: 'The Workday connection ended before a response arrived.', uncertain: write }
     }
+    if (result.denied) disabled = true
+    if (write) {
+      entry.status = result.uncertain ? 'unverified' : result.saved ? 'confirmed' : 'rejected'
+      if (result.saved) entry.response = result.response
+      if (result.uncertain)
+        result.error = 'Unverified API write. It may have taken effect. Check Workday before retrying.'
+    }
+    if (result.error) entry.error = result.error
+    if (result.records) entry.rows = result.records.length
+    hooks.update?.(trace)
+    return { ...result, page: entry.page }
   }
 }
 
 // One linked MCP pair per run. Neither the endpoint nor credentials are exposed to providers.
-export async function openWorkday(read, signal) {
+export async function openWorkday(dispatch, signal, hooks = {}) {
   const server = new Server({ name: 'workday', version: '1.0.0' }, { capabilities: { tools: {} } })
   const client = new Client({ name: 'gym', version: '1.0.0' })
   const [local, remote] = InMemoryTransport.createLinkedPair()
@@ -322,8 +320,10 @@ export async function openWorkday(read, signal) {
     const result = await compute(
       code,
       async ([name, options]) => {
-        if (!read) return { error: 'Workday APIs unavailable for this connection.' }
-        return read(name, options, signal, calls)
+        if (!dispatch) return { error: 'Workday APIs unavailable for this connection.' }
+        if (calls.some((c) => c.status === 'unverified'))
+          return { error: 'Unverified write. No more requests were dispatched.' }
+        return dispatch(name, options, signal, calls, hooks)
       },
       signal,
     )

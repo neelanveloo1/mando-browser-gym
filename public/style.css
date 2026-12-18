@@ -200,7 +200,7 @@ aside{contain:size;display:flex;flex-direction:column;min-height:0}
 .filter input,#rememberRow input{padding:0;flex:none;width:15px;height:15px;cursor:pointer}
 .filter .link:disabled{opacity:.7}
 #access{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 20px;background:#f8f1e5;border-top:1px solid #e3d4bd;font-size:13px;overflow-wrap:anywhere;animation:enter .26s var(--ease)}
-#access p{margin-top:3px}
+#access p{margin-top:3px;max-height:30vh;overflow:auto;overflow-wrap:anywhere}
 #access button{flex:none}
 #reports{margin-top:32px;align-items:start;animation:enter .3s var(--ease)}
 article{padding:4px 16px 0 0;font-size:15px;line-height:1.68;color:#35352f;overflow-wrap:anywhere;min-width:0}

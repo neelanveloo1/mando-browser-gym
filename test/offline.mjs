@@ -38,7 +38,13 @@ if (process.env.GYM_SESSION_HASH) {
   }
   let turn = 0
   globalThis.fetch = async (url, init) => {
-    if (url === 'https://wd2-impl-services1.workday.com/ccx/service/fixture/Human_Resources/v43.0') {
+    if (url === 'https://wd2-impl-services1.workday.com/ccx/service/fixture/Human_Resources/v47.1') {
+      if (init.body.includes('Put_Training_Type_Request')) {
+        assert.match(init.body, /Training_Type_Name>Orientation/)
+        return new Response(
+          '<Envelope><Body><Put_Training_Type_Response><Training_Type_Reference><ID type="WID">fixture</ID></Training_Type_Reference></Put_Training_Type_Response></Body></Envelope>',
+        )
+      }
       assert.match(init.body, /Get_Organizations_Request/)
       return new Response(`<Envelope><Body><Get_Organizations_Response>
         <Response_Results><Total_Results>12</Total_Results><Total_Pages>1</Total_Pages></Response_Results>
@@ -60,7 +66,9 @@ if (process.env.GYM_SESSION_HASH) {
           type: 'tool_use',
           id: 'q1',
           name: 'workday_code',
-          input: { code: 'return (await workday.call("Get_Organizations")).total' },
+          input: {
+            code: 'const value=(await workday.call("Get_Organizations")).total; const write=await workday.call("Put_Training_Type",{body:{Training_Type_Data:{Training_Type_Name:"Orientation"}}});return {value,write}',
+          },
         })
       case 1:
         assert.match(JSON.parse(init.body).messages.at(-1).content[0].content, /"value":12/)

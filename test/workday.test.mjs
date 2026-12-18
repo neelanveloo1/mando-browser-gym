@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { openWorkday, connectReports } from '../workday.mjs'
+import { openWorkday, connectWorkday } from '../workday.mjs'
 
 const home = 'https://wd2-impl.workday.com/fixture/d/home.htmld'
 const auth = { user: 'test@fixture', password: 'example&<only>' }
@@ -12,8 +12,8 @@ const report = `<s:Envelope><s:Body><w:Get_Organizations_Response>
   </w:Organization></w:Response_Data>
 </w:Get_Organizations_Response></s:Body></s:Envelope>`
 
-async function fixture(t, read = connectReports(home, 'fixture', auth)) {
-  const mcp = await openWorkday(read, new AbortController().signal)
+async function fixture(t, read = connectWorkday(home, 'fixture', auth), hooks) {
+  const mcp = await openWorkday(read, new AbortController().signal, hooks)
   t.after(() => mcp.close())
   return (code) => mcp.call({ code })
 }
@@ -28,7 +28,12 @@ test('discovery is local, scripts can set request parameters and join live respo
   })
   const run = await fixture(t)
   const listing = await run('return workday.searchOperations("job family")')
-  assert.deepEqual(listing.value, ['Get_Job_Families', 'Get_Job_Family_Groups'])
+  assert.deepEqual(listing.value, [
+    'Get_Job_Families',
+    'Put_Job_Family',
+    'Get_Job_Family_Groups',
+    'Put_Job_Family_Group',
+  ])
   const description = await run('return workday.describe("Get_Organizations")')
   assert.equal(description.value.criteria.Include_Inactive, 'boolean')
   assert.equal(requests.length, 0)
@@ -47,13 +52,13 @@ test('discovery is local, scripts can set request parameters and join live respo
   )
   assert(!JSON.stringify(result).includes('private'))
   const [a, b] = requests
-  assert.equal(a.url, 'https://wd2-impl-services1.workday.com/ccx/service/fixture/Human_Resources/v43.0')
+  assert.equal(a.url, 'https://wd2-impl-services1.workday.com/ccx/service/fixture/Human_Resources/v47.1')
   assert.equal(a.redirect, 'error')
   assert.match(a.body, />test@fixture</)
   assert.match(a.body, />example&amp;&lt;only&gt;</)
   assert.match(a.body, /Include_Inactive>true.*As_Of_Effective_Date>2026-10-31.*Page>2.*Count>10/)
   assert.match(b.url, /Financial_Management/)
-  assert.match(b.body, /Cost_Center_Reference><w:ID w:type="WID">0009.*Include_Reference>true/)
+  assert.match(b.body, /Include_Reference>true.*Cost_Center_Reference><w:ID w:type="WID">0009/)
 })
 test('a script can combine pages, catch a bad call and pass a reference criterion', async (t) => {
   const requests = []
@@ -76,7 +81,7 @@ test('Shared Home uses the verified identity region without guessing or followin
   const requests = t.mock.method(globalThis, 'fetch', async () => new Response(report))
   const shared = home.replace('wd2-', '')
   const identity = 'wd17-impl-identity.workday.com'
-  const run = await fixture(t, connectReports(shared, 'fixture', auth, identity))
+  const run = await fixture(t, connectWorkday(shared, 'fixture', auth, identity))
   assert((await run(code)).value)
   assert.equal(new URL(requests.mock.calls[0].arguments[0]).hostname, 'wd17-impl-services1.workday.com')
   for (const [h, id] of [
@@ -87,7 +92,7 @@ test('Shared Home uses the verified identity region without guessing or followin
     [home.replace('.com', '.com.invalid'), identity],
     [home.replace('https', 'http'), identity],
   ])
-    assert.equal(connectReports(h, 'fixture', auth, id), undefined)
+    assert.equal(connectWorkday(h, 'fixture', auth, id), undefined)
 })
 test('the host validates operation, input names, IDs and pagination even if the guest changes its schema', async (t) => {
   const requests = t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected call'))
@@ -170,4 +175,91 @@ test('Workday controls pagination past the old page 100 and count 50 cutoffs', a
   await run('return workday.call("Get_Organizations", {page:101,count:999})')
   assert.match(fetch.mock.calls[0].arguments[1].body, /Count>100</)
   assert.match(fetch.mock.calls[1].arguments[1].body, /Page>101.*Count>999</)
+})
+
+const put = 'Put_Work_Schedule_Calendar_Group'
+const fields = {
+  Work_Schedule_Calendar_Group_Data: { Comment: 'A < B & C', Inactive: false, Name: 'Test' },
+  Work_Schedule_Calendar_Group_Reference: { type: 'WID', id: 'sample' },
+}
+const save = 'workday.call("' + put + '",{body:' + JSON.stringify(fields) + '})'
+const receipt =
+  '<Envelope><Body><Put_Work_Schedule_Calendar_Group_Response><Work_Schedule_Calendar_Group_Reference Descriptor="Test"><ID type="WID">sample</ID></Work_Schedule_Calendar_Group_Reference></Put_Work_Schedule_Calendar_Group_Response></Body></Envelope>'
+test('both directions use signed WSDL messages and a successful transfer yields a write receipt', async (t) => {
+  const req = t.mock.method(globalThis, 'fetch', async () => new Response(receipt))
+  const authorize = t.mock.fn(async () => {})
+  const run = await fixture(t, undefined, { authorize })
+  const { value } = await run('return workday.describe("' + put + '")')
+  assert.equal(value.write, true)
+  assert.equal(value.request.Work_Schedule_Calendar_Group_Data.fields.Name, 'string')
+  assert((await run('return workday.searchOperations().length')).value > 3000)
+  const result = await run('return await ' + save)
+  assert.equal(result.value.saved, true)
+  assert.equal(result.value.response.Work_Schedule_Calendar_Group_Reference.ids.WID, 'sample')
+  assert.equal(result.calls[0].status, 'confirmed')
+  assert.deepEqual(result.calls[0].request.body, fields)
+  assert.equal(authorize.mock.calls[0].arguments[0].review, false)
+  const [url, options] = req.mock.calls[0].arguments
+  assert.equal(url, 'https://wd2-impl-services1.workday.com/ccx/service/fixture/Human_Resources/v47.1')
+  assert.match(
+    options.body,
+    /<w:Put_Work_Schedule_Calendar_Group_Request w:version="v47.1">.*Reference>.*type="WID">sample.*Name>Test.*Inactive>false.*Comment>A &lt; B &amp; C/,
+  )
+  assert(!JSON.stringify(result).includes('example&'))
+})
+test('no unreviewed sensitive writes, unsupported service names, field injection or credential operations', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail('unexpected request'))
+  const run = await fixture(t)
+  for (const code of [
+    save,
+    save.replace('Put_Work', 'https://example.org/Put_Work'),
+    save.replace('Comment', 'Bad><Injected'),
+    save.replace('sample', 'X').replace('WID', 'type\\" evil'),
+    'workday.call("Put_Workday_Account",{body:{}})',
+  ]) {
+    assert((await run('return ' + code)).error)
+  }
+  const authorize = t.mock.fn(async ({ review }) => {
+    assert.equal(review, true)
+    throw Error('not allowed')
+  })
+  const review = await fixture(t, undefined, { authorize })
+  assert((await review('return ' + save.replace('false', 'true'))).error)
+  assert.equal(authorize.mock.callCount(), 1)
+  assert.equal(fetch.mock.callCount(), 0)
+})
+test('a dropped reply cannot resubmit even if a script catches the error', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    throw Error('network')
+  })
+  const run = await fixture(t, undefined, { authorize: async () => {} })
+  const result = await run('try{await ' + save + '}catch{};return ' + save)
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.match(result.error, /Unverified/)
+  assert.equal(result.calls[0].status, 'unverified')
+})
+test('a validation fault is distinct from a confirmed save and from uncertain delivery', async (t) => {
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () =>
+      new Response(
+        '<Envelope><Body><Fault><faultstring>Validation fault private-test</faultstring></Fault></Body></Envelope>',
+        { status: 500 },
+      ),
+  )
+  const run = await fixture(t, undefined, { authorize: async () => {} })
+  const r = await run('return ' + save)
+  assert.equal(r.calls[0].status, 'rejected')
+  assert(!JSON.stringify(r).includes('private-test'))
+  assert.match(r.error, /rejected/)
+})
+
+test('unreadable write receipts are unverified, even on HTTP 200', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(receipt))
+  t.mock.method(process, 'availableMemory', () => 100)
+  const run = await fixture(t, undefined, { authorize: async () => {} })
+  const result = await run('return ' + save)
+  assert.equal(result.calls[0].status, 'unverified')
+  assert.match(result.error, /may have taken effect/)
 })

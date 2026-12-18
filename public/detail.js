@@ -127,8 +127,11 @@ export function renderDetail(r) {
     : !r.end && !r.steps.length
       ? 'Starting agent…'
       : count(r.steps.length, 'step')
-  const reads = r.steps.reduce((n, s) => n + apiCalls(s), 0)
-  $('metrics').textContent = (reads ? count(reads, 'API call') + ' · ' : '') + stat(r)
+  const calls = r.steps.reduce((n, s) => n + apiCalls(s), 0)
+  const writes = r.steps.reduce((n, s) => n + (s.apiWrites || 0), 0)
+  $('metrics').textContent = [calls && count(calls, 'API call'), writes && count(writes, 'write'), stat(r)]
+    .filter(Boolean)
+    .join(' · ')
   renderSteps(r)
   const steps = $('steps')
   if (r.end && !$('reports').children.length) {

@@ -6,7 +6,7 @@ import { tenant, setTenant, parseTenant, openBrowser, ready, returnHome, require
 import { loginPage, signIn } from './session.mjs'
 import { runs, active, start, decide, root, needsBaseline } from './gym.mjs'
 import { models } from './agents.mjs'
-import { connectReports } from './workday.mjs'
+import { connectWorkday } from './workday.mjs'
 
 const gate = process.env.GYM_SESSION_HASH
 if (!/^[a-f0-9]{64}$/.test(gate)) throw Error('A hosted browser session is required.')
@@ -43,7 +43,7 @@ async function connect(path, data) {
     if (path === '/home') await returnHome(page)
     else {
       requireThat(!(await ready(page)), 'This tenant is already connected.')
-      session.read = undefined
+      session.workday = undefined
       requireThat(attempts < 3, 'Start a fresh browser after three sign-in attempts.')
       attempts++
       identityHost = await signIn(page, data)
@@ -55,7 +55,7 @@ async function connect(path, data) {
       .first()
       .waitFor({ timeout: 20000 })
     requireThat(await ready(page), 'Workday has not reached Home yet.')
-    if (path === '/signin') session.read = connectReports(page.url(), tenant, data, identityHost)
+    if (path === '/signin') session.workday = connectWorkday(page.url(), tenant, data, identityHost)
   } catch (error) {
     if (error instanceof GymError) throw error
     throw new GymError('Could not open Workday. Check the browser and try again.')
@@ -78,7 +78,7 @@ async function action(path, data) {
             : 'Sign in'
       return {
         hosted: !process.send,
-        supportsCode: true,
+        supportsWrites: true,
         models,
         workday,
         tenant,
@@ -116,8 +116,9 @@ async function action(path, data) {
       )
       requireThat(!opening && !active, 'Wait for the current session.')
       requireThat(data.tenant === tenant, 'The connected tenant changed. Check it before running this task.')
+      requireThat(data.apiWrites === true, 'Refresh the gym before starting. Agents can now save through Workday APIs.')
       requireThat((await ready(page)) && page === session?.page && !opening, 'Connect Workday first.')
-      return { id: start(data, page, keys.get(data.model), session.read) }
+      return { id: start(data, page, keys.get(data.model), session.workday) }
     case '/decision':
       return decide(data.id, data.token, data.stop)
     default:

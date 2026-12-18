@@ -6,5 +6,5 @@ export const uiModules = [
 ]
 export const runnerFiles = [
   'server.mjs', 'gym.mjs', 'session.mjs', 'agents.mjs', 'browser.mjs',
-  'meter.mjs', 'package.json', 'package-lock.json', 'workday.mjs',
+  'meter.mjs', 'package.json', 'package-lock.json', 'workday.mjs', 'workday-schema.json.gz',
 ]

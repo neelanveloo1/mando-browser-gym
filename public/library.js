@@ -23,7 +23,7 @@ function row(r) {
 }
 function workspaceStatus(composing) {
   if (recordingProblem) return 'Storage unavailable · Replays may be incomplete'
-  if (composing) return 'The agent chooses when to use Chrome or query Workday’s APIs. Changes happen in Chrome.'
+  if (composing) return 'The agent can make changes in Chrome or through Workday APIs.'
   if (state.workday === 'Ready') return 'Connected to ' + state.tenant
   if (savedTenant()) return savedTenant() + ' · Signs in when you run a task'
   return 'Saved in this browser · Sign in to run tasks'

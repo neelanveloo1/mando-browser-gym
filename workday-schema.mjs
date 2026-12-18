@@ -1,45 +1,170 @@
-// Configuration-only subset of Workday v43 WSDLs. SOAP names are also the validation allowlist.
-// Reference IDs, criteria and response flags are listed in schema order.
-export const catalog = {
-  "Get_Organizations": {"service":"Human_Resources","reference":"Organization_Reference","ids":["WID","Company_Reference_ID","Cost_Center_Reference_ID","Custom_Organization_Reference_ID","Organization_Reference_ID","Region_Reference_ID"],"criteria":{"Organization_Type_Reference":["WID","Organization_Type_ID"],"Include_Inactive":"boolean"},"include":["Include_Hierarchy_Data"],"fields":["Reference_ID","Name","Description","Organization_Code","Include_Manager_in_Name","Include_Organization_Code_in_Name","Organization_Type_Reference","Organization_Subtype_Reference","Availibility_Date","Last_Updated_DateTime","Inactive","Inactive_Date","Organization_Visibility_Reference"]},
-  "Get_Locations": {"service":"Human_Resources","reference":"Location_Reference","ids":["WID","Location_ID"],"criteria":{"Location_Name":"string","Location_Usage_Reference":["WID","Location_Usage_ID"],"Location_Type_Reference":["WID","Location_Type_ID"],"Exclude_Inactive_Locations":"boolean","Exclude_Active_Locations":"boolean"},"include":["Include_Reference","Include_Location_Data"],"fields":["Location_ID","Effective_Date","Location_Name","Location_Usage_Reference","Location_Type_Reference","Location_Attribute_Reference","Superior_Location_Reference","Inactive","Allow_Duplicate_Coordinates","Time_Profile_Reference","Locale_Reference","Display_Language_Reference","Time_Zone_Reference","Default_Currency_Reference","External_Name","Default_Job_Posting_Location_Reference","Local_Minimum_Wage_Authority_Reference","Global_Location_Number","Location_Identifier","Default_Ship-To_Location_Reference","Associate_Deliver-To_Location_Reference","Location_Hierarchy_Reference"]},
-  "Get_Job_Profiles": {"service":"Human_Resources","reference":"Job_Profile_Reference","ids":["WID","Job_Profile_ID"],"criteria":{"Job_Family_Reference":["WID","Job_Family_Group_ID","Job_Family_ID"],"Management_Level_Reference":["WID","Management_Level_ID"],"Job_Level_Reference":["WID","Job_Level_ID"],"Job_Category_Reference":["WID","Job_Category_ID"],"Company_Insider_Type_Reference":["WID","Company_Insider_Type_ID"],"Job_Classification_Reference":["WID","Job_Classification_Reference_ID"],"Job_Classification_Group_Reference":["WID","Job_Classification_Group_ID"],"Workers_Compensation_Code_Reference":["WID","Workers_Compensation_ID"],"Work_Hours_Profile_Reference":["WID","Work_Hours_Profile_ID"]},"include":["Include_Reference","Include_Job_Profile_Basic_Data","Include_Job_Classifications_Data","Include_Job_Profile_Pay_Rate_Data","Include_Job_Profile_Exempt_Data","Include_Workers_Compensation_Data","Include_Responsibility_Qualifications","Include_Work_Experience_Qualifications","Include_Education_Qualifications","Include_Language_Qualifications","Include_Competency_Qualifications","Include_Certification_Qualifications","Include_Certification_Reference_Only","Include_Training_Qualifications","Include_Job_Profile_Compensation_Data","Include_Skill_Qualifications"],"fields":["Job_Profile_Reference","Job_Profile_Request_Data"]},
-  "Get_Job_Families": {"service":"Human_Resources","reference":"Job_Family_Reference","ids":["WID","Job_Family_ID"],"criteria":{"Include_InActive_Job_Families":"boolean"},"include":["Include_Reference","Include_Job_Profile_Info_Data"],"fields":["ID","Effective_Date","Name","Summary","Inactive","Job_Profile_Data"]},
-  "Get_Job_Family_Groups": {"service":"Human_Resources","reference":"Job_Family_Group_Reference","ids":["WID","Job_Family_ID"],"criteria":{},"include":["Include_Reference","Include_Job_Profile_Info_Data"],"fields":["ID","Effective_Date","Name","Summary","Inactive","Job_Family_Data"]},
-  "Get_Job_Categories": {"service":"Human_Resources","reference":"Job_Category_Reference","ids":["WID","Job_Category_ID"],"criteria":{},"include":[],"fields":["Job_Category_ID","Job_Category_Name","Job_Category_Description","Inactive"]},
-  "Get_Job_Classification_Groups": {"service":"Human_Resources","reference":"Job_Classification_Group_Reference","ids":["WID","Job_Classification_Group_ID"],"criteria":{},"include":["Include_Reference","Include_Job_Classifications","Exclude_Job_Classification_Data"],"fields":["Job_Classification_Group_Name"]},
-  "Get_Holiday_Calendars": {"service":"Human_Resources","reference":"Holiday_Calendar_Request_Reference","ids":["WID","Holiday_Calendar_ID"],"criteria":{},"include":["Include_Reference","Include_Holiday_Calendar_Data"],"fields":["Name","Description","Country___Country_Region_Reference","Condition_Rule_Reference","Display_on_Time_Off_and_Leave_Calendar","Holiday_Calendar_Event_Data"]},
-  "Get_Work_Schedule_Calendars": {"service":"Human_Resources","reference":"Work_Schedule_Calendar_Request_Reference","ids":["WID","Work_Schedule_Calendar_ID"],"criteria":{},"include":["Include_Reference","Include_Work_Schedule_Calendar_Data"],"fields":["Name","Schedule_Summary","Description","Condition_Rule_Reference","Work_Schedule_Calendar_Group_Reference","Day_Breaker_Reference","Day_Breaker_Divides_Reference","Work_Week_Start_Day_Reference","Biweekly_Calculation_Start_Date","Configurable_Calculation_Period_Reference","Enable_for_Static_Scheduling","Pattern_Start_Date","Work_Schedule_Calendar_Event_Data","Inactive","Inactive_Date"]},
-  "Get_Work_Shifts": {"service":"Human_Resources","reference":"Work_Shift_Reference","ids":["WID","Work_Shift_ID"],"criteria":{},"include":[],"fields":["Work_Shift_ID","Work_Shift_Name","Work_Shift_Description","Location_Reference","Inactive"]},
-  "Get_Frequencies": {"service":"Human_Resources","reference":"Frequency_Reference","ids":["WID","Frequency_ID"],"criteria":{},"include":[],"fields":["Frequency_ID","Name","Frequency_Behavior_Reference","Use_Weekly_Hours","Used_in_Payroll_Interface"]},
-  "Get_Training_Types": {"service":"Human_Resources","reference":"Training_Type_Reference","ids":["WID","Training_Type_ID"],"criteria":{},"include":[],"fields":["ID","Training_Type_Name","Inactive"]},
-  "Get_Period_Reporting_Calendars": {"service":"Human_Resources","reference":"Period_Reporting_Calendar_Reference","ids":["WID","Period_Reporting_Calendar_ID"],"criteria":{},"include":["Include_Reference"],"fields":["ID","Reporting_Calendar_Name","Academic_Unit_Reference","Default_Calendar","Inactive"]},
-  "Get_Work_Schedule_Calendar_Groups": {"service":"Human_Resources","reference":"Work_Schedule_Calendar_Group_Reference","ids":["WID","Work_Schedule_Calendar_Group_ID"],"criteria":{},"include":["Include_Reference"],"fields":["ID","Name","Inactive","Comment","Work_Schedule_Calendar_Reference"]},
-  "Get_Work_Status_Rule_Sets": {"service":"Human_Resources","reference":"Work_Status_Rule_Set_Reference","ids":["WID","Work_Status_Rule_Set_ID"],"criteria":{},"include":["Include_Reference"],"fields":["ID","Work_Status_Rule_Set_Name","Restricted_to_Academic_Unit_Reference","Default_Work_Status_Rule_Set","Inactive","Applies_to_Leave_Types_Reference"]},
-  "Get_Cost_Centers": {"service":"Financial_Management","reference":"Cost_Center_Reference","ids":["WID","Cost_Center_Reference_ID","Organization_Reference_ID"],"criteria":{},"include":["Include_Reference","Include_Cost_Center_Data","Include_Simple_Cost_Center_Data"],"fields":["Restricted_To_Company_or_Company_Hierarchy_Reference","Organization_Data","Organization_Subtype_Reference","Organization_Container_Reference"]},
-  "Get_Regions": {"service":"Financial_Management","reference":"Region_Reference","ids":["WID","Organization_Reference_ID","Region_Reference_ID"],"criteria":{},"include":["Include_Reference","Include_Region_Data","Include_Simple_Region_Data"],"fields":["Organization_Data","Organization_Subtype_Reference","Organization_Container_Reference"]},
-  "Get_Business_Units": {"service":"Financial_Management","reference":"Business_Unit_Reference","ids":["WID","Business_Unit_ID"],"criteria":{},"include":[],"fields":["Business_Unit_ID","Business_Unit_Name","Include_Business_Unit_ID_in_Name","Business_Unit_is_Inactive"]},
-  "Get_Business_Unit_Hierarchies": {"service":"Financial_Management","reference":"Business_Unit_Hierarchy_Reference","ids":["WID","Business_Unit_Hierarchy_ID"],"criteria":{},"include":[],"fields":["Business_Unit_Hierarchy_ID","Business_Unit_Hierarchy_Name","Include_Business_Unit_Hierarchy_ID_in_Name","Business_Unit_Hierarchy_is_Inactive","Organization_Subtype_Reference","Parent_Business_Unit_Hierarchy_Reference","Contains_Business_Unit_Reference"]},
-  "Get_Spend_Category_Hierarchies": {"service":"Financial_Management","reference":"Spend_Category_Hierarchy_Reference","ids":["WID","Resource_Category_Hierarchy_ID"],"criteria":{"Spend_Category_Hierarchy_Name":"string","Exclude_Hierarchy_Dependencies":"boolean"},"include":["Include_Reference"],"fields":["Spend_Category_Hierarchy_ID","Spend_Category_Hierarchy_Names","Hierarchy_Level_Reference","Parent_Reference","Enable_for_External_Website","Included_Spend_Categories_Reference","Commodity_Detail","Inactive","Spend_Category_Hierarchy_Display_Option_Reference"]},
-  "Get_Revenue_Categories": {"service":"Financial_Management","reference":"Revenue_Category_Reference","ids":["WID","Revenue_Category_ID"],"criteria":{},"include":["Include_Reference"],"fields":["Revenue_Category_ID","Revenue_Category_Name","Tax_Applicability_Reference","Classification_Type_Reference","Revenue_Category_Inactive","Maps_to_Spend_Category_Reference"]},
-  "Get_Revenue_Category_Hierarchies": {"service":"Financial_Management","reference":"Revenue_Category_Hierarchy_Reference","ids":["WID","Revenue_Category_Hierarchy_ID"],"criteria":{"Revenue_Category_Hierarchy_Name":"string"},"include":["Include_Reference"],"fields":["ID","Revenue_Category_Hierarchy_Name","Hierarchy_Level_Reference","Parent_Revenue_Category_Hierarchy_Reference","Revenue_Categories_Included_Reference"]},
-  "Get_Payment_Terms": {"service":"Financial_Management","reference":"Payment_Term_Reference","ids":["WID","Payment_Terms_ID"],"criteria":{"Payment_Terms_Name":"string"},"include":["Include_Reference"],"fields":["Payment_Terms_ID","Payment_Terms_Name"]},
-  "Get_Currency_Rate_Types": {"service":"Financial_Management","reference":"Currency_Rate_Type_Reference","ids":["WID","Currency_Rate_Type_ID"],"criteria":{},"include":["Include_Reference"],"fields":["Currency_Rate_Type_ID","Currency_Rate_Type_Description","Currency_Rate_Type_Default"]},
-  "Get_Supplier_Categories": {"service":"Financial_Management","reference":"Supplier_Category_Reference","ids":["WID","Supplier_Category_ID"],"criteria":{},"include":["Include_Reference"],"fields":["Supplier_Category_ID","Supplier_Category_Name"]},
-  "Get_Customer_Categories": {"service":"Financial_Management","reference":"Customer_Category_Reference","ids":["WID","Customer_Category_ID"],"criteria":{},"include":["Include_Reference"],"fields":["Customer_Category_ID","Customer_Category_Name"]},
-  "Get_Custom_Validation_Rules": {"service":"Financial_Management","reference":"Custom_Validation_Context_Reference","ids":["WID","Custom_Validation_Context_ID","Reference"],"criteria":{},"include":[],"fields":["Custom_Validation_Rule_ID","Custom_Validation_Rule_for_Transaction","Custom_Validation_Rule_Classification"]},
-  "Get_Journal_Sources": {"service":"Financial_Management","reference":"Journal_Source_Reference","ids":["WID","Journal_Source_ID"],"criteria":{},"include":["Include_Reference"],"fields":["Journal_Source_ID","Journal_Source_Name","Source_For_Accounting_Journal","Process_Award_Costs","Source_For_Ad_Hoc_Bank_Transaction","Enable_Suspense_Processing_for_Web_Service","Source_For_Workday_Operational_Journal"]},
-  "Get_Fund_Types": {"service":"Financial_Management","reference":"Fund_Type_Reference","ids":["WID","Fund_Type_ID"],"criteria":{},"include":[],"fields":["Fund_Type_ID","Fund_Type_Name","Include_Fund_Type_ID_in_Name","Inactive","Fund_Restriction_Reference","Funded_By_Reference"]},
-  "Get_Tax_Categories": {"service":"Financial_Management","reference":"Tax_Category_Reference","ids":["WID","Tax_Category_ID"],"criteria":{},"include":["Include_Reference"],"fields":["Tax_Category_ID","Tax_Category_Name","Subject_to_Recoverability","Withholding_Tax","Use_Third_Party_Tax_Service"]},
-  "Get_Document_Delivery_Types": {"service":"Financial_Management","reference":"Document_Delivery_Type_Reference","ids":["WID","Document_Delivery_Type_ID"],"criteria":{},"include":["Include_Reference"],"fields":["ID","Default_Delivery_Type","Delivery_Type_Name","Delivery_Method_Reference","Inactive"]},
-  "Get_Recruiting_Assessment_Categories": {"service":"Recruiting","reference":"Recruiting_Assessment_Category_Reference","ids":["WID","Recruiting_Assessment_Category_ID"],"criteria":{},"include":["Include_Reference"],"fields":["ID","Assessment_Category_Name","Description","Inactive"]},
-  "Get_Candidate_Rating_Templates": {"service":"Recruiting","reference":"Candidate_Rating_Template_Reference","ids":["WID","Job_Application_Evaluation_Template_ID"],"criteria":{},"include":[],"fields":["ID","Effective_Date","Name","Locked","Inactive","In_Use"]},
-  "Get_Compensation_Grades": {"service":"Compensation","reference":"Compensation_Grade_Reference","ids":["WID","Compensation_Grade_ID"],"criteria":{"Include_Inactive":"boolean"},"include":["Include_Reference"],"fields":["Compensation_Grade_ID","Effective_Date","Name","Description","Compensation_Element_Reference","Eligibility_Rule_Reference","Setup_Security_Segment_Reference","Assign_First_Step_During_Compensation_Proposal","Pay_Level_Reference","Inactive"]},
-  "Get_Compensation_Plans": {"service":"Compensation","reference":"Compensation_Plan_Reference","ids":["WID","Compensation_Plan_ID"],"criteria":{"Plan_Type_Reference":["WID","Compensation_Plan_Type_ID"],"Include_Inactive":"boolean"},"include":["Include_Reference"],"fields":["Compensation_Plan_ID","Effective_Date","Name","Description","Eligibility_Rule_Reference","Inactive"]},
-  "Get_Compensation_Eligibility_Rules": {"service":"Compensation","reference":"Compensation_Eligibility_Rule_Reference","ids":["WID","Condition_Rule_ID"],"criteria":{},"include":["Hide_Configuration_Dependencies"],"fields":["Effective_Date","Condition_Rule_Data","Compensation_Package_Reference","Compensation_Grade_Reference","Compensation_Grade_Profile_Reference","Compensation_Plan_Reference","One-Time_Payment_Plan_Reference"]},
-  "Get_Benchmark_Jobs": {"service":"Compensation","reference":"Benchmark_Job_Reference","ids":["WID","Benchmark_Job_ID"],"criteria":{"Include_Inactive":"boolean"},"include":["Include_Reference"],"fields":["Benchmark_Job_ID","Effective_Date","Inactive","Name","Survey_Date","Job_Profile_Reference","Currency_Reference","Frequency_Reference"]},
-  "Get_Locality_Pay_Areas": {"service":"Compensation","reference":"Locality_Pay_Area_Reference","ids":["WID","Locality_Pay_Area_ID"],"criteria":{},"include":[],"fields":["ID","Effective_Date","Name","Description"]},
-  "Get_Global_Staffing_Eligibility_Rules": {"service":"Staffing","reference":"Global_Staffing_Eligibility_Rule_Reference","ids":["WID","Condition_Rule_ID"],"criteria":{},"include":[],"fields":["Condition_Rule_Data"]},
-  "Get_Probation_Period_Eligibility_Rules": {"service":"Staffing","reference":"Probation_Period_Eligibility_Rule_Reference","ids":["WID","Condition_Rule_ID"],"criteria":{},"include":[],"fields":["Condition_Rule_Data"]},
-  "Get_Notice_Period_Eligibility_Rules": {"service":"Staffing","reference":"Notice_Period_Eligibility_Rule_Reference","ids":["WID","Condition_Rule_ID"],"criteria":{},"include":[],"fields":["Condition_Rule_Data"]},
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+
+// Generated by host/schema.mjs. No endpoint, header or XML name comes from model code.
+const { version, services } = JSON.parse(gunzipSync(readFileSync(new URL('./workday-schema.json.gz', import.meta.url))))
+export { version }
+const routes = new Map()
+for (const service of Object.keys(services)) {
+  for (const operation of Object.keys(services[service].operations)) {
+    if (!routes.has(operation)) routes.set(operation, [])
+    routes.get(operation).push(service)
+  }
+}
+const stem = (s) =>
+  s
+    .toLowerCase()
+    .replace(/ies\b|ies_/g, 'y_')
+    .replace(/s\b/g, '')
+const index = [...routes].map(([name, options]) => [name, stem(name + ' ' + options.join(' '))])
+export function search(query = '') {
+  const words = stem(query)
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+  return index.filter(([, text]) => words.every((w) => text.includes(w))).map(([name]) => name)
+}
+export function resolve(name) {
+  if (typeof name !== 'string') return
+  const parts = name.split('.')
+  const operation = parts.pop()
+  const choices = routes.get(operation)
+  if (!choices || parts.length > 1) return
+  const service = parts[0] ?? (choices.includes('Human_Resources') ? 'Human_Resources' : choices[0])
+  if (!choices.includes(service)) return
+  const schema = services[service]
+  const [input, output, type] = schema.operations[operation]
+  return { service, operation, choices, schema, input, output, type, write: !/^Get_/.test(operation) }
+}
+
+const base = (t) => t?.replace(/[\[\]?]/g, '')
+function fields(schema, type) {
+  const key = base(type)
+  if (!key || !Object.hasOwn(schema.types, key)) return {}
+  const def = schema.types[key]
+  if (!def['#base']) return def
+  const { '#base': parent, ...own } = def
+  return { ...fields(schema, parent), ...own }
+}
+function idTypes(schema, type) {
+  const id = fields(schema, type).ID
+  const name = base(fields(schema, id)['@type'])
+  return schema.enums[name]
+}
+export function describe(name, path = '') {
+  const spec = resolve(name)
+  if (!spec) return null
+  const { service, choices, schema, operation, write } = spec
+  let type = spec.type
+  if (path)
+    for (const key of path.split('.')) {
+      const def = fields(schema, type)
+      if (!Object.hasOwn(def, key)) return null
+      type = def[key]
+    }
+  const def = fields(schema, type)
+  const request = {}
+  for (const [key, t] of Object.entries(def)) {
+    const ids = idTypes(schema, t)
+    const nested = fields(schema, t)
+    request[key] = ids ? { ids, type: t } : Object.keys(nested).length ? { type: t, fields: nested } : t
+  }
+  const result = { service, operation, write, request }
+  if (choices.length > 1) result.services = choices
+  if (path) return result
+  const refs = fields(schema, def.Request_References)
+  const ref = Object.keys(refs).find((k) => k.endsWith('_Reference'))
+  if (ref) result.ids = idTypes(schema, refs[ref])
+  if (def.Request_Criteria)
+    result.criteria = Object.fromEntries(
+      Object.entries(fields(schema, def.Request_Criteria)).map(([k, t]) => [k, idTypes(schema, t) || base(t)]),
+    )
+  if (def.Response_Group) result.include = Object.keys(fields(schema, def.Response_Group))
+  return result
+}
+
+export const xml = (value) =>
+  String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+const object = (v) => v && typeof v === 'object' && !Array.isArray(v)
+function scalar(v) {
+  if (!['string', 'number', 'boolean'].includes(typeof v) || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v)) throw Error()
+  return xml(v)
+}
+// Traverse in schema order, even when the model supplies keys out of order.
+function element(schema, name, type, value, root = false) {
+  if (Array.isArray(value)) {
+    if (!type.includes('[]')) throw Error()
+    return value.map((item) => element(schema, name, base(type), item)).join('')
+  }
+  const def = fields(schema, type)
+  let attributes = root ? ' w:version="' + version + '"' : '',
+    content = ''
+  if (!Object.keys(def).length) {
+    if (base(type) === 'boolean' && !['true', 'false', '0', '1'].includes(String(value))) throw Error()
+    content = scalar(value)
+  } else {
+    if (def.ID && object(value) && Object.hasOwn(value, 'id')) {
+      if (Object.keys(value).some((k) => k !== 'id' && k !== 'type') || !value.id || !value.type) throw Error()
+      value = { ID: { '@type': value.type, '#text': value.id } }
+    }
+    if (!object(value) && def['#text']) value = { '#text': value }
+    if (!object(value) || Object.keys(value).some((k) => !Object.hasOwn(def, k))) throw Error()
+    for (const [key, t] of Object.entries(def)) {
+      if (!Object.hasOwn(value, key)) continue
+      const v = value[key]
+      if (key.startsWith('@')) {
+        const options = schema.enums[base(t)]
+        if (options && !options.includes(v)) throw Error()
+        attributes += ' w:' + key.slice(1) + '="' + scalar(v) + '"'
+      } else if (key === '#text') content = scalar(v)
+      else content += element(schema, key, t, v)
+    }
+  }
+  return '<w:' + name + attributes + '>' + content + '</w:' + name + '>'
+}
+
+function filters(spec, options) {
+  const { page = 1, count = 100, asOf, refs = [], criteria = {}, include = [], ...unknown } = options
+  if (
+    Object.keys(unknown).length ||
+    !Array.isArray(refs) ||
+    !Array.isArray(include) ||
+    !object(criteria) ||
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    page > 999_999_999_999 ||
+    !Number.isInteger(count) ||
+    count < 1 ||
+    count > 999
+  )
+    throw Error()
+  const def = fields(spec.schema, spec.type)
+  const payload = {}
+  if (refs.length) {
+    const list = fields(spec.schema, def.Request_References)
+    const key = Object.keys(list).find((k) => k.endsWith('_Reference'))
+    if (!key) throw Error()
+    payload.Request_References = { [key]: refs }
+  }
+  if (Object.keys(criteria).length) payload.Request_Criteria = criteria
+  if (def.Response_Filter) {
+    const filter = fields(spec.schema, def.Response_Filter)
+    const values = {}
+    if (asOf !== undefined) values.As_Of_Effective_Date = asOf
+    if (filter.Page) values.Page = page
+    if (filter.Count) values.Count = count
+    if (Object.keys(values).length) payload.Response_Filter = values
+  } else if ('page' in options || 'count' in options || asOf !== undefined) throw Error()
+  if (include.length) payload.Response_Group = Object.fromEntries(include.map((k) => [k, true]))
+  return payload
+}
+export function requestXML(spec, options) {
+  if (!object(options)) throw Error()
+  const payload =
+    Object.hasOwn(options, 'body') && Object.keys(options).length === 1
+      ? options.body
+      : spec.write
+        ? options
+        : filters(spec, options)
+  if (!object(payload) || (spec.write && !Object.keys(payload).some((k) => !k.startsWith('@')))) throw Error()
+  return element(spec.schema, spec.input, spec.type, payload, true)
 }

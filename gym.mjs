@@ -26,7 +26,7 @@ export function decide(id, token, stop) {
   requireThat(active.resume && token === active.r.pending?.token, 'This approval expired.')
   active.resume()
 }
-export function start({ task, model, baseline }, page, key, read) {
+export function start({ task, model, baseline }, page, key, workday) {
   requireThat(!active, 'A run is already in progress.')
   requireThat(typeof task === 'string' && task.trim() && task.length <= 2000, 'Enter a task.')
   requireThat(typeof model === 'string' && Object.hasOwn(agents, model) && key, 'Connect the selected provider first.')
@@ -45,15 +45,28 @@ export function start({ task, model, baseline }, page, key, read) {
   runs.unshift(r)
 
   active = { r, control: new AbortController() }
-  run(r, page, key, active, read).catch(() => {
+  run(r, page, key, active, workday).catch(() => {
     active = null
     console.error('Unable to save the run. Check disk space and permissions.')
   })
   return r.id
 }
-async function run(r, page, key, session, read) {
+async function run(r, page, key, session, workday) {
   const { signal } = session.control
-  let screen, mcp
+  let screen, mcp, calls
+  const unverified = 'Unverified API write. It may have taken effect. Check Workday before retrying.'
+  const hooks = {
+    async authorize({ service, operation, options, review }) {
+      if (review) await approve(service + '.' + operation + ' · ' + JSON.stringify(options))
+      signal.throwIfAborted()
+      requireThat(await ready(page), 'Session ended or left the selected tenant.')
+    },
+    update(trace) {
+      calls = trace
+      if (r.querying)
+        r.querying.action = (trace.at(-1).kind === 'write' ? 'API write · ' : 'API read · ') + trace.at(-1).operation
+    },
+  }
   async function grab() {
     // Workday can route between tenant views during a capture. Retry the observation only.
     const deadline = Date.now() + 6000
@@ -168,24 +181,47 @@ async function run(r, page, key, session, read) {
         signal.throwIfAborted()
         const code = typeof args?.code === 'string' ? args.code : ''
         r.querying = { action: 'Running JavaScript', code }
-        mcp ??= await openWorkday(read, signal)
-        const result = await mcp.call({ code })
-        delete r.querying
+        mcp ??= await openWorkday(workday, signal, hooks)
+        calls = []
+        let result
+        try {
+          result = await mcp.call({ code })
+        } finally {
+          delete r.querying
+          // Preserve the request even when a stop, disconnect or script error follows a save.
+          if (result || calls.length) {
+            const writes = calls.filter((c) => c.kind === 'write')
+            const label = calls.map((c) => c.operation).join(', ') || 'JavaScript'
+            for (const write of writes) if (write.status === 'pending') write.status = 'unverified'
+            const statuses = new Set(writes.map((c) => c.status))
+            const uncertain = statuses.has('unverified')
+            const prefix = uncertain
+              ? 'Unverified write'
+              : statuses.size > 1
+                ? 'Mixed write results'
+                : statuses.has('confirmed')
+                  ? 'Write confirmed'
+                  : writes.length
+                    ? 'Write rejected'
+                    : result?.error
+                      ? 'Failed'
+                      : ''
+            append(r, {
+              type: 'code',
+              at: Date.now(),
+              action: prefix ? prefix + ' · ' + label : label,
+              apiCalls: calls.length,
+              apiWrites: writes.length,
+              code,
+              output: JSON.stringify(result || { error: 'Script interrupted', calls }),
+            })
+            frame(screen, r.steps.length)
+            if (uncertain) session.control.abort(unverified)
+          }
+        }
         signal.throwIfAborted()
         requireThat(await ready(page), 'Session ended or left the selected tenant.')
-        const calls = result.calls || []
-        const label = calls.length ? calls.map((c) => c.operation).join(', ') : 'JavaScript'
-        const output = JSON.stringify(result)
-        append(r, {
-          type: 'code',
-          at: Date.now(),
-          action: (result.error ? 'Failed · ' : '') + label,
-          apiCalls: calls.length,
-          code,
-          output,
-        })
-        frame(screen, r.steps.length)
-        return output
+        return r.steps.at(-1).output
       },
       usage: (usage) => recordUsage(r, usage),
       task: r.task,
@@ -202,7 +238,8 @@ async function run(r, page, key, session, read) {
     requireThat(r.result, 'The model returned no final answer.')
     await observe()
   } catch (e) {
-    if (signal.aborted) r.error = 'Stopped by reviewer.'
+    if (signal.reason === unverified || calls?.some((c) => c.status === 'unverified')) r.error = unverified
+    else if (signal.aborted) r.error = 'Stopped by reviewer.'
     else if (r.steps.at(-1)?.uncertain)
       r.error = 'Could not verify the last action in Chrome. It may have taken effect. Check Workday before retrying.'
     else if (e instanceof GymError) r.error = e.message
