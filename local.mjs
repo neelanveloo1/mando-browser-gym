@@ -72,7 +72,7 @@ const server = http.createServer(async (req, res) => {
   }
 })
 server.listen(Number(process.env.PORT || 4317), '127.0.0.1', () => {
-  console.log('Mando Browser Gym  http://mando-gym.localhost:' + server.address().port)
+  console.log('Mando CONFIG Gym  http://mando-gym.localhost:' + server.address().port)
 })
 function shutdown() {
   server.close()

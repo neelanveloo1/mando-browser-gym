@@ -1,4 +1,4 @@
-# Mando Browser Gym
+# Mando CONFIG Gym
 
 Give Claude, GPT or Gemini a Workday GMS configuration task. Watch the browser and inspect the JavaScript the model uses to read or change Workday. Replay the attempt, check the result in GMS and grade it against the time and estimated model spend.
 
