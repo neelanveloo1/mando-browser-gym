@@ -63,6 +63,7 @@ test(
     await page.fill('#hostKey', 'fixture-only-key')
     await page.check('#remember')
     await page.click('#continue')
+    await page.click('#decline')
     await page.waitForSelector('#reports:visible')
     assert.match(await page.innerText('#reports'), /Verified blue after reload/)
     assert.match(await page.innerText('#runCost'), /0\.18/)
@@ -82,12 +83,14 @@ test(
     assert.match(await page.innerText('#codeValue'), /Get_Organizations/)
     assert.match(await page.innerText('#codeValue'), /Put_Training_Type/)
     assert.match(await page.innerText('#codeValue'), /confirmed/)
-    assert.match(await page.innerText('#metrics'), /2 API calls · 1 write/)
+    assert.match(await page.innerText('#metrics'), /2 API calls · 1 write attempt · 1 confirmed/)
+    assert.match(await page.innerText('#timing'), /Setup .*Agent .*Reviewer wait .*Cleanup/)
 
     // Both remembered credentials should work in a fresh runner without another form.
     await page.click('#retry')
     await page.click('#run')
     await page.waitForURL((u) => u.hash.startsWith('#run/') && u.href !== first)
+    await page.click('#decline')
     await page.waitForSelector('#reports:visible')
     assert.match(await page.innerText('#reports'), /Verified blue after reload/)
     await page.click('#fail')

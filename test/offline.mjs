@@ -131,7 +131,7 @@ if (process.env.GYM_SESSION_HASH) {
           id: 'q1',
           name: 'workday_code',
           input: {
-            code: 'const value=(await workday.call("Get_Organizations")).total; const write=await workday.call("Put_Training_Type",{body:{Training_Type_Data:{Training_Type_Name:"Orientation"}}});return {value,write}',
+            code: 'try {await workday.call("Get_Employee_Reviews");throw Error("Expected decline")}catch(e){if(!String(e).includes("declined"))throw e} const value=(await workday.call("Get_Organizations")).total; const write=await workday.call("Put_Training_Type",{body:{Training_Type_Data:{Training_Type_Name:"Orientation"}}});return {value,write}',
           },
         })
       case 1:

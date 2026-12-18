@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { tenant, inTenant, capture, describe, perform, requireThat, GymError, ready } from './browser.mjs'
 import { agents, models, providerError } from './agents.mjs'
 import { recordUsage } from './meter.mjs'
-import { openWorkday } from './workday.mjs'
+import { openWorkday, modelResult } from './workday.mjs'
 import { beginReset, digest } from './reset.mjs'
 
 export const root = process.env.GYM_DATA || mkdtempSync(tmpdir() + '/mando-gym-')
@@ -23,11 +23,12 @@ function append(r, step) {
   r.steps.push(step)
 }
 export let active = null
-export function decide(id, token, stop) {
+export function decide(id, token, stop, decline = false) {
   requireThat(active?.r.id === id, 'This run is no longer active.')
   if (stop) return active.control.abort()
   requireThat(active.resume && token === active.r.pending?.token, 'This approval expired.')
-  active.resume()
+  requireThat(!decline || active.r.pending.canSkip, 'This action cannot be skipped.')
+  active.resume(!decline)
 }
 export function start({ task, model, baseline, scope = '' }, page, key, workday, checkpoint, freshHome) {
   requireThat(!active, 'A run is already in progress.')
@@ -66,8 +67,19 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
   const guard = (data) => checkpoint({ ...reservation, ...data })
   const unverified = 'Unverified API write. It may have taken effect. Check Workday before retrying.'
   const hooks = {
-    async authorize({ service, operation, options, review }) {
-      if (review) await approve(service + '.' + operation + ' · ' + JSON.stringify(options))
+    steps: r.steps,
+    async authorize({ service, operation, options, review, write }) {
+      if (
+        review &&
+        !(await approve(
+          service + '.' + operation + ' · ' + JSON.stringify(options),
+          null,
+          false,
+          null,
+          write === false,
+        ))
+      )
+        return false
       signal.throwIfAborted()
       requireThat(await ready(page), 'Session ended or left the selected tenant.')
     },
@@ -106,25 +118,30 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
     return screen
   }
   // Bind each approval to both the requested action and the screen the reviewer saw.
-  async function approve(action, where, refreshed = false, confirm) {
+  async function approve(action, where, refreshed = false, confirm, canSkip = false) {
     signal.throwIfAborted()
     const before = await observe()
     signal.throwIfAborted()
-    r.pending = { action, where, refreshed, confirm, token: randomUUID() }
-    await new Promise((resolve, reject) => {
+    const since = Date.now()
+    r.pending = { action, where, refreshed, confirm, canSkip, since, token: randomUUID() }
+    const allowed = await new Promise((resolve, reject) => {
       const cancel = () => reject(new GymError('Stopped'))
-      session.resume = () => {
+      session.resume = (allow) => {
         signal.removeEventListener('abort', cancel)
-        resolve()
+        resolve(allow)
       }
       signal.addEventListener('abort', cancel, { once: true })
+    }).finally(() => {
+      r.waitMs = (r.waitMs || 0) + Date.now() - since
+      delete session.resume
+      delete r.pending
     })
-    delete session.resume
-    delete r.pending
+    if (!allowed) return false
     // Discard the original approval if a Workday widget repainted in the meantime.
     if (!before.equals(await observe())) {
-      return approve(action, where, true, confirm)
+      return approve(action, where, true, confirm, canSkip)
     }
+    return true
   }
   async function skip(action) {
     signal.throwIfAborted()
@@ -291,6 +308,8 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
               action: prefix ? prefix + ' · ' + label : label,
               apiCalls: calls.length,
               apiWrites: writes.length,
+              confirmed: writes.filter((w) => w.status === 'confirmed').length,
+              rejected: writes.filter((w) => w.status === 'rejected').length,
               code,
               output: JSON.stringify(result || { error: 'Script interrupted', calls }),
             })
@@ -300,7 +319,7 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
         }
         signal.throwIfAborted()
         requireThat(await ready(page), 'Session ended or left the selected tenant.')
-        return r.steps.at(-1).output
+        return modelResult(r.steps)
       },
       usage: (usage) => recordUsage(r, usage),
       task: r.task,
@@ -312,11 +331,13 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
       png: () => screen,
       url: () => page.url().split(/[?#]/)[0],
     }
-    const result = await agents[r.model](env, key)
-    r.result = result
+    r.agentStart = Date.now()
+    r.setupWait = r.waitMs || 0
+    r.result = await agents[r.model](env, key)
     requireThat(r.result, 'The model returned no final answer.')
     await observe()
   } catch (e) {
+    if (!signal.aborted) r.failureKind = e.provider || e.status ? 'provider' : 'runner'
     if (signal.reason === unverified || calls?.some((c) => c.status === 'unverified')) r.error = unverified
     else if (signal.reason instanceof GymError) r.error = signal.reason.message
     else if (signal.aborted) r.error = 'Stopped by reviewer.'
@@ -328,6 +349,10 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
     else if (screen) r.error = 'The browser or provider stopped responding. Check the last recorded step.'
     else r.error = 'Could not start the browser. Check Chrome and your sign-in.'
   } finally {
+    if (r.agentStart) {
+      r.agentEnd = Date.now()
+      r.agentWait = (r.waitMs || 0) - r.setupWait
+    }
     await mcp?.close().catch(() => {})
     delete r.querying
     delete r.pending

@@ -14,6 +14,7 @@ const guestMemory = 64 * 1024 * 1024
 export const tool = {
   name: 'workday_code',
   description: `Run an async JavaScript function body. Return JSON. Each script has a fresh sandbox and an authenticated Workday Web Services client. No other network, file or browser access.
+Large results include a step and preview. Use (await workday.result(step)).value to filter the saved result locally, or await workday.result(step,offset) for {text,nextOffset} JSON pages. Neither repeats a request.
 workday.searchOperations(query) finds read and write operations by keywords. workday.describe(name, optionalDotPath) shows the request fields. ? means optional, [] repeats, @ denotes an attribute. Use Service.Operation to select a specific service.
 await workday.call(name,{body:{...}}) sends the named operation's request fields as JSON. Use {type,id} for references. Put_* creates or updates real tenant data. When updating, supply the target reference and preserve unrelated fields. Writes return {saved,response}. Do not repeat an uncertain write.
 For Get_* you can also use await workday.call(name,{page,count,asOf,refs,criteria,include}) with any subset of options. refs is a list of {type,id}, criteria is an object, and include is a list of flag names or a map of names to booleans. Paged results have {records:[{name,ids,data}],page,pages,total}. Count is 1-999. Scripts may combine calls.`,
@@ -23,6 +24,28 @@ For Get_* you can also use await workday.call(name,{page,count,asOf,refs,criteri
     required: ['code'],
     properties: { code: { type: 'string' } },
   },
+}
+
+const pageSize = 12000
+export function modelResult(steps) {
+  const { output, action } = steps.at(-1)
+  if (output.length <= pageSize) return output
+  return JSON.stringify({
+    step: steps.length,
+    chars: output.length,
+    action: action.slice(0, 240),
+    preview: output.slice(0, pageSize),
+    nextOffset: pageSize,
+  })
+}
+function savedResult(steps, step, offset) {
+  const s = Number.isSafeInteger(step) && step > 0 && steps?.[step - 1]
+  if (s?.type !== 'code') return { error: 'Unknown code step.' }
+  if (offset === null) return JSON.parse(s.output)
+  if (!Number.isSafeInteger(offset) || offset < 0) return { error: 'Invalid offset.' }
+  // Leave room for JSON escaping and the outer tool response.
+  const end = offset + 1800
+  return { text: s.output.slice(offset, end), nextOffset: end < s.output.length ? end : null }
 }
 
 // A fresh QuickJS guest per script. Only JSON crosses the boundary.
@@ -61,6 +84,7 @@ async function compute(code, call, signal) {
   try {
     const program = `(async () => {
       const workday = {
+        result:async(step,offset=null)=>JSON.parse(await request(JSON.stringify([null,step,offset]))),
         async checkpoint(options) {
           const reply=JSON.parse(await request(JSON.stringify([null,options])))
           if(reply.error) throw Error(reply.error)
@@ -173,6 +197,11 @@ async function parse(response, spec, snapshot) {
     }
   }
   if (spec.write) return { saved: true, response: project(report) }
+  if (individualReview.test(spec.operation)) {
+    // Even after consent expose only counts. Free text and participant IDs stay out of replays.
+    const total = Number(report?.Response_Results?.Total_Results)
+    return Number.isSafeInteger(total) ? { total, redacted: true } : { error: 'Individual review details withheld.' }
+  }
   if (!report?.Response_Results) return { response: project(report) }
   const items = Object.values(report.Response_Data || {}).flatMap(list)
   const { Total_Results, Total_Pages } = report.Response_Results || {}
@@ -228,10 +257,12 @@ function project(value, audit) {
   )
 }
 
+const individualReview =
+  /^Get_(Employee_Reviews|Update_Employee_Review_Ratings|Interview_Feedbacks|Interviews|Scheduled_Assessments|Assess_Candidate|Assess_Talent|Web_Conference_Interview_Data|Job_Application_Additional_Data)$/i
 function needsReview({ service, operation, write }, request) {
   const personal =
     /^(Get_Workers|Get_Employees|Get_Candidates|Get_Applicants|Get_Contingent_Workers)$|Payroll|Medical|Personal_Information|Employee_Compensation|Worker_Documents/i
-  if (personal.test(service) || personal.test(operation)) return true
+  if (individualReview.test(operation) || personal.test(service) || personal.test(operation)) return true
   if (!write) return false
   return (
     !operation.startsWith('Put_') ||
@@ -290,7 +321,8 @@ export function connectWorkday(home, tenant, { user, password }, identityHost) {
     const review = hooks.review || needsReview(spec, request)
     if (review || write) {
       if (!hooks.authorize) return { error: 'This request requires a connected reviewer session.' }
-      await hooks.authorize({ service, operation, options, review })
+      if ((await hooks.authorize({ service, operation, options, review, write })) === false)
+        return { error: 'Reviewer declined this request. No request was sent.' }
     }
     signal.throwIfAborted()
     const entry = { service, operation, kind: write ? 'write' : 'read' }
@@ -341,7 +373,8 @@ export async function openWorkday(dispatch, signal, hooks = {}) {
     const calls = []
     const result = await compute(
       code,
-      async ([name, options]) => {
+      async ([name, options, offset]) => {
+        if (name === null && offset !== undefined) return savedResult(hooks.steps, options, offset)
         if (!dispatch) return { error: 'Workday APIs unavailable for this connection.' }
         if (calls.some((c) => c.status === 'unverified'))
           return { error: 'Unverified write. No more requests were dispatched.' }

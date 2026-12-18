@@ -132,7 +132,7 @@ async function action(path, data) {
       return {
         hosted: !process.send,
         ending,
-        supportsWrites: !!data.frames,
+        runnerVersion: 4,
         supportsReset: !!checkpointURL && !!runner,
         autoReset: !!checkpointURL && !!runner,
         models,
@@ -168,7 +168,7 @@ async function action(path, data) {
       }
       return
     }
-    case '/start':
+    case '/start/4':
       // Never silently give an older tab more authority than its controls advertise.
       requireThat(
         !data.practice && !Object.hasOwn(data, 'explore'),
@@ -180,7 +180,7 @@ async function action(path, data) {
       requireThat((await ready(page)) && page === session?.page && !opening, 'Connect Workday first.')
       return { id: start(data, page, keys.get(data.model), session.workday, checkpoint, () => freshHome(session)) }
     case '/decision':
-      return decide(data.id, data.token, data.stop)
+      return decide(data.id, data.token, data.stop, data.decline)
     default:
       throw new GymError('Unsupported operation.')
   }

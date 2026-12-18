@@ -88,7 +88,10 @@ function controls() {
   if (r.pending) {
     const permit = frame === r.frame && wanted === frame && !playing && following
     const action = permit
-      ? `<button id="approve" name="decision" class="primary" value="${r.pending.token}">${esc(r.pending.confirm || 'Allow once')}</button>`
+      ? (r.pending.canSkip
+          ? `<button id="decline" name="decision" value="${r.pending.token}">Skip read</button>`
+          : '') +
+        `<button id="approve" name="decision" class="primary" value="${r.pending.token}">${esc(r.pending.confirm || 'Allow once')}</button>`
       : '<button name="latest">Show current screen</button>'
     html(
       $('access'),

@@ -195,6 +195,8 @@ async function route(req,env) {
   const hash=await digest(id)
   const session=await env.DB.prepare('SELECT endpoint,expires,runner FROM browser_session WHERE hash=? AND expires>?').bind(hash,Date.now()).first()
   if(!session?.endpoint)return expired()
+  const current=req.headers.get('X-Gym-Replay')==='4'
+  if(path==='/start' && !current)return fail('Refresh the gym before starting another run.',409)
   if(path==='/start' && !session.runner)return fail('End this older browser in Connections, then run the task again.',409)
   if(path==='/end'){
     // Keep a retry path until the launcher confirms that the browser has stopped.
@@ -210,7 +212,8 @@ async function route(req,env) {
     try {connection=await credential(req,path)}
     catch {return fail('Could not unlock this saved connection. Enter it again.')}
   }
-  const res=await fetch(session.endpoint+path,{
+  // Old runners must reject new starts, even if a visitor bypasses the UI version check.
+  const res=await fetch(session.endpoint+(path==='/start'?'/start/4':path),{
     method:req.method,redirect:'manual',headers:{Authorization:'Bearer '+id,'Content-Type':'application/json'},
     duplex:'half',body:frame?undefined:connection?.body ?? req.body
   })
@@ -223,7 +226,7 @@ async function route(req,env) {
   if(path==='/state'){
     result.expires=session.expires
     // Older tabs mirror finished runs into the same IndexedDB and discard reset fields.
-    if(req.headers.get('X-Gym-Replay')!=='3'){
+    if(!current){
       result.supportsReset=false
       result.autoReset=false
       if(result.runs)result.runs=result.runs.filter(r=>!r.reset)

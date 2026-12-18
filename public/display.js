@@ -1,4 +1,4 @@
-import { isCodex, unscored } from './runs.js'
+import { isCodex, unscored, timing } from './runs.js'
 import { current, state } from './store.js'
 import { esc } from './dom.js'
 
@@ -9,7 +9,7 @@ function label(r) {
   return esc(title + (isCodex(r) ? ' · Codex' : ''))
 }
 function namespace(r) {
-  const tenant = r.tenant ? 'GMS · ' + r.tenant : 'Workday GMS'
+  const tenant = (r.tenant ? 'GMS · ' + r.tenant : 'Workday GMS') + (r.failureKind ? ' · ' + badges[r.failureKind] : '')
   if (r.reset) return tenant + ' · Reset ' + r.reset.status
   return r.explore ? tenant + ' · Edits were disabled' : tenant
 }
@@ -19,7 +19,7 @@ const time = (r) =>
 function status(r) {
   if (r.review?.verdict) return r.review.verdict
   if (unscored(r)) return r.error.includes('zero quota') ? 'quota' : 'unscored'
-  if (r.error) return 'stopped'
+  if (r.error) return r.failureKind || 'stopped'
   if (r.end) return 'review'
   return r.pending ? 'approval' : 'running'
 }
@@ -28,6 +28,8 @@ const badges = {
   fail: 'Fail',
   review: 'Needs review',
   stopped: 'Stopped',
+  provider: 'Provider error',
+  runner: 'Runner error',
   quota: 'No quota',
   unscored: 'Unscored',
   running: 'Running',
@@ -41,8 +43,15 @@ function stat(r) {
     .slice(0, r.reset?.taskSteps)
     .reduce((n, s) => n + ({ click: 1, double_click: 2, triple_click: 3 }[s.type] || 0), 0)
   if (!r.end && !current()) return count(n, 'click')
-  const sec = Math.round(((r.reset?.taskEnd || r.end || Date.now()) - r.start) / 1000)
-  return count(n, 'click') + ' · ' + (sec >= 60 ? Math.floor(sec / 60) + 'm ' : '') + (sec % 60) + 's'
+  const t = timing(r)
+  const sec = Math.round((t ? t.agent : (r.reset?.taskEnd || r.end || Date.now()) - r.start) / 1000)
+  return (
+    count(n, 'click') +
+    ' · ' +
+    (sec >= 60 ? Math.floor(sec / 60) + 'm ' : '') +
+    (sec % 60) +
+    (t ? 's agent' : 's elapsed')
+  )
 }
 
 function stateText() {

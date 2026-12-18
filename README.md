@@ -57,6 +57,10 @@ Pass only if the intended theme changed, the color persists after reopening the 
 
 ### Compare runs with automatic reset
 
+Use a dedicated tenant with synthetic data and no other editors. The gym checks the target before dispatch and compares the saved record with the requested fields and original values before recording an inverse. Unexpected changes block automatic restoration. This is optimistic verification. It cannot prevent a concurrent write between the last read and the save.
+
+Attempts stay grouped by prompt, tenant and reset mode. Check the coverage warning when tracked records or starting values differ. Task metrics exclude cleanup steps. Agent time includes tools and excludes setup, reviewer waits and cleanup. Write attempts split into confirmed, rejected and unverified. Costs are token estimates. Historical provider billing is displayed separately.
+
 Select **Reset after run** for any task in a test tenant. Leave the session open through cleanup. **Reuse task** carries the setting to the next provider. The replay preserves the original answer, final task step and model cost before cleanup.
 
 1. The gym reserves the tenant against other runs in this gym, opens a clean browser context and checks saved baselines for the same task and any unfinished resets. The first run starts from the current tenant, including earlier changes.
@@ -132,6 +136,8 @@ The guest has no credentials, filesystem or direct network access. A script runs
 ### What persists during a run
 
 The gym keeps the task, model actions and tool results together for the entire attempt. OpenAI's runner replays the input history, Claude receives the message history, and Gemini continues the previous interaction. Each attempt starts a new conversation. Previous runs and grades are for human reviewers only. JavaScript variables are local to a script.
+
+Results over 12,000 characters return a preview to the model. Use `(await workday.result(step)).value` to filter the saved output in the same run or `await workday.result(step, offset)` to read JSON text pages until `nextOffset` is null. Neither repeats the API call. Reviewers can skip sensitive reads. Individual employee review and interview feedback endpoints require consent and expose counts only. Use synthetic data even with these filters. Browser screenshots and other endpoints can contain personal information.
 
 There is no gym quota for Workday calls, turns, steps, script length or result length. Each model can use either tool, both or neither. Workday permissions, the provider's context and output limits, browser safety checks and the [hosting limits](host/README.md) still apply. Active hosted browsers renew automatically while included hosting credit is available. Vercel Pro allows up to 24 hours per browser. Runs execute one at a time and the reviewer can stop them. For comparisons, start with the same task and tenant state and review each replay before grading.
 

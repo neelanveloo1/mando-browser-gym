@@ -146,7 +146,10 @@ function element(schema, name, type, value, root = false) {
   let attributes = root ? ' w:version="' + version + '"' : '',
     content = ''
   if (!Object.keys(def).length) {
-    if (base(type) === 'boolean' && !['true', 'false', '0', '1'].includes(String(value))) throw Error()
+    if (base(type) === 'boolean') {
+      if (!['true', 'false', '0', '1'].includes(String(value))) throw Error()
+      value = ['true', '1'].includes(String(value))
+    }
     content = scalar(value)
   } else {
     if (def.ID && object(value) && Object.hasOwn(value, 'id')) {

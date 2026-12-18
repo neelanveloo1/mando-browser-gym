@@ -157,7 +157,7 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     $('baseline').showModal()
     return liveView()
   }
-  if (!state.supportsWrites)
+  if (state.runnerVersion !== 4)
     return notice('End the older browser in Connections and start a new session to run this task.')
   const { id } = await api('start', { task: text, model, scope, baseline, tenant, apiWrites: true })
   $('baseline').close()
@@ -226,7 +226,7 @@ const buttons = {
   retry,
   expand: expandPrompt,
   async decision(b) {
-    await api('decision', { id: current().id, stop: b.id === 'stop', token: b.value })
+    await api('decision', { id: current().id, stop: b.id === 'stop', decline: b.id === 'decline', token: b.value })
     followLive()
     await refresh()
   },

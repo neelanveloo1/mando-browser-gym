@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { QuickJSContext, QuickJSWASMModule } from 'quickjs-emscripten-core'
-import { openWorkday, connectWorkday } from '../workday.mjs'
+import { openWorkday, connectWorkday, modelResult } from '../workday.mjs'
 
 const home = 'https://wd2-impl.workday.com/fixture/d/home.htmld'
 const auth = { user: 'test@fixture', password: 'example&<only>' }
@@ -19,6 +19,46 @@ async function fixture(t, read = connectWorkday(home, 'fixture', auth), hooks) {
   return (code) => mcp.call({ code })
 }
 const code = 'return (await workday.call("Get_Organizations")).records'
+test('review and interview reads require consent on every request and never return comments', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const op = init.body.match(/w:(Get_\w+)_Request/)[1]
+    return new Response(
+      report
+        .replaceAll('Get_Organizations', op)
+        .replace('<w:Inactive>0</w:Inactive>', '<w:Comment>private</w:Comment>'),
+    )
+  })
+  const run = await fixture(t, undefined, {
+    authorize: async (info) => {
+      assert(info.review)
+      return false
+    },
+  })
+  const allowed = await fixture(t, undefined, { authorize: async () => true })
+  for (const op of ['Get_Employee_Reviews', 'Get_Interview_Feedbacks']) {
+    const script = 'return workday.call("' + op + '")'
+    const denied = await run(script)
+    assert.match(denied.error, /declined/)
+    assert.equal(denied.calls.length, 0)
+    const result = await allowed(script)
+    assert.deepEqual(result.value, { total: 71, page: 1, redacted: true })
+    assert(!JSON.stringify(result).includes('private'))
+  }
+  assert.equal(fetch.mock.callCount(), 2)
+})
+test('multi-megabyte tool output is available to later scripts without repeating operations', async (t) => {
+  const output = JSON.stringify({ value: 'x'.repeat(3249452), calls: [] })
+  const steps = [{ type: 'code', action: 'JavaScript', output }]
+  const preview = JSON.parse(modelResult(steps))
+  assert(preview.preview.length < 15000)
+  assert.equal(preview.chars, output.length)
+  const run = await fixture(t, () => assert.fail(), { steps })
+  assert.equal((await run('return (await workday.result(1)).value.length')).value, 3249452)
+  const { value } = await run('return workday.result(1,' + preview.nextOffset + ')')
+  assert.equal(value.text, output.slice(preview.nextOffset, value.nextOffset))
+  assert.deepEqual(JSON.parse(modelResult([{ output: JSON.stringify({ value, calls: [] }) }])).value, value)
+  assert((await run('return workday.result(2)')).value.error)
+})
 test('discovery is local, scripts can set request parameters and join live responses across services', async (t) => {
   const requests = []
   t.mock.method(globalThis, 'fetch', async (url, init) => {

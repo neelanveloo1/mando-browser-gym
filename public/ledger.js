@@ -19,34 +19,28 @@ function usage(r) {
 }
 const sum = (runs) => runs.reduce((v, r) => v + r.meter.usd, 0)
 const billed = (groups) => groups.reduce((v, group) => v + group.cents, 0) / 100
-function totalFor(groups, runs) {
-  return groups.length || runs.length ? money(billed(groups) + sum(runs)) : '—'
+function totalFor(runs) {
+  if (!runs.length) return '—'
+  return money(sum(runs)) + (runs.some((r) => r.meter.missing || r.error) ? ' partial est.' : ' est.')
 }
 function costs() {
   const { attempts: runs, api: tracked, codex } = costsFor(state.runs)
   const groups = state.settlements || []
-  const total = totalFor(groups, tracked)
-  const partial = tracked.some((r) => r.meter.missing || r.error)
-  const suffix = tracked.length ? (partial ? ' partial' : ' est.') : ''
-  html($('costs'), icon('wallet') + (total === '—' ? 'Costs' : esc(total) + suffix))
-  $('costs').title = 'Run costs · ' + total + suffix
+  const total = totalFor(tracked)
+  html($('costs'), icon('wallet') + (total === '—' ? 'Costs' : esc(total)))
+  $('costs').title = 'Run costs · ' + total
   if (!$('ledger').open) return
   const selected = current()
   const rows = ids().map((id) => {
     const rs = runs.filter((r) => r.model === id && !isCodex(r))
-    const daily = groups.filter((g) => g.model === id)
     const measured = tracked.filter((r) => r.model === id)
-    const amount = totalFor(daily, measured) + (measured.length ? ' est.' : '')
+    const amount = totalFor(measured)
     return `<div class="bar"><b>${logo(id)} ${names[id]}</b><small>${count(rs.length, 'attempt')}</small><span>${esc(amount)}</span></div>`
   })
   const included = runs.filter((r) => (priced(r) && !isCodex(r)) || settlement(r)).length
   const missing = runs.length - included - codex.length
   const detail = []
-  if (groups.length)
-    detail.push(
-      tracked.length ? money(billed(groups)) + ' historical' : 'Historical API spend · ' + count(included, 'attempt'),
-    )
-  if (tracked.length) detail.push(money(sum(tracked)) + ' estimated')
+  if (groups.length) detail.push(money(billed(groups)) + ' historical billing (separate)')
   if (missing > 0) detail.push(count(missing, 'attempt') + ' unpriced')
   if (codex.length)
     rows.push(

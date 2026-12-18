@@ -19,7 +19,22 @@ export const sameTask = (a, b) =>
   a.task === b.task &&
   a.tenant === b.tenant &&
   a.reset?.scope === b.reset?.scope &&
-  a.reset?.fingerprint === b.reset?.fingerprint
+  (a.reset?.scope === 'auto' || a.reset?.fingerprint === b.reset?.fingerprint)
+export function coverage(attempts) {
+  if (attempts.length < 2 || attempts[0].reset?.scope !== 'auto') return ''
+  const sets = new Set(attempts.map((r) => JSON.stringify(r.reset.resources || [])))
+  if (sets.size > 1) return 'Tracked records differ across attempts. Check each run’s coverage.'
+  if (attempts.some((r) => !r.reset.fingerprint)) return 'No shared API baseline verified across all attempts.'
+  return new Set(attempts.map((r) => r.reset.fingerprint)).size > 1 ? 'Starting records differ across attempts.' : ''
+}
+export function timing(r, now = Date.now()) {
+  if (!r.agentStart) return
+  const end = r.end ?? now,
+    wait = (r.waitMs || 0) + (r.pending?.since ? now - r.pending.since : 0)
+  const setup = r.agentStart - r.start - r.setupWait
+  const agent = (r.agentEnd ?? end) - r.agentStart - (r.agentWait ?? wait - r.setupWait)
+  return { setup, agent, wait, cleanup: end - r.start - setup - agent - wait }
+}
 export function workspace(state, known, hash) {
   return known || state.workday === 'Ready' || state.runs.length > 0 || ['#runs', '#new'].includes(hash)
 }
@@ -30,26 +45,50 @@ export function costsFor(attempts) {
 // Older tabs can save a script's receipts without its summary counters.
 export function apiTotals(steps) {
   let calls = 0,
-    writes = 0
+    writes = 0,
+    confirmed = 0,
+    rejected = 0
   for (const step of steps) {
     if (step.type !== 'code') continue
-    let receipts
-    if (step.apiCalls == null || step.apiWrites == null) {
+    let receipts = []
+    if (step.confirmed == null) {
       try {
-        receipts = JSON.parse(step.output).calls
+        const { calls } = JSON.parse(step.output)
+        if (Array.isArray(calls)) receipts = calls
       } catch {}
     }
-    calls += step.apiCalls ?? receipts?.length ?? Number(/Query ·/.test(step.action))
-    writes += step.apiWrites ?? (Array.isArray(receipts) ? receipts.filter((c) => c?.kind === 'write').length : 0)
+    calls += step.apiCalls ?? (receipts.length || Number(/Query ·/.test(step.action)))
+    const edits = receipts.filter((c) => c?.kind === 'write')
+    writes += step.apiWrites ?? edits.length
+    confirmed += step.confirmed ?? edits.filter((c) => c.status === 'confirmed').length
+    rejected += step.rejected ?? edits.filter((c) => c.status === 'rejected').length
   }
-  return { calls, writes }
+  return { calls, writes, confirmed, rejected, unverified: writes - confirmed - rejected }
 }
 
 export function snapshot(run) {
   const fields = (object, keys) =>
     Object.fromEntries(keys.filter((k) => Object.hasOwn(object, k)).map((k) => [k, object[k]]))
   return {
-    ...fields(run, ['id', 'start', 'end', 'model', 'version', 'explore', 'tenant', 'task', 'frame', 'error', 'result']),
+    ...fields(run, [
+      'id',
+      'start',
+      'end',
+      'agentStart',
+      'agentEnd',
+      'setupWait',
+      'agentWait',
+      'waitMs',
+      'failureKind',
+      'model',
+      'version',
+      'explore',
+      'tenant',
+      'task',
+      'frame',
+      'error',
+      'result',
+    ]),
     ...(run.reset && {
       reset: fields(run.reset, [
         'scope',
@@ -74,6 +113,8 @@ export function snapshot(run) {
         'code',
         'apiCalls',
         'apiWrites',
+        'confirmed',
+        'rejected',
         'output',
         'spend',
         'partial',

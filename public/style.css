@@ -593,3 +593,5 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:#a7896
  #newTask{padding-inline:8px;gap:4px}
  #runFilters button:nth-last-child(-n+2) span{display:none}
 }
+#timing{display:block;margin:8px 0 12px;line-height:1.55;font-variant-numeric:tabular-nums}
+#timing[hidden]{display:none}

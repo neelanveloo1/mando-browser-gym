@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apiTotals, workspace, sameTask, needsReview, costsFor, snapshot, archivedReset } from '../public/runs.js'
+import {
+  apiTotals,
+  coverage,
+  timing,
+  workspace,
+  sameTask,
+  needsReview,
+  costsFor,
+  snapshot,
+  archivedReset,
+} from '../public/runs.js'
 
 test('legacy restore actions never masquerade as a verified readback', () => {
   const steps = [
@@ -17,7 +27,7 @@ test('legacy restore actions never masquerade as a verified readback', () => {
 
 test('saved replays distinguish local discovery and multiple calls in one script', () => {
   const steps = [0, 2, 0, 4].map((n) => ({ type: 'code', output: JSON.stringify({ calls: Array(n).fill({}) }) }))
-  assert.deepEqual(apiTotals(steps), { calls: 6, writes: 0 })
+  assert.deepEqual(apiTotals(steps), { calls: 6, writes: 0, confirmed: 0, rejected: 0, unverified: 0 })
   assert.deepEqual(
     apiTotals([
       { type: 'code', action: 'Query · Locations', output: 'legacy' },
@@ -25,7 +35,7 @@ test('saved replays distinguish local discovery and multiple calls in one script
       { type: 'code', apiCalls: 0 },
       { type: 'click' },
     ]),
-    { calls: 1, writes: 0 },
+    { calls: 1, writes: 0, confirmed: 0, rejected: 0, unverified: 0 },
   )
 })
 
@@ -35,10 +45,34 @@ test('archived scripts recover write counts from receipts even when an older tab
     apiCalls: 3,
     output: JSON.stringify({ calls: [{ kind: 'write' }, { kind: 'read' }, { kind: 'write' }] }),
   }
-  assert.deepEqual(apiTotals([script]), { calls: 3, writes: 2 })
-  assert.deepEqual(apiTotals(snapshot({ steps: [{ ...script, apiWrites: 2 }] }).steps), { calls: 3, writes: 2 })
+  assert.deepEqual(apiTotals([script]), { calls: 3, writes: 2, confirmed: 0, rejected: 0, unverified: 2 })
+  assert.deepEqual(apiTotals(snapshot({ steps: [{ ...script, apiWrites: 2 }] }).steps), {
+    calls: 3,
+    writes: 2,
+    confirmed: 0,
+    rejected: 0,
+    unverified: 2,
+  })
 })
 
+test('compare the same prompt with changing record coverage, write outcomes and human waits', () => {
+  const a = { task: 'A', tenant: 'b', reset: { scope: 'auto', resources: ['x'], fingerprint: '1' } }
+  const b = { ...a, reset: { ...a.reset, resources: ['x', 'y'], fingerprint: '2' } }
+  assert(sameTask(a, b))
+  assert.match(coverage([a, b]), /Tracked records differ/)
+  b.reset.resources = ['x']
+  assert.match(coverage([a, b]), /Starting records differ/)
+  const calls = ['confirmed', 'rejected', 'rejected', 'unverified'].map((status) => ({ kind: 'write', status }))
+  assert.deepEqual(apiTotals([{ type: 'code', output: JSON.stringify({ calls }) }]), {
+    calls: 4,
+    writes: 4,
+    confirmed: 1,
+    rejected: 2,
+    unverified: 1,
+  })
+  const r = { steps: [], start: 10, agentStart: 20, setupWait: 2, agentWait: 7, agentEnd: 50, end: 80, waitMs: 12 }
+  assert.deepEqual(timing(snapshot(r)), { setup: 8, agent: 23, wait: 12, cleanup: 27 })
+})
 const attempt = {
   id: 'a',
   task: 'Verify location',

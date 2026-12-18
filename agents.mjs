@@ -20,6 +20,9 @@ Reset is separate from the task. API edits are tracked automatically. Before cha
 User task follows.\n${env.task}`
 const png = (env) => env.png().toString('base64')
 export function providerError(status) {
+  if (status === 402)
+    return 'The provider requires payment (HTTP 402). Check the connected project’s billing and credits.'
+  if (status === 413) return 'The provider rejected the request size (HTTP 413).'
   if (status === 401) return 'The provider rejected the API key (HTTP 401). Check the saved connection.'
   if (status === 403) return 'Access denied (HTTP 403). Check the API key’s project and model permissions.'
   if (status === 429) return 'The provider reported a rate or usage limit.'
@@ -60,9 +63,16 @@ async function post(url, headers, body, signal) {
               : 'Google returned HTTP 429. Check capacity and project usage limits.' + retry
     throw new GymError(reason)
   }
-  if (res.status === 400 && body.model === models.claude.id) {
+  if (res.status === 400) {
     const data = await res.json().catch(() => null)
     const reason = String(data?.error?.message || '')
+    if (body.model === models.gemini.id) {
+      if (/too (?:many|large|long)|exceeds?.*(?:tokens|limit|size)|context length|token count/i.test(reason))
+        throw new GymError('Google rejected the request size (HTTP 400). The recorded steps are available for review.')
+      if (/tool|function.call|thought.signature/i.test(reason))
+        throw new GymError('Google rejected the tool history (HTTP 400).')
+      throw new GymError(providerError(res.status))
+    }
     if (/credit|balance|billing|spend(?:ing)? limit|payment|purchase/i.test(reason))
       throw new GymError(
         'Anthropic reported a credit or billing limit. Check the connected account’s plan and balance.',
@@ -83,7 +93,12 @@ async function post(url, headers, body, signal) {
 async function* responses(env, url, headers, body) {
   while (true) {
     env.signal.throwIfAborted()
-    const response = await post(url, headers, body, env.signal)
+    const response = await post(url, headers, body, env.signal).catch((e) => {
+      throw Object.assign(
+        e instanceof GymError ? e : new GymError('The provider connection ended before a valid response arrived.'),
+        { provider: true },
+      )
+    })
     env.usage?.(response.usage)
     yield response
   }
@@ -124,6 +139,7 @@ async function openai(env, key) {
         return await fn(...args)
       } catch (e) {
         failure = e instanceof GymError ? e : new GymError(typeof message === 'function' ? message(e) : message)
+        if (message === inferenceFailure) failure.provider = true
         throw failure
       }
     }
@@ -204,12 +220,12 @@ async function openai(env, key) {
     )
     .catch((e) => {
       if (failure) throw failure
-      if (/duplicate|unique/.test(e.message))
-        throw new GymError('OpenAI returned a duplicate tool or response ID. Stopped to avoid repeating an action.')
-      if (/context budget/.test(e.message)) throw new GymError('OpenAI reached the conversation size limit.')
-      throw new GymError(
-        'OpenAI returned an invalid or incomplete tool sequence. Check the last recorded step before retrying.',
-      )
+      const reason = /duplicate|unique/.test(e.message)
+        ? 'OpenAI returned a duplicate tool or response ID. Stopped to avoid repeating an action.'
+        : /context budget/.test(e.message)
+          ? 'OpenAI reached the conversation size limit.'
+          : 'OpenAI returned an invalid or incomplete tool sequence. Check the last recorded step before retrying.'
+      throw Object.assign(new GymError(reason), { provider: true })
     })
   return response.output_text
 }
@@ -402,7 +418,8 @@ async function claude(env, key) {
     messages,
   }
   for await (const r of responses(env, 'https://api.anthropic.com/v1/messages', headers, body)) {
-    requireThat(r.stop_reason !== 'max_tokens', 'Claude reached its token limit.')
+    if (r.stop_reason === 'max_tokens')
+      throw Object.assign(new GymError('Claude reached its token limit.'), { provider: true })
     const calls = r.content.filter((b) => b.type === 'tool_use')
     if (!calls.length) return outputText(r.content)
     messages.push({ role: 'assistant', content: r.content })

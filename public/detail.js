@@ -1,5 +1,5 @@
 import { $, html, icon, logo, esc, enter } from './dom.js'
-import { apiTotals, sameTask, unscored } from './runs.js'
+import { apiTotals, coverage, sameTask, timing, unscored } from './runs.js'
 import { ids, state } from './store.js'
 import { badge, badges, count, label, names, namespace, stat, status, time } from './display.js'
 import { charge, checkpoint, settlement, usage } from './ledger.js'
@@ -32,8 +32,7 @@ function fitPrompt() {
 }
 window.addEventListener('resize', fitPrompt)
 
-function renderTabs(r) {
-  const attempts = state.runs.filter((t) => sameTask(r, t))
+function renderTabs(r, attempts) {
   const tabs = ids()
     .map((id) => {
       const t = id === r.model ? r : attempts.find((t) => t.model === id)
@@ -113,6 +112,7 @@ export function renderDetail(r) {
     if (r) mount(r)
   }
   if (!r) return liveView()
+  const attempts = state.runs.filter((t) => sameTask(r, t))
   const info = $('resetStatus'),
     reset = r.reset
   info.hidden = !reset && !r.reservationError
@@ -128,6 +128,7 @@ export function renderDetail(r) {
         : ''
     info.textContent = [
       reset && scope + ' · ' + reset.message,
+      coverage(attempts),
       reset?.taskSteps != null && 'Task ended at step ' + reset.taskSteps,
       cost,
       ...(reset?.changes || []),
@@ -136,7 +137,19 @@ export function renderDetail(r) {
       .filter(Boolean)
       .join('\n')
   }
-  const prev = renderTabs(r)
+  const prev = renderTabs(r, attempts)
+  const times = timing(r)
+  $('timing').hidden = !times
+  if (times)
+    $('timing').textContent = Object.entries(times)
+      .map(
+        ([k, ms]) =>
+          ({ setup: 'Setup', agent: 'Agent', wait: 'Reviewer wait', cleanup: 'Cleanup' })[k] +
+          ' ' +
+          (ms / 1000).toFixed(1) +
+          's',
+      )
+      .join(' · ')
   const none = !!r.end && (!Number.isInteger(r.frame) || unscored(r))
   $('terminal').hidden = !none
   $('viewer').hidden = none
@@ -155,9 +168,16 @@ export function renderDetail(r) {
     ? 'Running JavaScript…'
     : !r.end && !r.steps.length
       ? 'Starting agent…'
-      : count(r.steps.length, 'step')
-  const { calls, writes } = apiTotals(r.steps)
-  $('metrics').textContent = [calls && count(calls, 'API call'), writes && count(writes, 'write'), stat(r)]
+      : count(r.reset?.taskSteps ?? r.steps.length, 'step')
+  const { calls, writes, confirmed, rejected, unverified } = apiTotals(r.steps.slice(0, r.reset?.taskSteps))
+  $('metrics').textContent = [
+    calls && count(calls, 'API call'),
+    writes && count(writes, 'write attempt'),
+    writes && confirmed + ' confirmed',
+    rejected && rejected + ' rejected',
+    unverified && unverified + ' unverified',
+    stat(r),
+  ]
     .filter(Boolean)
     .join(' · ')
   renderSteps(r)

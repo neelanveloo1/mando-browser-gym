@@ -71,14 +71,19 @@ export async function snapshot(plan, workday, signal) {
   return { rows, fingerprint: digest([...rows.keys()].sort().map((id) => rows.get(id))) }
 }
 
-function requestData(value) {
-  if (Array.isArray(value)) return value.map(requestData)
+function requestData(value, expected) {
+  if (Array.isArray(value)) return value.map((v, i) => requestData(v, expected?.[i]))
+  if (Array.isArray(expected) && expected.length === 1) expected = expected[0]
   if (!value || typeof value !== 'object') return value
   if (value.ids) {
     requireThat(value.ids.WID, 'A linked record has no Workday ID.')
-    return { type: 'WID', id: value.ids.WID }
+    const type = expected?.type ?? 'WID'
+    requireThat(Object.hasOwn(value.ids, type), 'Cannot verify this linked record.')
+    return { type, id: value.ids[type] }
   }
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k.replace(/^@_/, '@'), requestData(v)]))
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [k.replace(/^@_/, '@'), requestData(v, expected?.[k])]),
+  )
 }
 function inverse(plan, original) {
   const body = {
@@ -95,6 +100,19 @@ function inverse(plan, original) {
 }
 const same = (a, b) => digest(a ?? null) === digest(b ?? null)
 
+// A successful Put proves neither authorship of other changes nor a safe inverse.
+function matchesEdit(plan, target, patch, row) {
+  if ((target && !same(target.ids, row.ids)) || !patch) return false
+  try {
+    const spec = resolve(plan.write)
+    const encode = (data) => requestXML(spec, { [plan.data]: data })
+    const expected = { ...requestData(target?.data), ...patch }
+    return encode(expected) === encode(requestData(row.data, expected))
+  } catch {
+    return false
+  }
+}
+
 export async function beginReset(r, workday, checkpoint, signal, { approve, observe, stop } = {}) {
   const { reset } = r
   const tenant = r.tenant.toLowerCase()
@@ -110,13 +128,16 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     return { resource, scope, series: digest([scope, task]), task, fingerprint }
   }
   const screenPin = pin('browser', digest('review'))
+  function fail(error) {
+    failure = error
+    stop?.(failure)
+    throw failure
+  }
   async function compare(key) {
     try {
       await checkpoint({ op: 'compare', ...key })
     } catch (error) {
-      failure = error instanceof GymError ? error : new GymError('Could not verify the starting state.')
-      stop?.(failure)
-      throw failure
+      fail(error instanceof GymError ? error : new GymError('Could not verify the starting state.'))
     }
   }
   async function markBrowser() {
@@ -207,11 +228,11 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
       return result
     }
     let state, prior, target
+    const body = options?.body ?? options
     try {
       const first = !watched.has(plan.read)
       state = await watch(plan)
       prior = first ? state.before : await state.read(signal)
-      const body = options?.body ?? options
       const ref = body?.[plan.ref]
       if (ref) {
         const matches = [...prior.rows.values()].filter(
@@ -220,7 +241,8 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
         )
         requireThat(matches.length === 1, 'Use the unique existing record reference.')
         target = matches[0]
-        requireThat(same(target, state.receipts.get(target.id) || state.before.rows.get(target.id)), conflict)
+        if (!same(target, state.receipts.get(target.id) || state.before.rows.get(target.id)))
+          fail(new GymError(conflict))
         if (state.before.rows.has(target.id)) inverse(plan, state.before.rows.get(target.id))
       } else {
         // A Put without a reference can silently upsert by a business ID.
@@ -238,7 +260,7 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
       ...hooks,
       async authorize(info) {
         await hooks.authorize(info)
-        if (info.review && target) requireThat(same((await state.read(signal)).rows.get(target.id), target), conflict)
+        if (target && !same((await state.read(signal)).rows.get(target.id), target)) fail(new GymError(conflict))
       },
     })
     if (result.uncertain) uncertain = true
@@ -251,8 +273,9 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
           .read(signal)
           .then((s) => s.rows.get(id))
           .catch(() => null))
-      if (!row || (target ? target.id !== id : prior.rows.has(id))) {
-        const error = 'Write identity unverified. Do not repeat the save.'
+      if (!row || (!target && prior.rows.has(id)) || !matchesEdit(plan, target, body[plan.data], row)) {
+        const error =
+          !row || (target && target.id !== id) ? 'Write identity unverified. Do not repeat the save.' : conflict
         if (trace.length) {
           Object.assign(trace.at(-1), { status: 'unverified', error })
           hooks.update?.(trace)
@@ -267,6 +290,7 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
   }
 
   async function restore({ signal, approve, remove, record, stopped }) {
+    if (failure) throw failure
     const changes = (reset.changes = [])
     const edits = [],
       created = []

@@ -358,9 +358,10 @@ test('Google limits are classified without returning provider details or sending
     signal: new AbortController().signal,
     act: () => assert.fail(),
   }
-  let message = 'Quota exceeded private-project-name, limit: 0'
+  let message = 'Quota exceeded private-project-name, limit: 0',
+    status = 429
   t.mock.method(globalThis, 'fetch', async () =>
-    Response.json({ error: { message, details: [{ retryDelay: '4.2s' }] } }, { status: 429 }),
+    Response.json({ error: { message, details: [{ retryDelay: '4.2s' }] } }, { status }),
   )
   await assert.rejects(
     agents.gemini(env, 'test-fixture'),
@@ -368,6 +369,14 @@ test('Google limits are classified without returning provider details or sending
   )
   message = 'Per minute request limit'
   await assert.rejects(agents.gemini(env, 'test-fixture'), /Retry in 5 seconds/)
+  status = 400
+  message = 'Private text token count exceeds maximum'
+  await assert.rejects(
+    agents.gemini(env, 'test-fixture'),
+    (e) => e.provider && /request size/.test(e.message) && !e.message.includes('Private'),
+  )
+  status = 402
+  await assert.rejects(agents.gemini(env, 'test-fixture'), /payment.*402/)
 })
 
 test('Home reuses the GMS origin and never carries query parameters or another tenant', async () => {

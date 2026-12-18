@@ -97,8 +97,57 @@ test('reset only restores a confirmed WID and verifies readback after a stop', a
   assert.equal(f.calls.at(-2).Work_Schedule_Calendar_Data.Name, 'Original')
   assert(!JSON.stringify(archive(f.r)).includes('Midnight'))
   assert(!sameTask(f.r, request))
-  assert(!sameTask(f.r, { ...request, reset: { scope: 'auto', fingerprint: 'other' } }))
+  assert(sameTask(f.r, { ...request, reset: { scope: 'auto', fingerprint: 'other' } }))
   assert(sameTask(f.r, archive(f.r)))
+})
+
+test('a racing edit between save and readback never becomes the gym’s receipt', async () => {
+  for (const field of ['Description', 'Assessment_Category_Name', null]) {
+    const row = {
+      ids: { WID: 'r' },
+      data: { ID: 'a', Assessment_Category_Name: 'old', Description: 'original', Inactive: '0' },
+    }
+    const trace = []
+    let saves = 0
+    const workday = async (op, { body }, s, calls, hooks) => {
+      if (op.includes('Get_')) return page(structuredClone(row))
+      await hooks.authorize({ review: false })
+      saves++
+      Object.assign(row.data, body.Recruiting_Assessment_Category_Data, { Inactive: '0' })
+      if (field) row.data[field] = 'external'
+      calls.push({ kind: 'write', status: 'confirmed' })
+      return { saved: true, response: { Recruiting_Assessment_Category_Reference: { ids: row.ids } } }
+    }
+    const reset = await beginReset(
+      { ...request, steps: [], reset: {} },
+      workday,
+      async () => ({ resources: [] }),
+      signal,
+    )
+    const res = await reset.dispatch(
+      'Put_Recruiting_Assessment_Category',
+      {
+        body: {
+          Recruiting_Assessment_Category_Reference: { type: 'WID', id: 'r' },
+          Recruiting_Assessment_Category_Data: { Assessment_Category_Name: 'new', Inactive: false },
+        },
+      },
+      signal,
+      trace,
+      { authorize: async () => {} },
+    )
+    if (field) {
+      assert(res.uncertain)
+      assert.equal(trace[0].status, 'unverified')
+      await assert.rejects(reset.restore({ signal }), /changed|unverified/)
+      assert.equal(row.data[field], 'external')
+      assert.equal(saves, 1)
+    } else {
+      assert(res.saved)
+      await reset.restore({ signal, record: () => {} })
+      assert.equal(row.data.Assessment_Category_Name, 'old')
+    }
+  }
 })
 
 test('successful save responses cannot stand in for readback', async () => {
