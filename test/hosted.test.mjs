@@ -54,6 +54,13 @@ test('the runner rejects other sessions and only reports key presence', async (t
   assert.equal((await post('/key', { model, key: '' })).status, 200)
   assert.deepEqual((await post('/state')).data.connected, [])
 
+  const { runs } = await import('../gym.mjs')
+  runs.push({ id: 'trial', steps: [{ action: 'one' }, { action: 'two' }], frame: 2 })
+  assert.deepEqual((await post('/state')).data.runs, [])
+  assert.equal((await post('/state', { frames: {} })).data.runs[0].steps.length, 2)
+  assert.deepEqual((await post('/state', { frames: { trial: 1 } })).data.runs[0].steps, [{ action: 'two' }])
+  runs.pop()
+
   const opened = []
   let closed = 0
   t.mock.method(chromium, 'launch', async () => ({

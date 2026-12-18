@@ -223,6 +223,7 @@ function liveView() {
     await img.decode().catch(() => {})
     if (stream !== session) return
     if (img.naturalWidth) target.replaceChildren(img)
+    else target.replaceChildren()
     if (preview) $('liveStatus').textContent = img.naturalWidth ? 'Live' : 'Connecting…'
     session.timer = setTimeout(tick, 750)
   }

@@ -122,6 +122,8 @@ async function route(req,env) {
   if(frame && res.ok && res.headers.get('Content-Type')===type)return new Response(res.body,{headers:{...headers,'Content-Type':type}})
   if(!res.headers.get('Content-Type')?.includes('application/json'))return fail('Browser temporarily unavailable.',503)
   const result=await res.json()
+  if(path==='/state' && res.status===429 && result.error==='This session reached its transfer limit.')
+    return json({...initial,hosted:!env.launch,expires:session.expires,enabled:false,transferLimit:true})
   if(path==='/state')result.expires=session.expires
   if(res.ok && connection?.token)return json({sealed:connection.token},200,connection.headers)
   return json(result,res.status)

@@ -78,16 +78,20 @@ async function action(path, data) {
             : 'Sign in'
       return {
         hosted: !process.send,
-        supportsWrites: true,
+        supportsWrites: !!data.frames,
         models,
         workday,
         tenant,
         connected: [...keys.keys()],
-        // Only committed frames can be reused. The last action may still be in flight.
-        runs: runs.map((r) => {
-          const from = data.frames?.[r.id]
-          return Number.isInteger(from) && from > 0 && from <= r.frame ? { ...r, from, steps: r.steps.slice(from) } : r
-        }),
+        // Old tabs without incremental replay support must not download the full recording every second.
+        runs: !data.frames
+          ? []
+          : runs.map((r) => {
+              const from = data.frames[r.id]
+              return Number.isInteger(from) && from > 0 && from <= r.frame
+                ? { ...r, from, steps: r.steps.slice(from) }
+                : r
+            }),
         needsBaseline: needsBaseline(),
       }
     }
@@ -140,10 +144,12 @@ async function liveFrame() {
   })
 }
 function send(res, type, body) {
-  if ((bytesLeft -= Buffer.byteLength(body)) < 0)
+  const bytes = Buffer.byteLength(body)
+  if (bytes > bytesLeft)
     return res
       .writeHead(429, { 'Content-Type': 'application/json' })
       .end('{"error":"This session reached its transfer limit."}')
+  bytesLeft -= bytes
   res.writeHead(200, { 'Content-Type': type }).end(body)
 }
 
@@ -157,6 +163,8 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET') {
       if (path === '/live.jpg') {
+        // Preserve the last fifth of the session allowance for recorded screens, actions and results.
+        if (active && bytesLeft < 60 * 1024 * 1024) return res.writeHead(204).end()
         // A navigation or teardown may interrupt a preview. The player polls again.
         const image = await liveFrame().catch(() => null)
         return image ? send(res, 'image/jpeg', image) : res.writeHead(204).end()

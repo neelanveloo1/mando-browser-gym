@@ -28,7 +28,10 @@ const inWorkspace = () => workspace(state, known, location.hash)
 async function refresh() {
   const first = await loadState()
   if (first === undefined) return
-  $('offline').hidden = $('loading').hidden = true
+  $('loading').hidden = true
+  $('offline').hidden = !state.transferLimit
+  if (state.transferLimit)
+    $('offline').textContent = 'Live transfer limit reached. Showing saved steps only. Check Workday before retrying.'
   if (!first) {
     if (state.workday === 'Ready' && !location.hash && !$('lobby').hidden && $('task').value.trim())
       history.replaceState(null, '', '#new')
@@ -115,6 +118,7 @@ function render() {
 
 const flow = { refresh, show, launch, schedulePoll }
 async function launch(baseline = false, tenant = state.tenant || savedTenant()) {
+  if (state.transferLimit) return notice('End the current browser in Connections before starting a new run.')
   if (running()) return show(running().id)
   stopDictation()
   const text = $('task').value.trim()
@@ -277,9 +281,10 @@ async function poll() {
   try {
     await refresh()
   } catch {
+    $('offline').textContent = 'Connection lost. Reconnecting to the browser…'
     $('offline').hidden = false
   }
-  if (running()) return schedulePoll(850)
+  if (running()) return schedulePoll(document.hidden ? 5000 : 850)
   if ($('connections').open && !$('signInStep').hidden) return schedulePoll(1700)
   schedulePoll(!state ? 2500 : state.expires ? 12000 : 60000)
 }

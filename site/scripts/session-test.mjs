@@ -10,7 +10,7 @@ const post = (path,cookie='',from=origin,body={}) => worker.fetch(new Request(or
 }),env)
 const live = cookie => worker.fetch(new Request(origin+'/live.jpg',{headers:{cookie}}),env)
 const launches = new Set()
-let canStop = false
+let canStop = false, overTransferLimit = false
 const received = []
 globalThis.fetch = async (url, init) => {
   assert.equal(init.redirect,'manual')
@@ -30,6 +30,7 @@ globalThis.fetch = async (url, init) => {
     if(value.password==='rejected')return Response.json({error:'Rejected'},{status:400})
     return Response.json({})
   }
+  if(overTransferLimit && url.endsWith('/state'))return Response.json({error:'This session reached its transfer limit.'},{status:429})
   if (url.endsWith('live.jpg'))return new Response('image',{headers:{'Content-Type':'image/jpeg'}})
   return Response.json({hosted:true})
 }
@@ -77,6 +78,11 @@ assert.equal((await post('/signin',attach(second),origin,{...replay,sealed:token
 assert.equal((await post('/key',attach(second),origin,{model:'openai',sealed:modelToken})).status,400)
 assert.equal((await post('/key',attach(second),origin,{model:'example',sealed:token})).status,400)
 assert.equal(received.length,n)
+overTransferLimit = true
+const archived = await (await post('/state',first)).json()
+assert(archived.transferLimit && archived.expires && !archived.enabled)
+assert.deepEqual(archived.runs,[])
+overTransferLimit = false
 const retry = await post('/end',first)
 assert.equal(retry.status,503)
 assert(!retry.headers.has('set-cookie'))
