@@ -10,7 +10,7 @@ test('legacy restore actions never masquerade as a verified readback', () => {
   const older = archivedReset({ steps })
   assert.equal(older.status, 'recorded')
   assert.equal(older.taskSteps, 1)
-  assert.equal(older.scope, 'schedules')
+  assert.equal(older.scope, 'legacy')
   assert.equal(archivedReset({ steps: [] }), undefined)
   assert.equal(archivedReset({ steps, reset: { status: 'verified' } }).status, 'verified')
 })

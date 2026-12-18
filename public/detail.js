@@ -61,7 +61,7 @@ function renderFailure(r, prev) {
   const quota = status(r) === 'quota'
   const title = stopped ? 'Run stopped' : label(r) + (quota ? ' has no available quota' : ' couldn’t start')
   const connected = state.workday === 'Ready' && r.tenant === state.tenant
-  if (r.reset?.status === 'blocked' && !r.reset.fingerprint) {
+  if (r.reset?.status === 'blocked' && !r.reset.taskEnd) {
     html(
       $('terminal'),
       '<h2>Comparison paused</h2><p>The model didn’t start. Check the starting records before retrying.</p><div class="row"><button name="retry">Reuse task</button></div>',
@@ -119,7 +119,9 @@ export function renderDetail(r) {
   info.dataset.status = reset?.status || ''
   $('meta').textContent = namespace(r) + '   /   ' + time(r)
   if (!info.hidden) {
-    const scope = reset?.scope === 'schedules' ? 'Schedule calendars and groups' : 'Training types'
+    const scope =
+      reset?.resources?.map((name) => name.split('.').at(-1).replace(/^Get_/, '').replaceAll('_', ' ')).join(', ') ||
+      'Reset'
     const cost =
       reset?.assisted && reset.taskUsd != null && r.meter
         ? 'Task $' + reset.taskUsd.toFixed(2) + ' · Cleanup $' + (r.meter.usd - reset.taskUsd).toFixed(2) + ' est.'

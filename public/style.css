@@ -84,7 +84,7 @@ nav>.row{gap:4px}
 #resetScope{height:var(--control);font-size:13px;color:var(--muted);flex:none;border-color:transparent;background-position:right 6px center;padding:0 27px 0 9px}
 #resetScope:hover{border-color:var(--line)}
 #resetStatus,#resetHint{font-size:12px;line-height:1.55;color:#605c52;background:#f4f2ed;border-radius:8px;padding:9px 12px;margin:6px 0 12px;overflow-wrap:anywhere;white-space:pre-line}
-#resetStatus[data-status="verified"]{background:#edf5ee;color:#315e48}
+#resetStatus[data-status="verified"],#resetStatus[data-status="reviewed"]{background:#edf5ee;color:#315e48}
 #resetStatus[data-status="blocked"]{background:#fff0eb;color:#8d3e24}
 #toggleCode{gap:5px;padding:5px 8px;height:32px;border-radius:7px;font-size:12px}
 #toggleCode img{width:16px}

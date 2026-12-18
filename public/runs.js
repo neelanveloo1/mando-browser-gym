@@ -9,7 +9,7 @@ export function archivedReset(run) {
   const action = run.steps[taskSteps]?.action
   if (!action) return
   return {
-    scope: action.includes('Put_Training_Type') ? 'training' : 'schedules',
+    scope: 'legacy',
     status: 'recorded',
     message: 'The replay includes the restore request. This older recording did not save the verification result.',
     taskSteps,
@@ -53,6 +53,7 @@ export function snapshot(run) {
     ...(run.reset && {
       reset: fields(run.reset, [
         'scope',
+        'resources',
         'status',
         'fingerprint',
         'taskSteps',

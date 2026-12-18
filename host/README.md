@@ -40,7 +40,7 @@ The Worker must be able to POST to the resulting HTTPS `/api/session` endpoint w
 
 ## 3. Configure the Worker
 
-Use your own [D1 database and binding](https://developers.cloudflare.com/d1/get-started/). Apply the [SQL migrations](../site/drizzle) once in numeric order. Upgrade existing installations by applying only missing migrations through `0003_comparisons.sql`. Sites applies new migrations on deployment. Upgrade the launcher and Worker together and start fresh sessions. The private runner needs access to the Worker’s `/checkpoint` and `/renew` routes. Deploy `site/dist/server/index.js` as an ES module Worker with these bindings.
+Use your own [D1 database and binding](https://developers.cloudflare.com/d1/get-started/). Apply the [SQL migrations](../site/drizzle) once in numeric order. Upgrade existing installations by applying only missing migrations through `0004_dynamic_baselines.sql`. Sites applies new migrations on deployment. Upgrade the launcher and Worker together and start fresh sessions. The private runner needs access to the Worker’s `/checkpoint` and `/renew` routes. Deploy `site/dist/server/index.js` as an ES module Worker with these bindings.
 
 | Binding | Value |
 | --- | --- |

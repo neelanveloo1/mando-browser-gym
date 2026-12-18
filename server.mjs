@@ -37,7 +37,9 @@ async function checkpoint(data) {
     body: JSON.stringify(data),
   }).catch(() => null)
   if (result?.status === 409) throw new GymError((await result.json()).error)
-  requireThat(result?.ok && (await result.json())?.ok === true, 'Could not verify the tenant reservation. Try again.')
+  const reply = result?.ok && (await result.json())
+  requireThat(reply?.ok === true, 'Could not verify the tenant reservation. Try again.')
+  return reply
 }
 let expires = Number(process.env.GYM_EXPIRES)
 delete process.env.GYM_RENEW_URL
@@ -132,6 +134,7 @@ async function action(path, data) {
         ending,
         supportsWrites: !!data.frames,
         supportsReset: !!checkpointURL && !!runner,
+        autoReset: !!checkpointURL && !!runner,
         models,
         workday,
         tenant,

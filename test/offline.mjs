@@ -26,6 +26,8 @@ if (process.env.GYM_SESSION_HASH) {
               return html(`<input placeholder="Search"><h1>Tenant theme</h1>
                 <button style="position:absolute;left:30px;top:140px;width:140px;height:60px"
                   onclick="localStorage.theme='Blue';location.reload()">Apply blue</button>
+                <button style="position:absolute;left:190px;top:140px;width:140px;height:60px"
+                  onclick="localStorage.theme='Green';location.reload()">Restore green</button>
                 <p id="current"></p><script>current.textContent=localStorage.theme||'Green'</script>`)
             default:
               return route.abort()
@@ -70,6 +72,42 @@ if (process.env.GYM_SESSION_HASH) {
         stop_reason: block.type === 'text' ? 'end_turn' : 'tool_use',
         content: [block],
       })
+    const { messages } = JSON.parse(init.body)
+    const first = messages[0].content[0].text
+    const theme = () => page.locator('#current').innerText()
+    const click = (id, x) =>
+      reply({ type: 'tool_use', toolset_name: 'computer', name: 'left_click', id, input: { coordinate: [x, 165] } })
+    if (first.includes('Browser reset rehearsal')) {
+      if (messages.length === 1) {
+        assert.equal(await theme(), 'Green')
+        return reply({
+          type: 'tool_use',
+          name: 'workday_code',
+          id: 'mark',
+          input: {
+            code: 'return await workday.checkpoint({before:"The visible theme is Green",restore:"Restore green and reopen it"})',
+          },
+        })
+      }
+      if (messages.length === 3) {
+        assert.match(messages.at(-1).content[0].content, /"captured":true/)
+        return click('blue', 80)
+      }
+      assert.equal(await theme(), 'Blue')
+      return reply({ type: 'text', text: 'Changed the theme.' })
+    }
+    if (first.includes('Cleanup only.')) {
+      assert.match(first, /The visible theme is Green/)
+      const shots = messages[0].content.filter((c) => c.type === 'image')
+      assert.equal(shots.length, 2)
+      assert.notEqual(shots[0].source.data, shots[1].source.data)
+      if (messages.length === 1) {
+        assert.equal(await theme(), 'Blue')
+        return click('green', 260)
+      }
+      assert.equal(await theme(), 'Green')
+      return reply({ type: 'text', text: 'Restored green.' })
+    }
     if (init.body.includes('Rename Orientation')) {
       assert.equal(await page.evaluate(() => localStorage.theme), undefined)
       if (JSON.parse(init.body).messages.length === 1) {

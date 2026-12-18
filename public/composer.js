@@ -72,11 +72,6 @@ function dictate() {
 function resetScope(scope) {
   $('resetScope').value = scope
   $('resetHint').hidden = !scope
-  const records = scope === 'schedules' ? 'schedule calendars and groups' : 'training types'
-  $('resetHint').textContent =
-    'Start with clean test data. The gym restores and checks only ' +
-    records +
-    '. API writes are limited to these records. Other browser changes can persist. New records may require a metered cleanup with your approval.'
 }
 $('resetScope').onchange = (e) => resetScope(e.target.value)
 export function clearTask() {
@@ -87,7 +82,7 @@ export function clearTask() {
 }
 export function reuse(r, who) {
   stopDictation()
-  resetScope(r.reset?.scope || '')
+  resetScope(r.reset ? 'auto' : '')
   $('task').value = r.task
   $('task').setSelectionRange(0, 0)
   $('task').scrollTop = 0

@@ -37,7 +37,7 @@ test(
     await page.goto(url)
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 820 })
-      await page.selectOption('#resetScope', 'schedules')
+      await page.selectOption('#resetScope', 'auto')
       assert(await page.isVisible('#resetHint'))
       assert(
         await page.evaluate(() => {
@@ -118,9 +118,9 @@ test(
       await tab.click('#retry')
       if (!attempt) {
         await tab.fill('#task', 'Rename Orientation to Onboarding')
-        await tab.selectOption('#resetScope', 'training')
+        await tab.selectOption('#resetScope', 'auto')
       }
-      assert.equal(await tab.inputValue('#resetScope'), 'training')
+      assert.equal(await tab.inputValue('#resetScope'), 'auto')
       await tab.waitForSelector('#resetHint:visible')
       await tab.click('#run')
       await tab.waitForSelector('#resetStatus[data-status="verified"]:visible')
@@ -131,6 +131,16 @@ test(
       await tab.waitForSelector('#afterGrade:visible')
     }
     const comparisonUrl = tab.url()
+    await tab.click('#retry')
+    await tab.fill('#task', 'Browser reset rehearsal')
+    await tab.click('#run')
+    for (const text of [/metered browser cleanup/, /Click Restore green/i, /Confirm restored/]) {
+      const panel = tab.locator('#access').filter({ hasText: text })
+      await panel.locator('#approve').click()
+    }
+    await tab.waitForSelector('#resetStatus[data-status="reviewed"]:visible')
+    assert.match(await tab.innerText('#resetStatus'), /Task \$0\.18 · Cleanup \$0\.12/)
+    assert.match(await tab.innerText('#reports'), /Changed the theme/)
     const oldState = page.waitForResponse((res) => new URL(res.url()).pathname === '/state')
     await page.reload()
     const legacy = await (await oldState).json()

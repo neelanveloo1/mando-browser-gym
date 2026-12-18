@@ -88,11 +88,11 @@ function controls() {
   if (r.pending) {
     const permit = frame === r.frame && wanted === frame && !playing && following
     const action = permit
-      ? `<button id="approve" name="decision" class="primary" value="${r.pending.token}">Allow once</button>`
+      ? `<button id="approve" name="decision" class="primary" value="${r.pending.token}">${esc(r.pending.confirm || 'Allow once')}</button>`
       : '<button name="latest">Show current screen</button>'
     html(
       $('access'),
-      `<div><b>${r.pending.refreshed ? 'Screen changed. Review again.' : 'Allow this action?'}</b><p>${esc(r.pending.action)}</p></div>${action}`,
+      `<div><b>${r.pending.refreshed ? 'Screen changed. Review again.' : r.pending.confirm ? 'Verify the reset' : 'Allow this action?'}</b><p>${esc(r.pending.action)}</p></div>${action}`,
     )
   }
   marker(r)

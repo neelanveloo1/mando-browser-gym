@@ -45,15 +45,14 @@
           <div class="bar">
             <div class="row choices">
               <button id="tenant" class="plain" name="settings" title="Connections"></button>
-              <select id="resetScope" aria-label="What to reset after the run">
+              <select id="resetScope" aria-label="After the run">
                 <option value="">Keep changes</option>
-                <option value="schedules">Reset schedules</option>
-                <option value="training">Reset training types</option>
+                <option value="auto">Reset after run</option>
               </select>
             </div>
             <button id="mic" class="plain" aria-pressed="false" aria-label="Dictate a task" title="Dictate a task"><img src="/icons/mic.svg" alt=""><span>Dictate</span></button>
           </div>
-          <p id="resetHint" hidden></p>
+          <p id="resetHint" hidden>The gym restores tracked API edits and checks the result in Workday. Browser changes require your review and may need a metered cleanup. Use a test tenant. Some actions can’t be undone.</p>
           <textarea id="task" aria-label="Describe your task" rows="3" maxlength="2000" spellcheck="true" placeholder="What should the agent configure in Workday?"></textarea>
           <div class="bar bottom">
             <div class="picker"><span class="plain" id="modelChoice" aria-hidden="true"></span><select id="models" aria-label="Model"></select></div>

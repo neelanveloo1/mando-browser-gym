@@ -69,14 +69,15 @@ const oldTab=await (await post('/state',first)).json()
 assert.deepEqual(oldTab.runs,[{id:'normal'}])
 assert(!oldTab.supportsReset)
 const modern=await (await worker.fetch(new Request(origin+'/state',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'2'},body:'{}'}),env)).json()
+  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'3'},body:'{}'}),env)).json()
 assert.equal(modern.runs[1].reset.status,'verified')
 assert(modern.supportsReset)
 const [one,two]=runners, tenant='a'.repeat(64), series='b'.repeat(64), fingerprint='c'.repeat(64)
-const check = async (runner,op,extra={}) => (await worker.fetch(new Request(origin+'/checkpoint',{
+const checkpoint = (runner,op,extra={}) => worker.fetch(new Request(origin+'/checkpoint',{
   method:'POST',headers:{'X-Gym-Runner':runner},
   body:JSON.stringify({op,tenant,attempt:runner,exclusive:true,series,scope:'d'.repeat(64),fingerprint,...extra})
-}),env)).status
+}),env)
+const check = async (...args) => (await checkpoint(...args)).status
 assert.equal((await post('/checkpoint',first)).status,403)
 assert.equal(await check(first.split('=')[1],'acquire'),403)
 assert.equal(await check(one,'acquire'),200)
@@ -88,6 +89,20 @@ assert.equal(await check(two,'acquire'),409)
 assert.equal(await check(one,'release'),200)
 assert.equal(await check(two,'acquire'),200)
 assert.equal(await check(two,'compare',{fingerprint:tenant}),409)
+const watch={resource:'Financial_Management.Get_Cost_Centers',task:tenant,series:'e'.repeat(64),scope:'f'.repeat(64)}
+const list=async task=>(await (await checkpoint(two,'list',{task})).json()).resources
+assert.equal(await check(two,'compare',{...watch,resource:'sensitive text'}),400)
+assert.equal(await check(two,'compare',watch),200)
+assert.deepEqual(await list(tenant),[watch.resource])
+assert.deepEqual(await list(series),[watch.resource])
+assert.equal(await check(two,'verified',watch),200)
+assert.deepEqual(await list(series),[])
+assert.deepEqual(await list(tenant),[watch.resource])
+const browser={resource:'browser',task:series,series:one,scope:two}
+assert.equal(await check(two,'compare',browser),200)
+assert.deepEqual(await list(series),['browser'])
+assert.equal(await check(two,'verified',browser),200)
+assert.deepEqual(await list(series),[])
 assert.equal(await check(two,'compare',{series:one,fingerprint:tenant}),409)
 assert.equal(await check(two,'compare'),200)
 assert.equal(await check(two,'verified'),200)

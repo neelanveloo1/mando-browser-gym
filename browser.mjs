@@ -257,7 +257,8 @@ export async function describe(page, a) {
   const activating = type.endsWith('click') || (type === 'keypress' && /^Press (Enter|Space)$/.test(action))
   const ask =
     activating && /\b(delete|remove|rescind|terminate|send|approve|reject|sign|pay|publish|deactivate)\b/i.test(label)
-  return { action, ask, where, focus: [info.role, info.label] }
+  const commit = ask || (activating && /^(save|submit|apply|confirm|update)\b/i.test(label))
+  return { action, ask, commit, where, focus: [info.role, info.label] }
 }
 export async function perform(page, a, signal) {
   const m = page.mouse

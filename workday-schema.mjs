@@ -82,6 +82,53 @@ export function describe(name, path = '') {
   return result
 }
 
+// Match object types inside one service. Different nouns, pluralization and
+// alternate Get endpoints are common. Ambiguous operations stay unpaired.
+const pairs = new Map()
+function indexPairs(service, schema) {
+  const byName = new Map()
+  const readers = new Map()
+  for (const [op, [, , input]] of Object.entries(schema.operations)) {
+    if (!op.startsWith('Get_')) continue
+    const def = fields(schema, input)
+    const refs = Object.entries(fields(schema, def.Request_References)).filter(([k]) => k.endsWith('_Reference'))
+    if (refs.length !== 1 || !idTypes(schema, refs[0][1])?.includes('WID')) continue
+    const type = base(refs[0][1])
+    if (!readers.has(type)) readers.set(type, [])
+    readers.get(type).push(op)
+  }
+  const singular = (name) => name.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')
+  for (const [put, [, , input]] of Object.entries(schema.operations)) {
+    if (!put.startsWith('Put_')) continue
+    const def = fields(schema, input)
+    const refs = Object.keys(def).filter((k) => k.endsWith('_Reference') && idTypes(schema, def[k])?.includes('WID'))
+    if (refs.length !== 1 || def[refs[0]].includes('[]')) continue
+    const ref = refs[0],
+      type = ref.slice(0, -'_Reference'.length),
+      data = type + '_Data'
+    if (!def[data] || def[data].includes('[]')) continue
+    const options = readers.get(base(def[ref])) || []
+    const matches =
+      options.length === 1 ? options : options.filter((op) => singular(op.slice(4)) === singular(put.slice(4)))
+    if (matches.length !== 1) continue
+    const get = matches[0]
+    const read = service + '.' + get,
+      write = service + '.' + put
+    const { include = [], request } = describe(read)
+    const flags = include.filter((f) => f === 'Include_Reference' || f === 'Include_' + data)
+    const plan = { read, write, ref, type, data, include: flags, paged: !!request.Response_Filter?.fields?.Page }
+    byName.set(put, plan)
+    byName.set(get, byName.has(get) ? null : plan)
+  }
+  pairs.set(service, byName)
+}
+export function resetPlan(name) {
+  const spec = resolve(name)
+  if (!spec) return
+  if (!pairs.has(spec.service)) indexPairs(spec.service, spec.schema)
+  return pairs.get(spec.service).get(spec.operation)
+}
+
 export const xml = (value) =>
   String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 const object = (v) => v && typeof v === 'object' && !Array.isArray(v)

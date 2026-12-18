@@ -1,11 +1,8 @@
-// Comparison snapshots live only in this runner. The coordinator sees digests.
+// Only operation names and comparison digests leave the runner. Snapshots never enter the guest.
 import { createHash } from 'node:crypto'
-import { requireThat } from './browser.mjs'
+import { GymError, requireThat } from './browser.mjs'
+import { requestXML, resetPlan, resolve } from './workday.mjs'
 
-export const scopes = {
-  schedules: ['Work_Schedule_Calendar', 'Work_Schedule_Calendar_Group'],
-  training: ['Training_Type'],
-}
 export const digest = (value) =>
   createHash('sha256')
     .update(
@@ -21,177 +18,357 @@ export const digest = (value) =>
     )
     .digest('hex')
 
-export async function snapshot(scope, workday, signal) {
+const conflict = 'Workday changed outside the recorded edits. Check the original records before retrying.'
+const manual =
+  'Use the browser instead. Capture the original settings with workday.checkpoint({before,restore}) before editing.'
+const label = (row) => row.type.replaceAll('_', ' ') + ' “' + row.name + '” (' + row.id + ')'
+
+// Record identity is a WID within one service and object type. Names are presentation only.
+export async function snapshot(plan, workday, signal) {
+  const { read, type, include, paged } = plan
   const rows = new Map()
-  for (const type of scopes[scope]) {
-    let total,
-      pages,
-      count = 0
-    const include =
-      type === 'Work_Schedule_Calendar' ? ['Include_Reference', 'Include_Work_Schedule_Calendar_Data'] : []
-    const incomplete = 'Cannot verify all ' + type.replaceAll('_', ' ') + ' records. Check Workday API access.'
-    for (let page = 1; ; page++) {
-      signal.throwIfAborted()
-      const result = await workday('Get_' + type + 's', { page, count: 100, include }, signal, [])
-      total ??= result.total
-      pages ??= result.pages
+  const incomplete = 'Cannot read complete records from ' + read + '.'
+  let total, pages
+  for (let page = 1; ; page++) {
+    signal.throwIfAborted()
+    const options = paged ? { page, count: 100, include } : { include }
+    const result = await workday(read, options, signal, [], { snapshot: plan })
+    total ??= result.total
+    pages ??= result.pages
+    requireThat(
+      !result.error &&
+        Array.isArray(result.records) &&
+        Number.isSafeInteger(total) &&
+        total >= 0 &&
+        Number.isSafeInteger(pages) &&
+        pages >= Number(total > 0) &&
+        pages <= Math.max(total, 1) &&
+        (paged || pages <= 1) &&
+        total === result.total &&
+        pages === result.pages &&
+        (!total || result.records.length),
+      incomplete,
+    )
+    for (const row of result.records) {
+      const id = row.ids?.WID
+      const data = row.data
       requireThat(
-        !result.error &&
-          Array.isArray(result.records) &&
-          Number.isSafeInteger(total) &&
-          total >= 0 &&
-          Number.isSafeInteger(pages) &&
-          pages >= Number(total > 0) &&
-          pages <= Math.max(total, 1) &&
-          total === result.total &&
-          pages === result.pages &&
-          (!total || result.records.length),
+        typeof id === 'string' &&
+          id &&
+          !rows.has(id) &&
+          data &&
+          typeof data === 'object' &&
+          !Array.isArray(data) &&
+          Object.keys(data).length,
         incomplete,
       )
-      for (const row of result.records) {
-        const id = row.ids?.WID
-        const name = row.data?.Name || row.data?.Training_Type_Name
-        requireThat(typeof id === 'string' && id && !rows.has(id) && typeof name === 'string' && name, incomplete)
-        rows.set(id, { type, id, name, ids: row.ids, data: row.data })
-        count++
-      }
-      if (page >= pages) break
+      const name = row.name || data.Name || data[type + '_Name'] || data.ID || id
+      rows.set(id, { type, id, name, ids: row.ids, data })
     }
-    requireThat(count === total, incomplete)
+    if (page >= pages) break
   }
+  requireThat(rows.size === total, incomplete)
   return { rows, fingerprint: digest([...rows.keys()].sort().map((id) => rows.get(id))) }
 }
 
-// Convert returned reference descriptors to typed WIDs, never to name lookups.
 function requestData(value) {
   if (Array.isArray(value)) return value.map(requestData)
   if (!value || typeof value !== 'object') return value
   if (value.ids) {
-    requireThat(value.ids.WID, 'A linked record has no Workday ID. Restore it manually.')
+    requireThat(value.ids.WID, 'A linked record has no Workday ID.')
     return { type: 'WID', id: value.ids.WID }
   }
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k.replace(/^@_/, '@'), requestData(v)]))
 }
-const label = (row) => row.type.replaceAll('_', ' ') + ' “' + row.name + '” (' + row.id + ')'
-const conflict = 'Records changed during the run. Check Workday and restore the original records before retrying.'
+function inverse(plan, original) {
+  const body = {
+    [plan.ref]: { type: 'WID', id: original.id },
+    [plan.data]: requestData(original.data),
+  }
+  // Validate the inverse against the exact service before allowing the forward edit.
+  try {
+    requestXML(resolve(plan.write), { body })
+  } catch {
+    throw new GymError('This record cannot round-trip through ' + plan.write + '.')
+  }
+  return { body }
+}
+const same = (a, b) => digest(a ?? null) === digest(b ?? null)
 
-export async function beginReset(r, workday, checkpoint, signal) {
-  const reset = r.reset
-  const read = (s) => snapshot(reset.scope, workday, s)
-  const before = await read(signal)
-  const { fingerprint } = before
-  const scope = digest([r.tenant.toLowerCase(), reset.scope])
-  const series = digest([scope, r.task])
-  // The task pin persists. The scope pin also catches crashes and interrupted cleanups across tasks.
-  await checkpoint({ op: 'compare', series, scope, fingerprint })
-  Object.assign(reset, { fingerprint, status: 'running', message: 'Starting records captured.' })
+export async function beginReset(r, workday, checkpoint, signal, { approve, observe, stop } = {}) {
+  const { reset } = r
+  const tenant = r.tenant.toLowerCase()
+  const task = digest([tenant, r.task])
+  const watched = new Map(),
+    screens = [],
+    order = []
+  let uncertain = false,
+    browser = false,
+    failure
+  const pin = (resource, fingerprint) => {
+    const scope = digest([tenant, resource])
+    return { resource, scope, series: digest([scope, task]), task, fingerprint }
+  }
+  const screenPin = pin('browser', digest('review'))
+  async function compare(key) {
+    try {
+      await checkpoint({ op: 'compare', ...key })
+    } catch (error) {
+      failure = error instanceof GymError ? error : new GymError('Could not verify the starting state.')
+      stop?.(failure)
+      throw failure
+    }
+  }
+  async function markBrowser() {
+    if (browser) return
+    await compare(screenPin)
+    browser = true
+  }
+  async function watch(plan) {
+    if (watched.has(plan.read)) return watched.get(plan.read)
+    const read = (s) => snapshot(plan, workday, s)
+    const before = await read(signal)
+    const key = pin(plan.read, before.fingerprint)
+    await compare(key)
+    const state = { plan, read, before, key, receipts: new Map() }
+    watched.set(plan.read, state)
+    reset.resources = [...watched.keys()].sort()
+    reset.fingerprint = digest(reset.resources.map((name) => [name, watched.get(name).before.fingerprint]))
+    reset.message = 'Starting records captured.'
+    return state
+  }
 
-  const receipts = new Map()
-  let uncertain = false
+  // Re-open every earlier baseline for this prompt and any interrupted reset, before billing.
+  const { resources } = await checkpoint({ op: 'list', task })
+  requireThat(Array.isArray(resources), 'The comparison service needs an update.')
+  for (const resource of resources) {
+    if (resource === 'browser') {
+      await approve(
+        'A previous run ended without browser verification. Confirm only after checking and restoring those changes in Workday.',
+        null,
+        false,
+        'Confirm restored',
+      )
+      await checkpoint({ op: 'verified', ...screenPin })
+    } else {
+      const plan = resetPlan(resource)
+      requireThat(plan?.read === resource, 'A saved Workday operation is unavailable. Check the tenant.')
+      await watch(plan)
+    }
+  }
+  reset.status = 'running'
+  reset.message = watched.size ? 'Starting records matched.' : 'Watching for changes.'
+
+  async function capture(options) {
+    const { read, before, restore, operation } = options || {}
+    if (read) {
+      const plan = resetPlan(read)
+      if (!plan) return { error: manual }
+      try {
+        await watch(plan)
+      } catch (e) {
+        if (failure) throw failure
+        return { error: e instanceof GymError ? e.message : 'Cannot capture this record set.' }
+      }
+      return { captured: plan.read }
+    }
+    if (![before, restore].every((v) => typeof v === 'string' && v.trim()))
+      return { error: 'Provide the original setting and how to restore it.' }
+    const spec = resolve(operation)
+    if (operation && (!spec?.write || resetPlan(operation)))
+      return { error: 'Only name an operation here if it has no automatic restore.' }
+    const image = await observe()
+    await markBrowser()
+    screens.push({ before, restore, image, frame: r.frame, operation: spec && spec.service + '.' + spec.operation })
+    reset.message = 'Browser starting state saved at step ' + r.frame + '.'
+    return { captured: true, frame: r.frame }
+  }
+
   async function dispatch(name, options, signal, trace, hooks) {
-    const operation = name?.split?.('.').at(-1)
-    if (operation?.startsWith('Get_')) return workday(name, options, signal, trace, hooks)
-    const type = scopes[reset.scope].find((t) => operation === 'Put_' + t)
-    if (!type) return { error: 'This write is outside the selected reset scope.' }
-    const prior = await read(signal)
-    const result = await workday(name, options, signal, trace, hooks)
+    if (failure) throw failure
+    if (uncertain) return { error: 'Unverified write. No more requests were dispatched.', uncertain: true }
+    const spec = resolve(name)
+    if (!spec?.write) return workday(name, options, signal, trace, hooks)
+    const plan = resetPlan(name)
+    if (!plan) {
+      // No inferred inverse. Bind a single reviewed write to a specific browser restoration plan.
+      const screen = screens.at(-1)
+      const operation = spec.service + '.' + spec.operation
+      if (screen?.operation !== operation || screen.used)
+        return {
+          error:
+            'No automatic inverse. If reversible in the browser, show the original and call workday.checkpoint({before,restore,operation:"' +
+            operation +
+            '"}) for manual review. Otherwise stop.',
+        }
+      screen.used = true
+      const result = await workday(name, options, signal, trace, { ...hooks, review: true })
+      if (result.uncertain) uncertain = true
+      return result
+    }
+    let state, prior, target
+    try {
+      const first = !watched.has(plan.read)
+      state = await watch(plan)
+      prior = first ? state.before : await state.read(signal)
+      const body = options?.body ?? options
+      const ref = body?.[plan.ref]
+      if (ref) {
+        const matches = [...prior.rows.values()].filter(
+          (row) =>
+            typeof ref.type === 'string' && ref.id && Object.hasOwn(row.ids, ref.type) && row.ids[ref.type] === ref.id,
+        )
+        requireThat(matches.length === 1, 'Use the unique existing record reference.')
+        target = matches[0]
+        requireThat(same(target, state.receipts.get(target.id) || state.before.rows.get(target.id)), conflict)
+        if (state.before.rows.has(target.id)) inverse(plan, state.before.rows.get(target.id))
+      } else {
+        // A Put without a reference can silently upsert by a business ID.
+        requireThat(
+          ['1', 'true'].includes(String(body?.['@Add_Only'])) && spec.schema.types[spec.type]?.['@Add_Only'],
+          'Use a target reference for an update or @Add_Only for a new record.',
+        )
+      }
+    } catch (e) {
+      if (failure) throw failure
+      signal.throwIfAborted()
+      return { error: (e instanceof GymError ? e.message : 'Snapshot unavailable.') + ' ' + manual }
+    }
+    const result = await workday(name, options, signal, trace, {
+      ...hooks,
+      async authorize(info) {
+        await hooks.authorize(info)
+        if (info.review && target) requireThat(same((await state.read(signal)).rows.get(target.id), target), conflict)
+      },
+    })
     if (result.uncertain) uncertain = true
     if (result.saved) {
-      const id = result.response?.[type + '_Reference']?.ids?.WID
-      const row = id && (await read(signal)).rows.get(id)
-      const expected = receipts.get(id) || digest(before.rows.get(id) ?? null)
-      if (row?.type === type && digest(prior.rows.get(id) ?? null) === expected) receipts.set(id, digest(row))
-      else uncertain = true
+      uncertain = true
+      const id = result.response?.[plan.ref]?.ids?.WID
+      const row =
+        id &&
+        (await state
+          .read(signal)
+          .then((s) => s.rows.get(id))
+          .catch(() => null))
+      if (!row || (target ? target.id !== id : prior.rows.has(id))) {
+        const error = 'Write identity unverified. Do not repeat the save.'
+        if (trace.length) {
+          Object.assign(trace.at(-1), { status: 'unverified', error })
+          hooks.update?.(trace)
+        }
+        return { error, uncertain: true }
+      }
+      order.push([state, id])
+      state.receipts.set(id, row)
+      uncertain = false
     }
     return result
   }
 
   async function restore({ signal, approve, remove, record, stopped }) {
-    const after = await read(signal)
-    const removed = [...before.rows.values()].filter((x) => !after.rows.has(x.id))
-    const changed = [...after.rows.values()].filter((x) => digest(x) !== digest(before.rows.get(x.id) ?? null))
-    reset.changes = [
-      ...removed.map((x) => 'Missing ' + label(x)),
-      ...changed.map((x) => (before.rows.has(x.id) ? 'Edited ' : 'Created ') + label(x)),
-    ]
+    const changes = (reset.changes = [])
+    const edits = [],
+      created = []
+    for (const state of watched.values()) {
+      const { before, receipts } = state
+      const after = await state.read(signal)
+      for (const row of before.rows.values())
+        if (!after.rows.has(row.id)) {
+          changes.push('Missing ' + label(row))
+          throw new GymError('An original record is missing. Restore it in Workday before retrying.')
+        }
+      for (const row of after.rows.values()) {
+        const original = before.rows.get(row.id)
+        if (same(row, original)) continue
+        changes.push((original ? 'Edited ' : 'Created ') + label(row))
+        const receipt = receipts.get(row.id)
+        if (receipt) requireThat(same(row, receipt), conflict)
+        else {
+          requireThat(!stopped && screens.length, conflict)
+          await approve(
+            'Check the original screen. Did this run ' +
+              (original ? 'edit ' : 'create ') +
+              label(row) +
+              '? Only allow cleanup if certain.',
+          )
+          // A browser edit has no API receipt. Leave it to the reviewed screen pass.
+          if (original) continue
+        }
+        const index = order.findLastIndex(([owner, id]) => owner === state && id === row.id)
+        ;(original ? edits : created).push({ state, row, original, index })
+      }
+    }
     requireThat(
       !uncertain && !r.steps.some((s) => s.uncertain) && !r.error?.startsWith('Unverified API write'),
       'An action is unverified. Check the tenant before retrying.',
     )
-    requireThat(!removed.length, 'An original record is missing. Restore it in Workday before retrying.')
-    const created = [],
-      edits = []
-    for (const row of changed) {
-      const original = before.rows.get(row.id)
-      const receipt = receipts.get(row.id)
-      if (receipt) requireThat(receipt === digest(row), conflict)
-      else {
-        // A browser action has no signed API receipt. Never infer ownership from elapsed time.
-        requireThat(
-          !stopped && r.steps.some((s) => s.type === 'type' && s.action === 'Type “' + row.name + '”'),
-          conflict,
-        )
-        if (original) await approve('Restore the browser edit to ' + label(row) + ' from this run’s snapshot?')
-      }
-      if (original) edits.push(original)
-      else created.push(row)
-    }
-    for (const original of edits) {
-      const { type, id, data } = original
-      const operation = 'Put_' + type
-      const body = {
-        [type + '_Reference']: { type: 'WID', id },
-        [type + '_Data']: requestData(data),
-      }
-      const result = await workday(operation, { body }, signal, [], {
+    const reverse = (a, b) => b.index - a.index
+    for (const { state, row, original } of edits.sort(reverse)) {
+      const { plan } = state
+      const result = await workday(plan.write, inverse(plan, original), signal, [], {
         authorize: async ({ review }) => {
           if (review) {
             requireThat(!stopped, 'Stopped. Review the remaining changes in Workday.')
             await approve('Restore ' + label(original) + ' to its previous values?')
           }
-          requireThat(digest((await read(signal)).rows.get(id) ?? null) === digest(after.rows.get(id)), conflict)
+          requireThat(same((await state.read(signal)).rows.get(row.id), row), conflict)
         },
       })
-      record(operation + ' · ' + label(original), !!result.saved)
+      record(plan.write + ' · ' + label(original), !!result.saved)
       requireThat(result.saved, 'Could not confirm the restore. Check Workday before retrying.')
     }
-    if (created.length) {
-      requireThat(!stopped, 'Stopped. Review new records in Workday before retrying.')
-      const targets = created.map(label)
-      requireThat(
-        created.every(
-          (c) => [...after.rows.values()].filter((x) => c.type === x.type && c.name === x.name).length === 1,
-        ),
-        'New record names are ambiguous. Review them in Workday.',
-      )
-      await approve('Use the same model for a metered cleanup of only these new records? ' + targets.join(', '))
+    if (created.length || screens.length) {
+      requireThat(!stopped, 'Stopped. Check remaining changes in Workday.')
+      const targets = created.sort(reverse).map(({ row }) => label(row))
       const check = async () => {
-        const current = await read(signal)
-        let remaining = false
-        for (const row of created) {
-          requireThat(
-            ![...current.rows.values()].some((x) => x.type === row.type && x.name === row.name && x.id !== row.id),
-            conflict,
-          )
-          const now = current.rows.get(row.id)
+        let remaining = !!screens.length
+        for (const { state, row } of created) {
+          const { rows } = await state.read(signal)
+          requireThat(![...rows.values()].some((x) => x.name === row.name && x.id !== row.id), conflict)
+          const now = rows.get(row.id)
           if (now) {
-            requireThat(digest(now) === digest(row), conflict)
+            requireThat(same(now, row), conflict)
             remaining = true
           }
         }
         return remaining
       }
-      if (await check()) await remove(targets, check)
+      if (await check()) {
+        const notes = screens.map((x) => 'Step ' + x.frame + ' · ' + x.before + ' · ' + x.restore)
+        changes.push(...notes)
+        await approve('Allow a metered browser cleanup of only these changes? ' + [...targets, ...notes].join(', '))
+        await markBrowser()
+        await remove(targets, check, screens)
+      }
     }
-    // No model answer, successful HTTP status or UI toast counts as proof of restoration.
-    const verified = await read(signal)
-    requireThat(
-      verified.fingerprint === fingerprint,
-      'Workday still differs from the starting records. Restore them before retrying.',
-    )
-    await checkpoint({ op: 'verified', series, scope, fingerprint })
-    reset.status = 'verified'
-    reset.message = changed.length ? 'Original records restored and verified.' : 'Starting records verified unchanged.'
+    if (browser) {
+      requireThat(!stopped, 'Stopped. Check browser changes in Workday before retrying.')
+      await approve(
+        'Check the original and final screens in the replay. Confirm that no browser changes remain in Workday.',
+        null,
+        false,
+        'Confirm restored',
+      )
+    }
+    // A model answer, a successful save or an approval cannot substitute for API readback.
+    for (const state of watched.values()) {
+      requireThat(
+        (await state.read(signal)).fingerprint === state.before.fingerprint,
+        'Workday still differs from the starting records. Restore them before retrying.',
+      )
+    }
+    if (failure) throw failure
+    for (const state of watched.values()) await checkpoint({ op: 'verified', ...state.key })
+    if (browser) await checkpoint({ op: 'verified', ...screenPin })
+    reset.status = browser ? 'reviewed' : watched.size ? 'verified' : 'unchanged'
+    reset.message = browser
+      ? 'Browser state confirmed by reviewer.' + (watched.size ? ' Tracked records verified.' : '')
+      : !watched.size
+        ? 'No configuration write observed.'
+        : changes.length
+          ? 'Original records restored and verified.'
+          : 'Starting records verified unchanged.'
   }
-  return { dispatch, restore }
+  return { dispatch, restore, capture, markBrowser, hasCheckpoint: () => screens.length > 0 }
 }

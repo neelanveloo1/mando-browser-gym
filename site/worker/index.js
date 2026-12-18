@@ -130,7 +130,7 @@ async function checkpoint(req,{DB}) {
   const owner=(await DB.prepare('SELECT hash FROM browser_session WHERE runner=? AND expires>?')
     .bind(await digest(key),Date.now()).first())?.hash
   if(!owner)return fail('Invalid runner.',403)
-  const {op,tenant,attempt,exclusive,series,scope,fingerprint}=await req.json()
+  const {op,tenant,attempt,exclusive,series,scope,fingerprint,task,resource}=await req.json()
   if(!valid(tenant)||!valid(attempt))return fail('Invalid checkpoint.')
   if(op==='release'){
     await DB.prepare('DELETE FROM gym_run WHERE owner=? AND attempt=?').bind(owner,attempt).run()
@@ -144,11 +144,19 @@ async function checkpoint(req,{DB}) {
       .bind(tenant,attempt,+!!exclusive,owner,Date.now(),tenant,Date.now(),+!!exclusive).first()
     return lock?json({ok:true}):fail('Another run is using this tenant or the session expired. Try again when it finishes.',409)
   }
-  if(!valid(series)||!valid(scope)||!valid(fingerprint)||!['compare','verified'].includes(op))return fail('Invalid checkpoint.')
   const held=await DB.prepare(`SELECT 1 FROM gym_run JOIN browser_session ON owner=hash
     WHERE owner=? AND attempt=? AND tenant=? AND exclusive=1 AND expires>?`)
     .bind(owner,attempt,tenant,Date.now()).first()
   if(!held)return fail('Reservation expired.',403)
+  if(op==='list' && valid(task)){
+    // Only public operation names and opaque digests persist. Include unfinished restores across tasks.
+    const row=await DB.prepare(`SELECT json_group_array(DISTINCT resource) AS resources FROM gym_baseline
+      WHERE tenant=? AND resource IS NOT NULL AND (task=? OR task IS NULL)`).bind(tenant,task).first()
+    return json({ok:true,resources:JSON.parse(row.resources)})
+  }
+  if(!valid(series)||!valid(scope)||!valid(fingerprint)||!['compare','verified'].includes(op))return fail('Invalid checkpoint.')
+  if(resource!==undefined && (!valid(task) || typeof resource!=='string' ||
+    !/^(browser|[\w-]+\.Get_[\w-]+)$/.test(resource)))return fail('Invalid resource.')
   if(op==='verified'){
     await DB.prepare('DELETE FROM gym_baseline WHERE series=? AND fingerprint=?').bind(scope,fingerprint).run()
     return json({ok:true})
@@ -157,8 +165,10 @@ async function checkpoint(req,{DB}) {
   const conflict=await DB.prepare('SELECT 1 FROM gym_baseline WHERE series IN (?,?) AND fingerprint<>?')
     .bind(scope,series,fingerprint).first()
   if(conflict)return fail('Workday differs from the saved baseline. Restore the original records before comparing again.',409)
-  await DB.prepare('INSERT OR IGNORE INTO gym_baseline(series,fingerprint) VALUES(?,?),(?,?)')
-    .bind(scope,fingerprint,series,fingerprint).run()
+  await DB.prepare(`INSERT OR IGNORE INTO gym_baseline(series,fingerprint,tenant,task,resource)
+    VALUES(?,?,?,NULL,?),(?,?,?,?,?)`)
+    .bind(scope,fingerprint,resource?tenant:null,resource??null,series,fingerprint,resource?tenant:null,task??null,
+      resource==='browser'?null:resource??null).run()
   return json({ok:true})
 }
 
@@ -213,8 +223,9 @@ async function route(req,env) {
   if(path==='/state'){
     result.expires=session.expires
     // Older tabs mirror finished runs into the same IndexedDB and discard reset fields.
-    if(req.headers.get('X-Gym-Replay')!=='2'){
+    if(req.headers.get('X-Gym-Replay')!=='3'){
       result.supportsReset=false
+      result.autoReset=false
       if(result.runs)result.runs=result.runs.filter(r=>!r.reset)
     }
   }

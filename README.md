@@ -53,18 +53,20 @@ In an isolated tenant, record the active theme and original values first. Decide
 
 > Figure out the current tenant branding, then change the branding to blue.
 
-Pass only if the intended theme changed, the color persists after reopening the setting and unrelated settings are intact. Record the first wrong step if it fails. Branding uses **Keep changes**. Restore those values yourself before reusing the task. Browser Back and replay scrubbing only change what you see.
+Pass only if the intended theme changed, the color persists after reopening the setting and unrelated settings are intact. Record the first wrong step if it fails. With **Keep changes**, restore those values yourself before reusing the task. Browser Back and replay scrubbing only change what you see.
 
-### Compare runs from the same records
+### Compare runs with automatic reset
 
-Start with a clean test tenant and one test account. In the task box change **Keep changes** to **Reset schedules** (work schedule calendars and groups) or **Reset training types**. The first run starts from the records visible to that account, including anything left over from earlier tests. Check them before starting.
+Select **Reset after run** for any task in a test tenant. Leave the session open through cleanup. **Reuse task** carries the setting to the next provider. The replay preserves the original answer, final task step and model cost before cleanup.
 
-1. The runner reserves the tenant, opens Home in a fresh browser context using the signed-in cookies, and reads every page of the selected records. A missing page, denied read or mismatched baseline stops the run before the model starts.
-2. The model gets the same task and tools. Reset mode permits API writes only to the selected record types. The runner records the answer, task steps and cost before cleanup. **Reuse task** carries the reset scope to the next model.
-3. The [reset logic](reset.mjs) uses the original Workday IDs to restore attributable edits. Unconfirmed browser edits require review. Creating a record may require a second, metered browser pass with the same model. Check the exact targets and approve each input individually. Stop if you cannot verify ownership.
-4. **Reset verified** means the selected records matched on a fresh API read. **Reset blocked** means the gym could not verify restoration. Review the listed changes, restore any remaining differences in Workday and try again. Ending a session can interrupt cleanup. The next comparison checks the baseline again even in a new session.
+1. The gym reserves the tenant against other runs in this gym, opens a clean browser context and checks saved baselines for the same task and any unfinished resets. The first run starts from the current tenant, including earlier changes.
+2. For API edits, [schema discovery](workday-schema.mjs) matches a write to a read by service, reference type and data fields. The [runner](reset.mjs) snapshots all visible pages before the first write to that set. It validates the inverse request for an existing record, checks the returned Workday ID and reads the saved state. It restores attributable edits in reverse order and reads the records again. A mismatch, missing ID, incomplete snapshot or uncertain save prevents automatic verification.
+3. Before a browser edit, the model calls `workday.checkpoint({before, restore})` to capture the original screen and a recovery note. It can add `workday.checkpoint({read: "Get_..."})` for API readback. An API operation without an inferred inverse requires a dedicated checkpoint naming the operation, a browser recovery plan and approval of that specific request. Stop if you cannot verify reversibility.
+4. Browser changes and new records can require a second, metered pass by the same model in a fresh conversation. The reviewer approves cleanup inputs and checks the original and final screens. Decline by stopping the run. Check any remaining changes directly in Workday.
 
-This covers the selected API-visible fields. Assignments, workflows, audit history, side effects, and other browser edits can persist. Other clients can still modify Workday. Use separate provisioned tenants for full isolation. The hosted coordinator stores hashes of the comparison and records. Snapshots live in runner memory during cleanup. The local coordinator is in memory and loses its checkpoints when the local server restarts.
+**Verified** covers the tracked API records. **Reviewed** includes a human check of browser state. **Blocked** means the gym could not establish restoration. Resolve differences before comparing models. Closing a session can interrupt cleanup.
+
+A browser can save changes without a recognizable submit button. Workday can also trigger workflows, audit entries or side effects outside the visible data. Use separate provisioned test tenants when you need complete isolation. The hosted coordinator stores public operation names and digests. API snapshots live in runner memory. Screens, recovery notes and model tool results can appear in the replay. Local baseline tracking lasts until the local server restarts.
 
 ## How the experiment works
 

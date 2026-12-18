@@ -1,3 +1,4 @@
+import { resetPlan, resolve, search } from '../workday-schema.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { snapshot, beginReset } from '../reset.mjs'
@@ -12,34 +13,51 @@ const group = item('group', 'Existing group')
 const request = { task: 'Change a schedule', tenant: 'test', model: 'claude' }
 
 async function fixture() {
-  const r = { ...request, reset: { scope: 'schedules' }, steps: [] }
+  const r = { ...request, reset: { scope: 'auto' }, steps: [] }
   const calls = [],
     approvals = [],
     calendars = [structuredClone(original)]
   let onSave = () => {}
-  const confirm = async ({ op }) => calls.push(op)
+  const confirm = async ({ op }) =>
+    op === 'list' ? { resources: ['Human_Resources.Get_Work_Schedule_Calendars'] } : calls.push(op)
   const workday = async (operation, options, _, trace, hooks) => {
+    operation = operation.split('.').at(-1)
     if (operation === 'Get_Work_Schedule_Calendars') return page(...structuredClone(calendars))
     if (operation === 'Get_Work_Schedule_Calendar_Groups') return page(group)
     assert.equal(operation, 'Put_Work_Schedule_Calendar')
     await hooks.authorize({ review: false })
     calls.push(options.body)
     const ref = options.body.Work_Schedule_Calendar_Reference
-    if (ref) {
+    if (options.body.Work_Schedule_Calendar_Data.Name === 'Original') {
       assert.deepEqual(ref, { type: 'WID', id: 'calendar' })
       assert.deepEqual(options.body.Work_Schedule_Calendar_Data.Day_Breaker_Reference, { type: 'WID', id: 'time' })
       onSave()
     } else calendars[0].data.Name = 'Later'
     return { saved: true, response: { Work_Schedule_Calendar_Reference: { ids: original.ids } } }
   }
-  const { dispatch, restore } = await beginReset(r, workday, confirm, signal)
+  const { dispatch, restore, capture } = await beginReset(r, workday, confirm, signal, {
+    observe: async () => Buffer.from('start'),
+  })
   return {
     r,
     calls,
     approvals,
     calendars,
+    capture,
     dispatch,
-    change: () => dispatch('Put_Work_Schedule_Calendar', { body: {} }, signal, [], { authorize: async () => {} }),
+    change: () =>
+      dispatch(
+        'Put_Work_Schedule_Calendar',
+        {
+          body: {
+            Work_Schedule_Calendar_Reference: { type: 'WID', id: 'calendar' },
+            Work_Schedule_Calendar_Data: { Name: 'Later' },
+          },
+        },
+        signal,
+        [],
+        { authorize: async () => {} },
+      ),
     restore: (opts = {}) =>
       restore({ signal, approve: async (action) => approvals.push(action), record: () => {}, ...opts }),
     onSave: (fn) => {
@@ -49,7 +67,7 @@ async function fixture() {
 }
 
 test('snapshot uses every page, stable ordering and strict IDs, record counts and access', async () => {
-  const get = (fn) => snapshot('training', fn, signal)
+  const get = (fn) => snapshot(resetPlan('Put_Training_Type'), fn, signal)
   const start = await get(async (_, { page }) => ({ pages: 2, total: 2, records: [page === 1 ? group : original] }))
   assert.equal(start.fingerprint, (await get(async () => page(original, group))).fingerprint)
   for (const bad of [
@@ -62,7 +80,7 @@ test('snapshot uses every page, stable ordering and strict IDs, record counts an
   ])
     await assert.rejects(
       get(async () => bad),
-      /Cannot verify/,
+      /Cannot read complete records/,
     )
 })
 
@@ -79,7 +97,7 @@ test('reset only restores a confirmed WID and verifies readback after a stop', a
   assert.equal(f.calls.at(-2).Work_Schedule_Calendar_Data.Name, 'Original')
   assert(!JSON.stringify(archive(f.r)).includes('Midnight'))
   assert(!sameTask(f.r, request))
-  assert(!sameTask(f.r, { ...request, reset: { scope: 'schedules', fingerprint: 'other' } }))
+  assert(!sameTask(f.r, { ...request, reset: { scope: 'auto', fingerprint: 'other' } }))
   assert(sameTask(f.r, archive(f.r)))
 })
 
@@ -93,8 +111,8 @@ test('successful save responses cannot stand in for readback', async () => {
 test('never overwrite external edits, recreate deleted originals or dispatch unrelated writes', async () => {
   for (const kind of ['missing', 'external', 'during']) {
     const f = await fixture()
-    const denied = await f.dispatch('Put_Training_Type', {}, signal, [], {})
-    assert.match(denied.error, /outside/)
+    const denied = await f.dispatch('Hire_Employee', {}, signal, [], {})
+    assert.match(denied.error, /checkpoint/)
     if (kind === 'missing') f.calendars.pop()
     else {
       if (kind === 'during') await f.change()
@@ -110,10 +128,11 @@ test('a new calendar requires provenance, reviewer permission, a stable target a
   for (const kind of ['unknown', 'drift', 'ignored', 'removed']) {
     const f = await fixture()
     f.calendars.push(item('new', 'Day shift'))
-    if (kind !== 'unknown') f.r.steps.push({ type: 'type', action: 'Type “Day shift”' })
+    f.r.steps.push({ type: 'type', action: 'Type “Day shift”' })
+    if (kind !== 'unknown') await f.capture({ before: 'No Day shift', restore: 'Remove Day shift' })
     const result = f.restore({
       remove: async (targets, check) => {
-        assert.match(f.approvals[0], /metered/)
+        assert.match(f.approvals.at(-1), /metered/)
         assert.deepEqual(targets, ['Work Schedule Calendar “Day shift” (new)'])
         if (kind === 'drift') f.calendars[1].data.Name = 'Concurrent edit'
         await check()
@@ -124,4 +143,116 @@ test('a new calendar requires provenance, reviewer permission, a stable target a
     else await assert.rejects(result, /changed|differs/)
     assert.equal(f.calls.includes('verified'), kind === 'removed')
   }
+})
+
+test('every inferred pair resolves back to the same write in the same service', () => {
+  const services = new Set()
+  for (const name of search().filter((n) => n.startsWith('Put_'))) {
+    for (const service of resolve(name).choices) {
+      const plan = resetPlan(service + '.' + name)
+      if (!plan) continue
+      assert.equal(plan.write, service + '.' + name)
+      assert.equal(resetPlan(plan.read), plan)
+      assert.equal(resolve(plan.read).service, service)
+      services.add(service)
+    }
+  }
+  assert(services.size > 1)
+  assert.equal(resetPlan('Put_Cost_Center').read, 'Financial_Management.Get_Cost_Centers')
+})
+
+test('discover unrelated record sets lazily, undo in reverse and pin only digests for subsequent models', async () => {
+  const r = { ...request, steps: [], task: 'Reorganize the pilot', reset: { scope: 'auto' } }
+  const rows = new Map([
+    ['Job_Family', item('job', 'Original family')],
+    ['Compensation_Grade', item('grade', 'Original grade')],
+  ])
+  const calls = [],
+    pins = []
+  const checkpoint = async (message) => {
+    if (message.op === 'list') return { resources: [] }
+    pins.push(message)
+  }
+  const workday = async (name, { body }, s, trace, hooks) => {
+    const { type, ref, data } = resetPlan(name)
+    const row = rows.get(type)
+    if (!body) return page(structuredClone(row))
+    await hooks.authorize({ review: false })
+    assert.deepEqual(body[ref], { type: 'WID', id: row.ids.WID })
+    row.data = body[data]
+    calls.push(row.data.Name)
+    return { saved: true, response: { [ref]: { ids: row.ids } } }
+  }
+  const reset = await beginReset(r, workday, checkpoint, signal)
+  assert.equal(pins.length, 0)
+  for (const [type, row] of rows) {
+    const body = { [type + '_Reference']: { type: 'WID', id: row.ids.WID }, [type + '_Data']: { Name: 'New ' + type } }
+    const response = await reset.dispatch('Put_' + type, { body }, signal, [], { authorize: async () => {} })
+    assert(response.saved)
+  }
+  await reset.restore({ signal, record: () => {} })
+  assert.deepEqual(calls, ['New Job_Family', 'New Compensation_Grade', 'Original grade', 'Original family'])
+  assert.equal(r.reset.status, 'verified')
+  assert.deepEqual(
+    pins.map((p) => p.op),
+    ['compare', 'compare', 'verified', 'verified'],
+  )
+  assert(!JSON.stringify(pins).includes('Original'))
+  assert(!JSON.stringify(pins).includes(r.task))
+  assert.deepEqual(r.reset.resources, ['Compensation.Get_Compensation_Grades', 'Human_Resources.Get_Job_Families'])
+})
+
+test('a save without a proven identity blocks further writes and cannot pass as unchanged', async () => {
+  const r = { ...request, steps: [], reset: {} },
+    trace = []
+  const workday = async (name) => {
+    if (name.includes('Get_')) return page(group)
+    trace.push({ kind: 'write', status: 'confirmed' })
+    return { saved: true, response: {} }
+  }
+  const reset = await beginReset(r, workday, async () => ({ resources: [] }), signal)
+  for (let i = 0; i < 2; i++) {
+    const result = await reset.dispatch(
+      'Put_Job_Family',
+      { Job_Family_Reference: { type: 'WID', id: 'group' } },
+      signal,
+      trace,
+      {},
+    )
+    assert(result.uncertain)
+  }
+  assert.equal(trace.length, 1)
+  assert.equal(trace[0].status, 'unverified')
+  await assert.rejects(reset.restore({ signal }), /unverified/)
+})
+
+test('an operation without a schema inverse needs its own checkpoint and one reviewed request', async () => {
+  const operation = search().find((n) => n.startsWith('Put_') && !resetPlan(n))
+  const r = { ...request, steps: [], reset: {}, frame: 2 }
+  let writes = 0
+  const workday = async (name, options, signal, trace, hooks) => {
+    assert.equal(hooks.review, true)
+    writes++
+    return { saved: true }
+  }
+  const reset = await beginReset(r, workday, async () => ({ resources: [] }), signal, {
+    observe: async () => Buffer.from('original'),
+  })
+  const send = () => reset.dispatch(operation, {}, signal, [], {})
+  assert((await send()).error)
+  await reset.capture({ before: 'old', restore: 'return to old', operation })
+  assert((await send()).saved)
+  assert((await send()).error)
+  assert.equal(writes, 1)
+  const prompts = []
+  await reset.restore({
+    signal,
+    approve: async (p) => prompts.push(p),
+    remove: async (_, check, screens) => {
+      assert.equal(screens[0].image.toString(), 'original')
+      assert(await check())
+    },
+  })
+  assert.equal(prompts.length, 2)
+  assert.equal(r.reset.status, 'reviewed')
 })

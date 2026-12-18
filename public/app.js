@@ -137,13 +137,13 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
   }
   const { model, sourceTenant } = task
   const scope = $('resetScope').value
-  if (scope && !state.supportsReset)
+  if (scope && !state.autoReset)
     return notice('End the older browser in Connections and start a new session to use reset.')
   const different = sourceTenant && state.tenant && sourceTenant !== state.tenant
   const attempts = state.runs.filter((r) => r.tenant === tenant && r.task === text)
   const untracked =
     scope &&
-    attempts.some((r) => !r.reset && r.steps.length) &&
+    attempts.some((r) => r.reset?.scope !== scope && r.steps.length) &&
     !attempts.some((r) => r.reset?.scope === scope && r.reset.fingerprint)
   if (!baseline && (different || untracked || (!scope && state.needsBaseline))) {
     $('checkText').textContent = untracked

@@ -8,6 +8,7 @@ import variant from '@jitl/quickjs-singlefile-cjs-release-sync'
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
 
 import { resolve, search, describe, xml, requestXML, version } from './workday-schema.mjs'
+export { resolve, resetPlan, requestXML } from './workday-schema.mjs'
 
 const guestMemory = 64 * 1024 * 1024
 export const tool = {
@@ -60,6 +61,11 @@ async function compute(code, call, signal) {
   try {
     const program = `(async () => {
       const workday = {
+        async checkpoint(options) {
+          const reply=JSON.parse(await request(JSON.stringify([null,options])))
+          if(reply.error) throw Error(reply.error)
+          return reply
+        },
         searchOperations:(q='')=>JSON.parse(lookup(JSON.stringify(['search',q]))),
         describe:(name,path='')=>JSON.parse(lookup(JSON.stringify(['describe',name,path]))),
         async call(name,options={}) {
@@ -132,7 +138,7 @@ const parser = new XMLParser({
   parseTagValue: false,
   processEntities: true,
 })
-async function parse(response, spec) {
+async function parse(response, spec, snapshot) {
   // XML expands into strings and objects. Reserve space for parsing on this host.
   const available = Math.min(process.availableMemory(), getHeapStatistics().total_available_size)
   const chunks = []
@@ -177,6 +183,13 @@ async function parse(response, spec) {
   )
     return { error: 'Workday returned incomplete pagination data.' }
   const records = items.map((item) => {
+    if (snapshot) {
+      // Never invert a lossy projection or substitute the first reference of an unrelated object.
+      const audit = {}
+      const data = project(item[snapshot.data], audit)
+      if (audit.filtered || !data || !item[snapshot.ref]) throw Error('Incomplete snapshot')
+      return { ...reference(item[snapshot.ref]), data }
+    }
     const ref = Object.entries(item).find(([k]) => k.endsWith('_Reference'))?.[1]
     const raw = Object.entries(item).find(([k]) => k.endsWith('_Data'))?.[1] ?? item
     return { ...reference(ref), data: project(raw) }
@@ -195,20 +208,23 @@ function reference(ref) {
 // Never pass secrets, attachments or embedded personal records into the guest.
 const restricted =
   /password|credential|authentication|private_key|secret|access_token|refresh_token|security_group|api_key|account_password|attachment|file_content|base64|national_id|government_id|bank_account|payment_election|tax_id|social_security/i
-function project(value) {
-  if (Array.isArray(value)) return value.map(project)
+function project(value, audit) {
+  if (Array.isArray(value)) return value.map((v) => project(v, audit))
   if (!value || typeof value !== 'object') return value
-  if (value['@_Descriptor'] || value.ID?.['@_type'] || Array.isArray(value.ID)) return reference(value)
+  if (value['@_Descriptor'] || value.ID?.['@_type'] || Array.isArray(value.ID)) {
+    if (audit && Object.keys(value).some((k) => k !== 'ID' && k !== '@_Descriptor')) audit.filtered = true
+    return reference(value)
+  }
   return Object.fromEntries(
     Object.entries(value)
-      .filter(
-        ([key]) =>
-          !restricted.test(key) &&
-          !/^(Worker_Data|Manager_Reference|Personal_Data|Contact_Data|Home_Address|Birth_Date|Date_of_Birth)$/.test(
-            key,
-          ),
-      )
-      .map(([key, v]) => [key, project(v)]),
+      .filter(([key]) => {
+        const hidden =
+          restricted.test(key) ||
+          /^(Worker_Data|Manager_Reference|Personal_Data|Contact_Data|Home_Address|Birth_Date|Date_of_Birth)$/.test(key)
+        if (hidden && audit) audit.filtered = true
+        return !hidden
+      })
+      .map(([key, v]) => [key, project(v, audit)]),
   )
 }
 
@@ -271,7 +287,7 @@ export function connectWorkday(home, tenant, { user, password }, identityHost) {
       /^(Launch_Integration|Put_Integration|Put_Workday_Account|Put_Security|Send_|Import_File)/i.test(operation)
     )
       return { error: 'Credential, security, file and external delivery operations are unavailable.' }
-    const review = needsReview(spec, request)
+    const review = hooks.review || needsReview(spec, request)
     if (review || write) {
       if (!hooks.authorize) return { error: 'This request requires a connected reviewer session.' }
       await hooks.authorize({ service, operation, options, review })
@@ -292,7 +308,7 @@ export function connectWorkday(home, tenant, { user, password }, identityHost) {
         body: header + '<s:Body>' + request + '</s:Body></s:Envelope>',
         headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: '""' },
       })
-      result = await parse(response, spec).catch(() => ({
+      result = await parse(response, spec, hooks.snapshot).catch(() => ({
         error: 'Could not parse the Workday response.',
         uncertain: write,
       }))
@@ -329,6 +345,7 @@ export async function openWorkday(dispatch, signal, hooks = {}) {
         if (!dispatch) return { error: 'Workday APIs unavailable for this connection.' }
         if (calls.some((c) => c.status === 'unverified'))
           return { error: 'Unverified write. No more requests were dispatched.' }
+        if (name === null) return hooks.checkpoint ? hooks.checkpoint(options) : { error: 'Reset is not enabled.' }
         return dispatch(name, options, signal, calls, hooks)
       },
       signal,
