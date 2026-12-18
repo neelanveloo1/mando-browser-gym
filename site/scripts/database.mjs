@@ -1,9 +1,11 @@
 // Run the hosted session schema against process-local SQLite in development and tests.
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
 const db = new DatabaseSync(':memory:')
-db.exec(readFileSync(new URL('../drizzle/0000_browser.sql', import.meta.url), 'utf8'))
+const migrations = new URL('../drizzle/', import.meta.url)
+for (const file of readdirSync(migrations).filter(f => f.endsWith('.sql')).sort())
+  db.exec(readFileSync(new URL(file, migrations), 'utf8'))
 
 export const DB = {
   prepare(sql) {

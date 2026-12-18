@@ -138,6 +138,6 @@ There is no gym quota for Workday calls, turns, steps, script length or result l
 | Workday API unavailable | Check Web Services access to the requested operation and region. Inspect the error in **Code**. |
 | Provider rejection or quota limit | Check the selected model ID, API project access, billing and quota with the provider. |
 | OpenAI stops after an action | Check the failure category and inspect the last frame before retrying. The runner retries transient provider requests once. It never replays a browser action to recover. |
-| A browser limit is reached | End unused sessions. See [hosting limits](host/README.md) for the hosted pilot. |
+| A browser limit is reached | Reuse an open session or try again when capacity returns. For a paused credit check, see [host setup](host/README.md#4-connect-included-credit-checks). |
 
 When filing an issue, include the commit, Node version, OS, failing test and a redacted error. Keep credentials, session cookies, Workday data and replay images out of Git and public issues.

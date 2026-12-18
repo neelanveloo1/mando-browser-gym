@@ -2,9 +2,20 @@
 import { DB } from './database.mjs'
 import worker from '../dist/server/index.js'
 import assert from 'node:assert/strict'
+import { generateKeyPairSync, sign } from 'node:crypto'
 
 const origin = 'https://gym.example'
-const env = { DB, GYM_BROKER:'test', LAUNCHER:'https://test.invalid/launch', BROWSER_UNTIL:Date.now()+60000 }
+const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'P-256'})
+const env = { DB, GYM_BROKER:'test', LAUNCHER:'https://test.invalid/launch',
+  GYM_CREDIT_KEY:publicKey.export({format:'der',type:'spki'}).toString('base64') }
+const clock=Date.now()
+let checked=clock-10000
+const credit=(allowed,at=++checked,tamper=false)=>{
+  const body=JSON.stringify({checked:at,allowed})
+  const sig=sign('sha256',Buffer.from(body),{key:privateKey,dsaEncoding:'ieee-p1363'})
+  return worker.fetch(new Request(origin+'/credits',{method:'POST',headers:{'X-Gym-Signature':sig.toString('base64')},
+    body:tamper?body+' ':body}),env)
+}
 const post = (path,cookie='',from=origin,body={}) => worker.fetch(new Request(origin+path,{
   method:'POST', headers:{origin:from,cookie,'content-type':'application/json'}, body:JSON.stringify(body)
 }),env)
@@ -44,7 +55,23 @@ const start = async () => {
   assert.match(cookie,/Secure; SameSite=Strict; HttpOnly/)
   return cookie.split(';')[0]
 }
+assert.equal((await post('/session')).status,503)
+assert.equal((await post('/credits')).status,403)
+assert.equal((await credit(true,checked,true)).status,403)
+assert.equal((await credit(true,clock-3600001)).status,400)
+assert.equal((await credit('yes')).status,400)
+assert.equal((await credit(false)).status,200)
+assert.equal((await credit(true,checked-1)).status,409)
+assert.match((await (await post('/session')).json()).error,/included hosting/)
+assert.equal(launches.size,0)
+assert.equal((await credit(true)).status,200)
+// More historical reservations than the entire old pilot must not block a new browser.
+for(let i=0;i<32;i++)await DB.prepare('INSERT INTO browser_session(hash,started,expires) VALUES(?,?,0)').bind('old'+i,clock-7200000).run()
 const [first,second]=await Promise.all([start(),start()])
+assert.equal((await credit(false)).status,200)
+assert.equal((await post('/session',first)).status,200)
+assert.equal((await post('/state',first)).status,200)
+assert.equal((await credit(true)).status,200)
 assert.notEqual(first,second)
 assert.equal((await post('/grade',first)).status,404)
 assert.equal((await post('/import',first)).status,404)
@@ -103,12 +130,25 @@ assert.equal(launches.size,0)
 for (let n=0;n<4;n++)await post('/end',await start())
 assert.equal((await post('/session')).status,429)
 assert.equal(launches.size,0)
-env.BROWSER_UNTIL=0
-const state = await post('/state')
-assert.equal(state.status,200)
-assert.equal((await state.json()).hosted,true)
+// A stale approval freezes new starts. A fresh approval restores service.
+await DB.prepare('UPDATE browser_session SET started=?').bind(clock-7200000).run()
+await DB.prepare('UPDATE browser_credit SET checked=?').bind(clock-3600001).run()
 assert.equal((await post('/session')).status,503)
-console.log('Verified same-origin launches, private frames, termination, concurrency, hourly limits and pilot expiry.')
+assert.equal((await credit(true)).status,200)
+const active=await start()
+const pair=await Promise.all([post('/session'),post('/session')])
+assert.deepEqual(pair.map(r=>r.status).sort(),[200,429])
+assert.equal((await post('/end',active)).status,200)
+assert.equal((await post('/end',pair.find(r=>r.ok).headers.get('set-cookie').split(';')[0])).status,200)
+assert.equal((await credit(true)).status,200)
+for(let i=0;i<30;i++){
+  await DB.prepare('UPDATE browser_session SET started=?').bind(clock-7200000).run()
+  await post('/end',await start())
+}
+assert.equal(launches.size,0)
+delete env.GYM_CREDIT_KEY
+assert.equal((await post('/session')).status,503)
+console.log('Verified signed credit checks, renewals, concurrent reservations, session cleanup and launches past 24.')
 
 
 const asset = async (path, mime) => {

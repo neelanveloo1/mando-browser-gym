@@ -1,5 +1,5 @@
-// All public requests stay on one origin. Only a hash of each session cookie and
-// short-lived routing data enter D1. Browser requests are never logged or retried.
+// D1 holds short-lived routing data and the last signed credit check.
+// Browser requests are never logged or retried.
 const headers = {
   'Cache-Control':'private, no-store',
   'X-Content-Type-Options':'nosniff',
@@ -13,7 +13,34 @@ const encode = b=>Array.from(new Uint8Array(b), x=>x.toString(16).padStart(2,'0'
 const digest = async id=>encode(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('Bearer '+id)))
 const methods=new Set(['/state','/start','/key','/connect','/signin','/decision','/home','/disconnect','/end','/forget'])
 const expired = () => json({expired:true,error:'Session ended. Start a fresh browser to continue.'},410,cookie('',0))
-const enabled = env => !!env.launch || (!!env.GYM_BROKER && !!env.LAUNCHER && Date.now() < Number(env.BROWSER_UNTIL))
+const enabled = env => !!env.launch || !!(env.GYM_BROKER && env.LAUNCHER && env.GYM_CREDIT_KEY)
+const hour = 3600000
+const decode = s => Uint8Array.from(atob(s), c => c.charCodeAt(0))
+
+async function updateCredits(req, env) {
+  const signature = req.headers.get('X-Gym-Signature')
+  if (!env.GYM_CREDIT_KEY || signature?.length !== 88 || Number(req.headers.get('Content-Length')) > 256)
+    return fail('Invalid credit update.',403)
+  const body = await req.text()
+  try {
+    const key = await crypto.subtle.importKey('spki',decode(env.GYM_CREDIT_KEY),
+      {name:'ECDSA',namedCurve:'P-256'},false,['verify'])
+    if (body.length > 256 || !await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,
+      decode(signature),new TextEncoder().encode(body))) return fail('Invalid credit update.',403)
+  } catch {return fail('Invalid credit update.',403)}
+  const {checked,allowed} = JSON.parse(body)
+  const now = Date.now()
+  if (!Number.isSafeInteger(checked) || typeof allowed!=='boolean' ||
+      checked > now + 60000 || checked <= now - hour) return fail('Invalid credit update.')
+  const saved = await env.DB.prepare(
+    `INSERT INTO browser_credit(id,checked,allowed) VALUES(1,?,?)
+     ON CONFLICT(id) DO UPDATE SET checked=excluded.checked,allowed=excluded.allowed
+     WHERE excluded.checked>browser_credit.checked RETURNING checked`
+  ).bind(checked,allowed?1:0).first()
+  if (!saved) return fail('Outdated credit update.',409)
+  await env.DB.prepare('DELETE FROM browser_session WHERE started<=? AND expires<=?').bind(now-hour,now).run()
+  return json(saved)
+}
 
 // The device holds both halves. Only the Worker sees the HttpOnly key.
 const deviceCookie = (key) => cookie(key, key ? 31536000 : 0, 'gym-device')
@@ -57,15 +84,22 @@ async function create(env) {
   if(!enabled(env))return fail('Hosted browsers are offline.',503)
   const id=encode(crypto.getRandomValues(new Uint8Array(32)))
   const hash=await digest(id), now=Date.now(),expires=now+25*60000
-  // Reserve atomically before allocating a VM. Even failed starts count against
-  // the lifetime cap. The hourly limit is for sessions that run or are starting.
+  // Reserve atomically. Each allocated VM can serve many tasks within its session.
   const reserved=await env.DB.prepare(
     `INSERT INTO browser_session(hash,started,expires) SELECT ?,?,?
      WHERE (SELECT COUNT(*) FROM browser_session WHERE expires>?)<2
-     AND (SELECT COUNT(*) FROM browser_session WHERE started>? AND (expires>0 OR requests>0))<6
-     AND (SELECT COUNT(*) FROM browser_session)<24 RETURNING hash`
-  ).bind(hash,now,expires,now,now-3600000).first()
-  if(!reserved)return fail('The pilot has reached its browser limit. Saved runs are still available.',429)
+     AND (SELECT COUNT(*) FROM browser_session WHERE started>?)<6
+     AND (? OR EXISTS (SELECT 1 FROM browser_credit WHERE checked>? AND allowed=1))
+     RETURNING hash`
+  ).bind(hash,now,expires,now,now-hour,env.launch?1:0,now-hour).first()
+  if(!reserved){
+    if(!env.launch){
+      const credit=await env.DB.prepare('SELECT allowed FROM browser_credit WHERE checked>?').bind(now-hour).first()
+      if(!credit)return fail('Waiting for a fresh hosting credit check. Saved runs are still available.',503)
+      if(!credit.allowed)return fail('New browsers are paused to stay within included hosting credits. Saved runs are still available.',429)
+    }
+    return fail('Browsers are busy. Reuse an open session or try again later.',429)
+  }
   try{
     const {endpoint}=await broker(env,hash)
     await env.DB.prepare('UPDATE browser_session SET endpoint=? WHERE hash=?').bind(endpoint,hash).run()
@@ -79,6 +113,7 @@ async function create(env) {
 
 async function route(req,env) {
   const {pathname:path,origin}=new URL(req.url)
+  if(path==='/credits' && req.method==='POST')return updateCredits(req,env)
   const file=Object.hasOwn(assets,path)?assets[path]:null
   if(file && ['GET','HEAD'].includes(req.method)){
     const [type,content]=file
