@@ -1,0 +1,47 @@
+{
+  "exportSHA256": "3285fe56aec9590a6ee2ac0d098bf861a4f7fdf1f47a3c3ff90750658d3f14c5",
+  "model": "claude-opus-5-5",
+  "taskSHA256": "39252a4274e55eb1200f443e0917d561dc459999329f2079e7747cd11dd407aa",
+  "estimatedUSD": 0.37160000000000004,
+  "baseline": "7d97296e8ee9e2b49cb7860466479a3fe2dafe977c6629bb6cffc97205e0bb77",
+  "final": "7d97296e8ee9e2b49cb7860466479a3fe2dafe977c6629bb6cffc97205e0bb77",
+  "status": "verified",
+  "journal": [
+    {
+      "phase": "forward",
+      "source": "Human_Resources.Get_Job_Families",
+      "operation": "Human_Resources.Put_Job_Family",
+      "target": "0e0eb1fc2c68a239ef44b8428d4c310d0205a7969949e397d63cf41bad2bca04",
+      "status": "verified",
+      "before": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29",
+      "after": "a4ce8b86b28bec00febe052c925f48c59bcd2f21cf9a5b375f82b1d8a53659f5"
+    },
+    {
+      "phase": "forward",
+      "source": "Human_Resources.Get_Work_Schedule_Calendars",
+      "operation": "Human_Resources.Put_Work_Schedule_Calendar",
+      "target": "f8aa3f3b46a3130132540d7ff3db22db4b4e2b13135f043610130a723f8742b9",
+      "status": "verified",
+      "before": "c9e32299a62825836d9d36109885533e6a9e1575b92c98b9ed15df15f52da0c8",
+      "after": "a779ee797b95818f39879a1a2209ea918deeae3db098c13b937ed36030235fbe"
+    },
+    {
+      "phase": "restore",
+      "source": "Human_Resources.Get_Work_Schedule_Calendars",
+      "operation": "Human_Resources.Put_Work_Schedule_Calendar",
+      "target": "f8aa3f3b46a3130132540d7ff3db22db4b4e2b13135f043610130a723f8742b9",
+      "status": "verified",
+      "before": "a779ee797b95818f39879a1a2209ea918deeae3db098c13b937ed36030235fbe",
+      "after": "c9e32299a62825836d9d36109885533e6a9e1575b92c98b9ed15df15f52da0c8"
+    },
+    {
+      "phase": "restore",
+      "source": "Human_Resources.Get_Job_Families",
+      "operation": "Human_Resources.Put_Job_Family",
+      "target": "0e0eb1fc2c68a239ef44b8428d4c310d0205a7969949e397d63cf41bad2bca04",
+      "status": "verified",
+      "before": "a4ce8b86b28bec00febe052c925f48c59bcd2f21cf9a5b375f82b1d8a53659f5",
+      "after": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29"
+    }
+  ]
+}

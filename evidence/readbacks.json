@@ -1,0 +1,58 @@
+[
+  {
+    "at": "2026-12-19T12:08:55.020Z",
+    "label": "baseline",
+    "key": "Human_Resources.Get_Job_Families",
+    "count": 57,
+    "hash": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29"
+  },
+  {
+    "at": "2026-12-19T12:08:55.410Z",
+    "label": "baseline",
+    "key": "Human_Resources.Get_Work_Schedule_Calendars",
+    "count": 53,
+    "hash": "c9e32299a62825836d9d36109885533e6a9e1575b92c98b9ed15df15f52da0c8"
+  },
+  {
+    "at": "2026-12-19T12:22:50.761Z",
+    "label": "after GPT",
+    "key": "Human_Resources.Get_Job_Families",
+    "count": 57,
+    "hash": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29"
+  },
+  {
+    "at": "2026-12-19T12:22:51.184Z",
+    "label": "after GPT",
+    "key": "Human_Resources.Get_Work_Schedule_Calendars",
+    "count": 53,
+    "hash": "c9e32299a62825836d9d36109885533e6a9e1575b92c98b9ed15df15f52da0c8"
+  },
+  {
+    "at": "2026-12-19T12:24:41.188Z",
+    "label": "after Claude",
+    "key": "Human_Resources.Get_Job_Families",
+    "count": 57,
+    "hash": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29"
+  },
+  {
+    "at": "2026-12-19T12:24:41.563Z",
+    "label": "after Claude",
+    "key": "Human_Resources.Get_Work_Schedule_Calendars",
+    "count": 53,
+    "hash": "c9e32299a62825836d9d36109885533e6a9e1575b92c98b9ed15df15f52da0c8"
+  },
+  {
+    "at": "2026-12-19T12:26:02.903Z",
+    "label": "after Gemini",
+    "key": "Human_Resources.Get_Job_Families",
+    "count": 57,
+    "hash": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29"
+  },
+  {
+    "at": "2026-12-19T12:26:03.302Z",
+    "label": "after Gemini",
+    "key": "Human_Resources.Get_Work_Schedule_Calendars",
+    "count": 53,
+    "hash": "c9e32299a62825836d9d36109885533e6a9e1575b92c98b9ed15df15f52da0c8"
+  }
+]

@@ -62,19 +62,30 @@ test('the runner rejects other sessions and only reports key presence', async (t
   assert.deepEqual((await post('/state', { frames: { trial: 1 } })).data.runs[0].steps, [{ action: 'two' }])
   runs.pop()
 
+  let captures = 0
   const opened = []
   let closed = 0
   t.mock.method(chromium, 'launch', async () => ({
     async newContext() {
       const page = {
         on() {},
+        locator: (selector) => selector,
+        screenshot: async (options) => {
+          assert.deepEqual(options.mask, ['input,textarea'])
+          captures++
+          return Buffer.from('empty login')
+        },
         setDefaultTimeout() {},
         getByText: () => ({ count: async () => 0 }),
         goto(url) {
           opened.push(url)
         },
         isClosed: () => false,
-        url: () => opened.at(-1),
+        url: () =>
+          opened
+            .at(-1)
+            .replace('impl.workday.com', 'impl-identity.workday.com')
+            .replace(/login.htmld.*/, 'upc/login'),
       }
       return { on() {}, route() {}, newPage: () => page }
     },
@@ -98,6 +109,27 @@ test('the runner rejects other sessions and only reports key presence', async (t
   assert.equal((await post('/state')).data.workday, 'Connect')
   maintenance = false
   assert.equal((await post('/connect', { tenant: 'first' })).status, 200)
+  assert.equal(captures, 1)
+  const preview = async () => {
+    let image
+    await handle(
+      { method: 'GET', url: '/live.jpg', headers: { authorization: token } },
+      {
+        setHeader() {},
+        writeHead() {
+          return this
+        },
+        end(bytes) {
+          image = bytes
+        },
+      },
+    )
+    assert.equal(image.toString(), 'empty login')
+  }
+  await preview()
+  await post('/signin', { tenant: 'first', user: 'example', password: 'fixture' })
+  await preview()
+  assert.equal(captures, 1)
   assert.equal((await post('/connect', { tenant: 'second' })).status, 400)
   assert.equal((await post('/disconnect')).status, 200)
   assert.equal(closed, 1)

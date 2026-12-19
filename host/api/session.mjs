@@ -1,4 +1,5 @@
 // The public site sends a session digest only. GMS and provider secrets never pass through this launcher.
+import { ticket } from './connection.mjs'
 import { Sandbox } from '@vercel/sandbox'
 import { checkCredits, slice, maxDuration } from '../credits.mjs'
 import { readFileSync } from 'node:fs'
@@ -61,13 +62,14 @@ export default async function session(req, res) {
     if (site.origin !== origin || site.protocol !== 'https:') return res.status(400).end()
     const snapshotId = process.env.CHROME_SNAPSHOT
     if (!snapshotId) throw Error('Browser image required')
+    const issuer = process.env.GYM_CONNECTION_WRAP && process.env.VERCEL_PROJECT_PRODUCTION_URL
     box = await Sandbox.create({
       name,
       persistent: false,
       ports: [port],
       tags: { gym: hash },
       source: { type: 'snapshot', snapshotId },
-      networkPolicy: { allow: [...allow, site.hostname] },
+      networkPolicy: { allow: [...allow, site.hostname, ...(issuer ? [issuer] : [])] },
       resources: { vcpus: 1 },
       timeout: slice,
       region: 'iad1',
@@ -92,7 +94,10 @@ export default async function session(req, res) {
       args: ['server.mjs'],
       env: {
         GYM_SESSION_HASH: hash,
-        GYM_CONNECTION_WRAP: process.env.GYM_CONNECTION_WRAP || '',
+        ...(issuer && {
+          GYM_CONNECTION_URL: 'https://' + issuer + '/api/connection',
+          GYM_CONNECTION_TICKET: ticket(hash, process.env.GYM_BROKER),
+        }),
         GYM_RUNNER: req.body.runner || '',
         GYM_RENEW_URL: origin + '/renew',
         GYM_EXPIRES: String(expires),

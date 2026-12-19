@@ -23,8 +23,14 @@ const gate = process.env.GYM_SESSION_HASH
 if (!/^[a-f0-9]{64}$/.test(gate)) throw Error('A hosted browser session is required.')
 delete process.env.GYM_SESSION_HASH
 const keys = new Map()
-const wrapSecret = process.env.GYM_CONNECTION_WRAP
-delete process.env.GYM_CONNECTION_WRAP
+const pendingKeys = new Map()
+function forgetManaged() {
+  pendingKeys.clear()
+  for (const [model, key] of keys) if (key.startsWith('gym1.')) keys.delete(model)
+}
+const issuer = { hash: gate, url: process.env.GYM_CONNECTION_URL, ticket: process.env.GYM_CONNECTION_TICKET }
+delete process.env.GYM_CONNECTION_URL
+delete process.env.GYM_CONNECTION_TICKET
 const renewURL = process.env.GYM_RENEW_URL
 const checkpointURL = process.env.GYM_CHECKPOINT_URL || (renewURL && new URL('/checkpoint', renewURL))
 const runner = process.env.GYM_RUNNER
@@ -84,6 +90,7 @@ async function connect(path, data) {
   try {
     if (path === '/disconnect') {
       await session?.browser.close()
+      forgetManaged()
       session = undefined
       return
     }
@@ -95,9 +102,21 @@ async function connect(path, data) {
         return
       }
       await session?.browser.close()
+      forgetManaged()
       session = undefined
       setTenant(chosen)
       session = await openBrowser()
+      // The sign-in preview is frozen in a fresh context before /signin can supply any values.
+      if (loginPage(session.page.url())) {
+        session.preview = await session.page
+          .screenshot({
+            type: 'jpeg',
+            quality: 68,
+            timeout: 3000,
+            mask: [session.page.locator('input,textarea')],
+          })
+          .catch(() => null)
+      }
       return
     }
     requireThat(page && !page.isClosed() && chosen === tenant, 'Connect the selected tenant first.')
@@ -106,6 +125,7 @@ async function connect(path, data) {
     else {
       requireThat(!(await ready(page)), 'This tenant is already connected.')
       session.workday = undefined
+      forgetManaged()
       session.account = undefined
       requireThat(attempts < 3, 'Start a fresh browser after three sign-in attempts.')
       attempts++
@@ -113,6 +133,7 @@ async function connect(path, data) {
     }
     await waitForHome(page)
     if (path === '/signin') {
+      delete session.preview
       session.workday = connectWorkday(page.url(), tenant, data, identityHost)
       if (identityHost && session.workday) session.account = { tenant, user: data.user.trim() }
     }
@@ -170,10 +191,17 @@ async function action(path, data) {
       const { model } = data
       requireThat(typeof model === 'string' && Object.hasOwn(models, model), 'Unknown provider.')
       const key = String(data.key || '').trim()
+      const request = Symbol()
+      pendingKeys.set(model, request)
       if (!key) keys.delete(model)
       else {
         requireThat(/^[!-~]{12,1024}$/.test(key), 'Enter a valid API key.')
-        providerKey(key, model, session?.account, wrapSecret)
+        const account = session?.account
+        await providerKey(key, model, account, issuer)
+        requireThat(
+          !active && !opening && pendingKeys.get(model) === request && session?.account === account,
+          'Session changed. Connect the key again.',
+        )
         keys.set(model, key)
       }
       return
@@ -197,7 +225,13 @@ async function action(path, data) {
       requireThat(data.tenant === tenant, 'The connected tenant changed. Check it before running this task.')
       requireThat(data.apiWrites === true, 'Refresh the gym before starting. Agents can now save through Workday APIs.')
       requireThat((await ready(page)) && page === session?.page && !opening, 'Connect Workday first.')
-      const key = providerKey(keys.get(data.model), data.model, session.account, wrapSecret)
+      const account = session.account
+      const value = keys.get(data.model)
+      const key = await providerKey(value, data.model, account, issuer)
+      requireThat(
+        !active && !opening && page === session?.page && account === session.account && value === keys.get(data.model),
+        'Session changed. Start the task again.',
+      )
       const id = start(data, page, key, session.workday, checkpoint, () => freshHome(session))
       return { id }
     }
@@ -210,9 +244,10 @@ async function action(path, data) {
 
 async function liveFrame() {
   const page = session?.page
-  if (!page || page.isClosed() || (!loginPage(page.url()) && !(await ready(page)))) return
-  // This masked preview never enters recorded steps or provider inputs.
-  return page.screenshot({
+  if (!session?.workday) return session?.preview
+  if (opening || !(await ready(page))) return
+  const url = page.url()
+  const image = await page.screenshot({
     type: 'jpeg',
     quality: 68,
     timeout: 3000,
@@ -220,6 +255,7 @@ async function liveFrame() {
     mask: [page.locator('input[type=password],input[autocomplete=one-time-code],input[autocomplete=current-password]')],
     maskColor: '#e8ecf0',
   })
+  if ((await ready(page)) && !opening && page === session?.page && page.url() === url) return image
 }
 function send(res, type, body) {
   res.writeHead(200, { 'Content-Type': type }).end(body)

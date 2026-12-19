@@ -7,13 +7,14 @@
   },
   "scripts": {
     "build": "node host/prepare.mjs && node site/scripts/build.mjs",
-    "test": "node --test test/*.test.mjs && npm run build && cd site && node scripts/validate-artifact.mjs && node scripts/session-test.mjs",
+    "evidence": "node evidence/check.mjs",
+    "test": "npm run evidence && node --test test/*.test.mjs host/*.test.mjs && npm run build && cd site && node scripts/validate-artifact.mjs && node scripts/session-test.mjs",
     "browser": "playwright-core install chromium --no-shell",
     "start": "node site/scripts/build.mjs && node local.mjs",
     "test:e2e": "node site/scripts/build.mjs && node --test test/local.e2e.mjs",
     "typecheck": "tsc --noEmit",
-    "format": "prettier --check \"*.mjs\" restoration.ts \"test/*.mjs\" \"public/*.js\" \"site/worker/*.js\" \"host/api/*.mjs\"",
-    "lint": "biome lint --diagnostic-level=error *.mjs restoration.ts test/*.mjs public/*.js site/worker/*.js host/api/*.mjs",
+    "format": "prettier --check \"*.mjs\" restoration.ts \"evidence/*.mjs\" \"host/*.test.mjs\" \"test/*.mjs\" \"public/*.js\" \"site/worker/*.js\" \"host/api/*.mjs\"",
+    "lint": "biome lint --diagnostic-level=error *.mjs restoration.ts evidence/*.mjs host/*.test.mjs test/*.mjs public/*.js site/worker/*.js host/api/*.mjs",
     "check": "npm run typecheck && npm run format && npm run lint && npm test"
   },
   "dependencies": {

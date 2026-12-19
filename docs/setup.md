@@ -12,10 +12,11 @@ The local server binds to IPv4 loopback. Use the printed `mando-gym.localhost` U
 
 ## Check a fresh checkout
 
-Run from the repository root after installing dependencies. The browser test needs Chromium. All checks use fixtures and incur no provider charges.
+Run from the repository root after installing dependencies. The browser test needs Chromium. The test suite uses offline services and checks the [archived GMS evidence](../evidence). No checks incur provider charges. Install the hosted dependencies with `npm ci --prefix host --ignore-scripts` before running the full suite.
 
 | Command | Scope |
 | --- | --- |
+| `npm run evidence` | Checks six redacted GMS exports and the separate collection readbacks without network access |
 | `npm run test:e2e` | [Chrome walkthrough](../test/local.e2e.mjs) with simulated model responses, Workday screens and SOAP. Includes shutdown, history and JSON trace export |
 | `npm run check` | TypeScript, formatting, lint, application tests, hosted session tests and Worker build |
 
@@ -27,6 +28,12 @@ Use a private browser profile and a dedicated implementation account with only t
 **Keep changes** is the default. For supported writes the runner reads the collection before its first tracked write and again at task end. **First observed** means earlier actions preceded tracking. For comparisons, select **Reset after run** and follow the [recovery guide](restoration.md).
 
 The [meter](../meter.mjs) estimates USD from provider-reported token usage. Missing usage produces partial or unpriced runs. Hosting is excluded. Agent time includes tools and excludes setup, reviewer waits and cleanup. Compare actor costs separately from metered recovery. Set spending limits with the provider.
+
+## Hosted sign-in boundary
+
+Workday credentials pass through the HTTPS Worker to a private browser VM. The runner validates the tenant and identity URL, checks form destinations and freezes a masked preview before autofill. The agent starts after Home is detected. The VM uses the login for Web Services. Model providers can see post-login screens and tool output. The hosting operator controls the Worker and VM code and must be trusted. Use local mode if you cannot grant that trust.
+
+Use a dedicated HTTPS hostname for shared deployments. Confirm domain ownership, TLS, the unauthenticated 403 checks in the [hosting guide](../host/README.md), and sign-in on disposable records before inviting users. A new origin has its own cookies and storage. Never copy credentials or replay data through URLs to migrate profiles.
 
 ## Data retention
 

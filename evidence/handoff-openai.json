@@ -1,0 +1,169 @@
+{
+  "exportSHA256": "1f2b9d4142bfc9125e9b330c6db4dd628ac5acd8a3400e78730af4a951dfa748",
+  "model": "gpt-6.3-astra",
+  "taskSHA256": "d485be0f308c9b83478912659f9664c4cb268a5a4f3086ec6a9e6d081af126f0",
+  "estimatedUSD": 0.25732079999999996,
+  "baseline": "9694e9b3ae40eed3f9dbb695e77b360119bc3c7845f2e24eb1a3182201f503c1",
+  "final": "9694e9b3ae40eed3f9dbb695e77b360119bc3c7845f2e24eb1a3182201f503c1",
+  "status": "reviewed",
+  "journal": [
+    {
+      "phase": "forward",
+      "source": "Human_Resources.Get_Job_Families",
+      "operation": "Human_Resources.Put_Job_Family",
+      "target": "0e0eb1fc2c68a239ef44b8428d4c310d0205a7969949e397d63cf41bad2bca04",
+      "status": "verified",
+      "before": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29",
+      "after": "43fc671ddc4e92c93f4cb636875ec7b0584a2feaf03cd637499fa6eaee690d43"
+    },
+    {
+      "phase": "restore",
+      "source": "Human_Resources.Get_Job_Families",
+      "operation": "Human_Resources.Put_Job_Family",
+      "target": "0e0eb1fc2c68a239ef44b8428d4c310d0205a7969949e397d63cf41bad2bca04",
+      "status": "verified",
+      "before": "43fc671ddc4e92c93f4cb636875ec7b0584a2feaf03cd637499fa6eaee690d43",
+      "after": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29"
+    }
+  ],
+  "instructionsSHA256": "7f0b8834d5dd38ebf52ffe28f8df130c104e2cfaffd88938a3c4d63947324027",
+  "change": "Name",
+  "start": 1797718521596,
+  "end": 1797718613930,
+  "agentStart": 1797718536728,
+  "agentEnd": 1797718591671,
+  "agentWait": 0,
+  "setupWait": 0,
+  "waitMs": 19977,
+  "usage": {
+    "responses": 15,
+    "missing": 0,
+    "tokens": [
+      45,
+      823,
+      118552,
+      17662,
+      0
+    ],
+    "rates": [
+      8,
+      40,
+      0.4,
+      10,
+      20
+    ]
+  },
+  "approvals": [
+    "cleanup"
+  ],
+  "steps": [
+    {
+      "type": "code",
+      "at": 1797718539976,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797718542950,
+      "operations": [
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797718547465,
+      "operations": [
+        "Get_Job_Families",
+        "Put_Job_Family",
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "click",
+      "at": 1797718552067
+    },
+    {
+      "type": "click",
+      "at": 1797718557548
+    },
+    {
+      "type": "wait",
+      "at": 1797718557992
+    },
+    {
+      "type": "click",
+      "at": 1797718561727
+    },
+    {
+      "type": "wait",
+      "at": 1797718562901
+    },
+    {
+      "type": "click",
+      "at": 1797718567567
+    },
+    {
+      "type": "click",
+      "at": 1797718568020
+    },
+    {
+      "type": "wait",
+      "at": 1797718568340
+    },
+    {
+      "type": "scroll",
+      "at": 1797718569527
+    },
+    {
+      "type": "observe",
+      "at": 1797718570001
+    },
+    {
+      "type": "scroll",
+      "at": 1797718572320
+    },
+    {
+      "type": "click",
+      "at": 1797718572836
+    },
+    {
+      "type": "wait",
+      "at": 1797718573119
+    },
+    {
+      "type": "click",
+      "at": 1797718576505
+    },
+    {
+      "type": "wait",
+      "at": 1797718576942
+    },
+    {
+      "type": "scroll",
+      "at": 1797718578246
+    },
+    {
+      "type": "scroll",
+      "at": 1797718581259
+    },
+    {
+      "type": "scroll",
+      "at": 1797718584334
+    },
+    {
+      "type": "scroll",
+      "at": 1797718587635
+    },
+    {
+      "type": "move",
+      "at": 1797718588111
+    },
+    {
+      "type": "reset",
+      "at": 1797718592550
+    }
+  ]
+}

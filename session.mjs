@@ -1,21 +1,22 @@
 // Transient Workday form filling. Only the browser runner imports this module.
 // The model driver receives an authenticated page, never the sign-in details.
 import { openGateway, ready, requireThat, GymError, tenant } from './browser.mjs'
-import { createDecipheriv } from 'node:crypto'
 
-// A sealed connection is valid only for the account that completed GMS sign-in.
-// Pass regular provider keys through unchanged.
-export function providerKey(value, model, account, secret) {
+// Check the same binding again at task start. Never send ordinary provider keys to the issuer.
+export async function providerKey(value, model, account, issuer) {
   if (!value?.startsWith('gym1.')) return value
   try {
-    if (!account || !secret) throw Error()
-    const packet = Buffer.from(value.slice(5), 'base64url')
-    const cipher = createDecipheriv('aes-256-gcm', Buffer.from(secret, 'base64url'), packet.subarray(0, 12))
-    cipher.setAAD(Buffer.from(JSON.stringify([account.tenant, account.user, model])))
-    cipher.setAuthTag(packet.subarray(-16))
-    const plain = Buffer.concat([cipher.update(packet.subarray(12, -16)), cipher.final()])
-    const { key, expires } = JSON.parse(plain.toString())
-    if (!Number.isSafeInteger(expires) || expires <= Date.now() || !/^[!-~]{12,1024}$/.test(key)) throw Error()
+    if (!account || !issuer?.url || !issuer.ticket) throw Error()
+    const response = await fetch(issuer.url, {
+      method: 'POST',
+      redirect: 'error',
+      headers: { Authorization: 'Bearer ' + issuer.ticket, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hash: issuer.hash, tenant: account.tenant, user: account.user, value, model }),
+      signal: AbortSignal.timeout(15000),
+    })
+    if (!response.ok) throw Error()
+    const { key } = await response.json()
+    if (typeof key !== 'string' || !/^[!-~]{12,1024}$/.test(key)) throw Error()
     return key
   } catch {
     throw new GymError('Cannot open this connection. Check the signed-in account or replace the expired key.')
@@ -69,9 +70,23 @@ export async function signIn(page, { user, password } = {}) {
       'Workday login controls changed. No password submitted.',
     )
     verify()
+    const safeForm = (control) =>
+      control.evaluate((element) => {
+        const target = element.getAttribute('formaction') ?? element.form?.getAttribute('action')
+        return !target || new URL(target, document.baseURI).origin === location.origin
+      })
+    const verifyForm = async () =>
+      requireThat(
+        (await safeForm(submit)) && (await safeForm(field)),
+        'Unexpected Workday form destination. No password submitted.',
+      )
+    await verifyForm()
+    verify()
     await username.fill(user.trim())
     verify()
     await field.fill(password)
+    verify()
+    await verifyForm()
     verify()
     // Home may redirect to the shared impl host. Keep only the verified identity hostname.
     const identityHost = new URL(page.url()).hostname

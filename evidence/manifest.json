@@ -1,0 +1,9 @@
+{
+  "calendar-claude": "1622d16fb37d7eefab371a3e0eae5ed34ac5d17559894138e2cd3e36f69f990b",
+  "calendar-openai": "3a716a56f7ccef797acac990638a77206c03704402340f280f9b0ae821981d42",
+  "handoff-claude": "976c9d0f62bff41446311e17a70aaaccf952624d2d7903923bfb2b8e56afb552",
+  "handoff-gemini": "b6b310b9d2da3ece37ff1ca3f849be929751e08b64a8518950250865e45e124d",
+  "handoff-openai": "e02920ac8bcafaece1211d4e26aa1bcc7413cac4e7544fb2a3804c111d246766",
+  "readbacks": "b5af6f4aa99b8bcf5f339b9f4da70b610058015909e0b3553763bba4f21f1ffb",
+  "repeat-openai": "f699ef0eba21886b815c18d1aae84f228cf39e747789af9075aaf52ca1717ba2"
+}

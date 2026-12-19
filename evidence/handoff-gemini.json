@@ -1,0 +1,231 @@
+{
+  "exportSHA256": "c048cc2a550b2776276775e8875a9d11ebdb4411f4ce9e2c00eaf58fbb09273e",
+  "model": "gemini-4-neon",
+  "taskSHA256": "d485be0f308c9b83478912659f9664c4cb268a5a4f3086ec6a9e6d081af126f0",
+  "estimatedUSD": 0.5181517500000001,
+  "baseline": "9694e9b3ae40eed3f9dbb695e77b360119bc3c7845f2e24eb1a3182201f503c1",
+  "final": "9694e9b3ae40eed3f9dbb695e77b360119bc3c7845f2e24eb1a3182201f503c1",
+  "status": "reviewed",
+  "journal": [
+    {
+      "phase": "forward",
+      "source": "Human_Resources.Get_Job_Families",
+      "operation": "Human_Resources.Put_Job_Family",
+      "target": "0e0eb1fc2c68a239ef44b8428d4c310d0205a7969949e397d63cf41bad2bca04",
+      "status": "verified",
+      "before": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29",
+      "after": "43fc671ddc4e92c93f4cb636875ec7b0584a2feaf03cd637499fa6eaee690d43"
+    },
+    {
+      "phase": "restore",
+      "source": "Human_Resources.Get_Job_Families",
+      "operation": "Human_Resources.Put_Job_Family",
+      "target": "0e0eb1fc2c68a239ef44b8428d4c310d0205a7969949e397d63cf41bad2bca04",
+      "status": "verified",
+      "before": "43fc671ddc4e92c93f4cb636875ec7b0584a2feaf03cd637499fa6eaee690d43",
+      "after": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29"
+    }
+  ],
+  "instructionsSHA256": "7f0b8834d5dd38ebf52ffe28f8df130c104e2cfaffd88938a3c4d63947324027",
+  "change": "Name",
+  "start": 1797716438363,
+  "end": 1797716796744,
+  "agentStart": 1797716446666,
+  "agentEnd": 1797716766416,
+  "agentWait": 26160,
+  "setupWait": 0,
+  "waitMs": 53962,
+  "usage": {
+    "responses": 32,
+    "missing": 0,
+    "tokens": [
+      97901,
+      9058,
+      590525,
+      0,
+      0
+    ],
+    "rates": [
+      3,
+      15,
+      0.15,
+      0,
+      0
+    ]
+  },
+  "approvals": [
+    "task",
+    "cleanup"
+  ],
+  "steps": [
+    {
+      "type": "code",
+      "at": 1797716453882,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797716459095,
+      "operations": [
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797716463807,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797716469853,
+      "operations": [
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797716477947,
+      "operations": [
+        "Get_Job_Family_Groups",
+        "Get_Job_Families"
+      ],
+      "error": true
+    },
+    {
+      "type": "code",
+      "at": 1797716485834,
+      "operations": [
+        "Get_Job_Family_Groups",
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797716494803,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "observe",
+      "at": 1797716515004
+    },
+    {
+      "type": "code",
+      "at": 1797716542590,
+      "operations": [
+        "Put_Job_Family",
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "click",
+      "at": 1797716552602
+    },
+    {
+      "type": "wait",
+      "at": 1797716558233
+    },
+    {
+      "type": "click",
+      "at": 1797716570837
+    },
+    {
+      "type": "scroll",
+      "at": 1797716579260
+    },
+    {
+      "type": "move",
+      "at": 1797716585289
+    },
+    {
+      "type": "click",
+      "at": 1797716591949
+    },
+    {
+      "type": "click",
+      "at": 1797716602643
+    },
+    {
+      "type": "click",
+      "at": 1797716609207
+    },
+    {
+      "type": "click",
+      "at": 1797716614963
+    },
+    {
+      "type": "click",
+      "at": 1797716624397
+    },
+    {
+      "type": "scroll",
+      "at": 1797716631453
+    },
+    {
+      "type": "scroll",
+      "at": 1797716636202
+    },
+    {
+      "type": "click",
+      "at": 1797716648363
+    },
+    {
+      "type": "click",
+      "at": 1797716654758
+    },
+    {
+      "type": "click",
+      "at": 1797716661695
+    },
+    {
+      "type": "click",
+      "at": 1797716671618
+    },
+    {
+      "type": "click",
+      "at": 1797716685365
+    },
+    {
+      "type": "scroll",
+      "at": 1797716697472
+    },
+    {
+      "type": "click",
+      "at": 1797716712184
+    },
+    {
+      "type": "click",
+      "at": 1797716718137
+    },
+    {
+      "type": "click",
+      "at": 1797716730973
+    },
+    {
+      "type": "click",
+      "at": 1797716739599
+    },
+    {
+      "type": "code",
+      "at": 1797716757408,
+      "operations": [
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "observe",
+      "at": 1797716766416
+    },
+    {
+      "type": "reset",
+      "at": 1797716767573
+    }
+  ]
+}
