@@ -201,7 +201,7 @@ async function route(req,env) {
   const hash=await digest(id)
   const session=await env.DB.prepare('SELECT endpoint,expires,runner FROM browser_session WHERE hash=? AND expires>?').bind(hash,Date.now()).first()
   if(!session?.endpoint)return expired()
-  const current=req.headers.get('X-Gym-Replay')==='7'
+  const current=req.headers.get('X-Gym-Replay')==='8'
   if((path==='/start'||path==='/regrade') && !current)return fail('Refresh the gym before starting another run.',409)
   if(path==='/start' && !session.runner)return fail('End this older browser in Connections, then run the task again.',409)
   if(path==='/end'){
@@ -212,14 +212,14 @@ async function route(req,env) {
     return json({ended:true,stopped:true},200,cookie('',0))
   }
   if(path==='/session')return json({expires:session.expires})
-  if(Number(req.headers.get('Content-Length'))>20000)return fail('Request too large.',413)
+  if(Number(req.headers.get('Content-Length'))>(path==='/regrade'?262144:20000))return fail('Request too large.',413)
   let connection
   if (path==='/signin' || path==='/key') {
     try {connection=await credential(req,path)}
     catch {return fail('Could not unlock this saved connection. Enter it again.')}
   }
   // Old runners must reject new starts, even if a visitor bypasses the UI version check.
-  const res=await fetch(session.endpoint+(path==='/start'?'/start/7':path),{
+  const res=await fetch(session.endpoint+(path==='/start'?'/start/8':path),{
     method:req.method,redirect:'manual',headers:{Authorization:'Bearer '+id,'Content-Type':'application/json'},
     duplex:'half',body:frame?undefined:connection?.body ?? req.body
   })

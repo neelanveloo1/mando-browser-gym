@@ -34,7 +34,7 @@ globalThis.fetch = async (url, init) => {
   }
   const hash=new URL(url).hostname.split('.')[0]
   assert(launches.has(hash))
-  if(url.includes('/start'))return Response.json({compatible:url.endsWith('/start/7')})
+  if(url.includes('/start'))return Response.json({compatible:url.endsWith('/start/8')})
   if (url.endsWith('/signin') || url.endsWith('/key')) {
     const value = JSON.parse(init.body)
     assert(!init.headers.Cookie && !value.sealed && !value.remember)
@@ -69,12 +69,12 @@ assert.notEqual(first,second)
 const oldTab=await (await post('/state',first)).json()
 assert.equal((await post('/start',first)).status,409)
 const launch=await worker.fetch(new Request(origin+'/start',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'7'},body:'{}'}),env)
+  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'8'},body:'{}'}),env)
 assert((await launch.json()).compatible)
 assert.deepEqual(oldTab.runs,[{id:'normal'}])
 assert(!oldTab.supportsReset)
 const modern=await (await worker.fetch(new Request(origin+'/state',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'7'},body:'{}'}),env)).json()
+  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'8'},body:'{}'}),env)).json()
 assert.equal(modern.runs[1].reset.status,'verified')
 assert(modern.supportsReset)
 const [one,two]=runners, tenant='a'.repeat(64), series='b'.repeat(64), fingerprint='c'.repeat(64)

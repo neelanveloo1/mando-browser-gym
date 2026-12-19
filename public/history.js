@@ -1,4 +1,4 @@
-import { archivedReset, snapshot } from './runs.js'
+import { archivedReset, snapshot, regrades } from './runs.js'
 // Only replay data crosses this boundary. Never store /state, credentials or sign-in previews.
 const saved = new Map(),
   inflight = new Map(),
@@ -73,14 +73,20 @@ export function frame(r, i) {
   inflight.set(key, work)
   return work
 }
-async function record(r) {
+async function record(r, next) {
+  function append(prior) {
+    next.previous = regrades(prior).map(({ previous, ...v }) => v)
+    r.regrade = next
+  }
+  if (next && !available) append(r)
   if (available)
     await write((runs) => {
       const prior = runs.get(r.id)
       prior.onsuccess = () => {
         // Another tab may have graded the run while this one was copying frames.
         if ((prior.result?.review?.at || 0) > (r.review?.at || 0)) r.review = prior.result.review
-        if (prior.result?.regrade) r.regrade = prior.result.regrade
+        if (next) append(prior.result || r)
+        else if (prior.result?.regrade) r.regrade = prior.result.regrade
         runs.put(r)
       }
     })
@@ -137,5 +143,5 @@ export async function grade(r, review, regrade) {
   await copying.get(r.id)
   const existing = available ? saved.get(r.id) : snapshot(r)
   if (!existing || (available && r.end !== existing.end)) throw Error('Replay is still saving. Try again.')
-  await record(regrade ? { ...existing, regrade } : { ...existing, review })
+  await record(regrade ? { ...existing, regrade: r.regrade } : { ...existing, review }, regrade)
 }

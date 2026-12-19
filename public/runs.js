@@ -41,11 +41,12 @@ export function timing(r, now = Date.now()) {
 export function workspace(state, known, hash) {
   return known || state.workday === 'Ready' || state.runs.length > 0 || ['#runs', '#new'].includes(hash)
 }
+export const regrades = (r) => (r.regrade ? [...(r.regrade.previous || []), r.regrade] : [])
 export function costsFor(attempts, settled = () => false) {
   return {
     api: attempts.filter((r) => !isCodex(r) && !settled(r)),
     codex: attempts.filter((r) => isCodex(r) && priced(r)),
-    checks: attempts.flatMap((r) => [r.evaluation, r.regrade]).filter(Boolean),
+    checks: attempts.flatMap((r) => [r.evaluation, ...regrades(r)]).filter(Boolean),
   }
 }
 // Older tabs can save a script's receipts without its summary counters.
@@ -103,6 +104,7 @@ export function snapshot(run) {
         'model',
         'version',
         'checks',
+        'claims',
         'criteria',
         'steps',
         'meter',

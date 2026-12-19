@@ -188,10 +188,12 @@ test(
     assert.equal(await tab.getAttribute('#pass', 'aria-pressed'), 'true')
     await tab.click('#regrade')
     await tab.getByText('Replay regrade · Satisfied').waitFor()
+    assert.match(await tab.innerText('#checks'), /Matches the stored training type/)
     await tab.reload()
     await tab.getByText('Replay regrade · Satisfied').waitFor()
     assert.equal(await tab.getAttribute('#pass', 'aria-pressed'), 'true')
-    assert.match(await tab.innerText('#runCost'), /Regrade \$0\.30/)
+    assert.match(await tab.innerText('#runCost'), /Regrade \$0\.36/)
+    assert.match(await tab.innerText('#checks'), /Answer claims/)
     assert.deepEqual(errors, [])
   },
 )

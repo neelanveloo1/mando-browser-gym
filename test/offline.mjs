@@ -74,6 +74,24 @@ if (process.env.GYM_SESSION_HASH) {
       })
     const { messages } = JSON.parse(init.body)
     const first = messages[0].content[0].text
+    if (first.startsWith('Verify the anonymous')) {
+      assert.match(first, /Changed the training type to Onboarding/)
+      assert.doesNotMatch(first, /Claude|Anthropic|Opus/i)
+      return reply({
+        type: 'text',
+        text: JSON.stringify({
+          presentation: [],
+          claims: [
+            {
+              excerpt: 'Changed the training type to Onboarding',
+              check: 1,
+              verdict: 'pass',
+              reason: 'Matches the stored training type.',
+            },
+          ],
+        }),
+      })
+    }
     if (first.startsWith('Define concise'))
       return reply({ type: 'text', text: '[{"criterion":"Check the current name"}]' })
     if (first.startsWith('Inspect Workday')) {

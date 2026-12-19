@@ -135,7 +135,7 @@ async function action(path, data) {
       return {
         hosted: !process.send,
         ending,
-        runnerVersion: 7,
+        runnerVersion: 8,
         oauth: !!session?.workday?.hasOAuth(),
         supportsReset: !!checkpointURL && !!runner,
         autoReset: !!checkpointURL && !!runner,
@@ -193,7 +193,8 @@ async function action(path, data) {
         const signal = AbortSignal.timeout(120000)
         const evidence = await replayEvidence(data, session.workday, signal)
         const id = JSON.stringify([tenant, task, judge, fingerprint])
-        const run = { task }
+        requireThat(typeof data.result === 'string', 'Missing archived response. Refresh the gym.')
+        const run = { task, result: data.result }
         await evaluate(run, judge, keys.get(judge), null, evidence.read, evidence, signal, rubrics.get(id))
         if (run.evaluation.criteria) rubrics.set(id, run.evaluation.criteria)
         return { evaluation: run.evaluation }
@@ -201,7 +202,7 @@ async function action(path, data) {
         opening = false
       }
     }
-    case '/start/7':
+    case '/start/8':
       // Never silently give an older tab more authority than its controls advertise.
       requireThat(
         !data.practice && !Object.hasOwn(data, 'explore'),
@@ -268,7 +269,7 @@ const server = http.createServer(async (req, res) => {
     let body = ''
     for await (const chunk of req.setEncoding('utf8')) {
       body += chunk
-      requireThat(body.length < 16384, 'Request too long.')
+      requireThat(body.length < (path === '/regrade' ? 262144 : 16384), 'Request too long.')
     }
     const data = JSON.parse(body)
     body = ''

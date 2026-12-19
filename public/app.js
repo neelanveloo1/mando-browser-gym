@@ -171,7 +171,7 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     $('baseline').showModal()
     return liveView()
   }
-  if (state.runnerVersion !== 7)
+  if (state.runnerVersion !== 8)
     return notice('End the older browser in Connections and start a new session to run this task.')
   const mode = $('judge').value
   const judge = mode === 'same' ? model : mode
@@ -201,7 +201,7 @@ const buttons = {
     const r = current()
     const { tenant, task, reset } = r
     const judge = r.evaluation.model
-    if (running() || r.regrade) return notice('Finish the current run first.')
+    if (running()) return notice('Finish the current run first.')
     const edits = r.steps
       .slice(0, reset.taskSteps)
       .filter((s) => s.confirmed)
@@ -228,12 +228,13 @@ const buttons = {
         await refresh()
       }
       if (state.tenant !== tenant) throw Error('Switch to the original tenant in Connections.')
-      if (state.runnerVersion !== 7) throw Error('End the older browser in Connections and retry.')
+      if (state.runnerVersion !== 8) throw Error('End the older browser in Connections and retry.')
       if (!state.connected.includes(judge)) await submit(judge, { model: judge })
       b.textContent = 'Regrading saved edits…'
       const { evaluation } = await api('regrade', {
         tenant,
         task,
+        result: r.result || '',
         judge,
         edits,
         resources: reset.resources,
