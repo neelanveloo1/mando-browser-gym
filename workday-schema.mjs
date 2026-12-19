@@ -122,7 +122,16 @@ function indexPairs(service, schema) {
       (k) => k.endsWith('_Reference') && base(response[k]) === base(def[ref]) && !response[k].includes('[]'),
     )
     const receipt = receipts.length === 1 ? receipts[0] : ref
-    const plan = { read, write, ref, receipt, type, data, include: flags, paged: !!request.Response_Filter?.fields?.Page }
+    const plan = {
+      read,
+      write,
+      ref,
+      receipt,
+      type,
+      data,
+      include: flags,
+      paged: !!request.Response_Filter?.fields?.Page,
+    }
     byName.set(put, plan)
     byName.set(get, byName.has(get) ? null : plan)
   }
@@ -139,6 +148,7 @@ export const xml = (value) =>
   String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 const object = (v) => v && typeof v === 'object' && !Array.isArray(v)
 function scalar(v) {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: XML 1.0 excludes these bytes.
   if (!['string', 'number', 'boolean'].includes(typeof v) || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v)) throw Error()
   return xml(v)
 }

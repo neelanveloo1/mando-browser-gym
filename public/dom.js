@@ -25,7 +25,9 @@ function notice(text) {
   if (parent !== box.parentNode) parent.append(box)
   box.hidden = false
   clearTimeout(timer)
-  timer = setTimeout(() => (box.hidden = true), 3900)
+  timer = setTimeout(() => {
+    box.hidden = true
+  }, 3900)
 }
 
 export function enter(el, duration) {

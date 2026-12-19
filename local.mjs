@@ -59,8 +59,8 @@ const server = http.createServer(async (req, res) => {
     const chunks = []
     let size = 0
     for await (const chunk of req) {
-      if ((size += chunk.length) > (['/start', '/regrade'].includes(req.url) ? 262144 : 20000))
-        return res.writeHead(413).end()
+      size += chunk.length
+      if (size > 20000) return res.writeHead(413).end()
       chunks.push(chunk)
     }
     const request = new Request('http://' + host + req.url, {

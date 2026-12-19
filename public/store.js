@@ -39,7 +39,7 @@ export async function api(path, data = {}, retryState = true) {
   const res = await fetch('/' + path, {
     method: 'POST',
     body: JSON.stringify(data),
-    headers: { 'Content-Type': 'application/json', 'X-Gym-Replay': '10' },
+    headers: { 'Content-Type': 'application/json', 'X-Gym-Replay': '11' },
   })
   const value = await res.json()
   if (value.expired && path === 'state' && retryState) return api('state', {}, false)
@@ -90,15 +90,9 @@ export async function loadState() {
   const seq = ++serial
   const live = state?.runs.filter((r) => !r.archived && r.frame) || []
   const frames = Object.fromEntries(live.map((r) => [r.id, r.frame]))
-  const packets = Object.fromEntries(live.filter(r=>r.experiment?.packet).map(r=>[r.id,r.experiment.packet.digest]))
-  const next = await api('state', { frames, packets, present: typeof document !== 'undefined' && document.hasFocus() })
+  const next = await api('state', { frames, present: typeof document !== 'undefined' && document.hasFocus() })
   if (seq !== serial) return
   for (const r of next.runs) {
-    if (r.experiment?.cached) {
-      const packet = findRun(r.id)?.experiment?.packet
-      if (packet?.digest === r.experiment.cached) r.experiment.packet = packet
-      delete r.experiment.cached
-    }
     if (r.from) r.steps = findRun(r.id).steps.slice(0, r.from).concat(r.steps)
   }
   if (state?.expires && !next.expires) {
@@ -131,10 +125,4 @@ export async function saveReview(r, draft) {
   await recordings.grade(r, review)
   const run = findRun(r.id)
   if (run) run.review = review
-}
-
-export async function saveRegrade(r, evaluation) {
-  await recordings.grade(r, null, evaluation)
-  const run = findRun(r.id)
-  if (run) run.regrade = evaluation
 }

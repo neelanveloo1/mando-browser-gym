@@ -72,16 +72,6 @@ if (process.env.GYM_SESSION_HASH) {
         <Response_Data><Organization><Organization_Reference Descriptor="Test"/></Organization></Response_Data>
         </Get_Organizations_Response></Body></Envelope>`)
     }
-    if (url === 'https://generativelanguage.googleapis.com/v1beta/interactions') {
-      const prompt = JSON.parse(init.body).input[0].text
-      const text = prompt.startsWith('Independently')
-        ? '[{"verdict":"unknown","reason":"Computed"},{"verdict":"unknown","reason":"Missing selection"}]'
-        : '{"presentation":[],"claims":[]}'
-      return Response.json({
-        usage: { total_input_tokens: 1000, total_output_tokens: 100 },
-        steps: [{ type: 'model_output', content: [{ type: 'text', text }] }],
-      })
-    }
     assert.equal(url, 'https://api.anthropic.com/v1/messages')
     assert.equal(init.headers['x-api-key'], 'fixture-only-key')
     assert.doesNotMatch(init.body, /fixture-password|fixture-only-key/)
@@ -93,65 +83,6 @@ if (process.env.GYM_SESSION_HASH) {
       })
     const { messages } = JSON.parse(init.body)
     const first = messages[0].content[0].text
-    if (first.startsWith('Verify the anonymous')) {
-      if (first.includes('Verified blue after reload'))
-        return reply({ type: 'text', text: '{"presentation":[],"claims":[]}' })
-      assert.match(first, /Changed the training type to Onboarding/)
-      assert.doesNotMatch(first, /Claude|Anthropic|Opus/i)
-      return reply({
-        type: 'text',
-        text: JSON.stringify({
-          presentation: [],
-          claims: [
-            {
-              excerpt: 'Changed the training type to Onboarding',
-              check: 1,
-              verdict: 'pass',
-              reason: 'Matches the stored training type.',
-            },
-          ],
-        }),
-      })
-    }
-    const rename = first.includes('Rename Orientation')
-    if (rename && first.startsWith('Define concise'))
-      return reply({ type: 'text', text: '[{"criterion":"Rename","target":"Orientation","equals":"Onboarding"},{"criterion":"Reads clearly"}]' })
-    if (first.startsWith('Define concise'))
-      return reply({ type: 'text', text: '[{"criterion":"Check the current name"}]' })
-    if (first.startsWith('Inspect Workday')) {
-      if (messages.length === 1)
-        return reply({
-          type: 'tool_use',
-          name: 'workday_code',
-          id: 'before',
-          input: { code: 'return workday.call("Get_Training_Types")' },
-        })
-      const mapping = { resources: ['Get_Training_Types'], field: ['data', 'Training_Type_Name'] }
-      return reply({ type: 'text', text: JSON.stringify(rename ? [mapping, mapping] : [mapping]) })
-    }
-    if (first.startsWith('Independently check')) {
-      assert(!JSON.parse(init.body).tools.some((t) => t.type?.startsWith('computer')))
-      if (messages.length === 1)
-        return reply({
-          type: 'tool_use',
-          id: 'proof',
-          name: 'workday_code',
-          input: { code: 'return workday.call("Changes")' },
-        })
-      return reply({
-        type: 'text',
-        text: JSON.stringify([
-          ...(rename ? [{ verdict: 'unknown', reason: 'Computed' }] : []),
-          {
-            verdict: 'pass',
-            reason: 'Observed in data',
-            read: 1,
-            path: [0, 'data', 'Training_Type_Name'],
-            quote: 'Onboarding',
-          },
-        ]),
-      })
-    }
     const theme = () => page.locator('#current').innerText()
     const click = (id, x) =>
       reply({ type: 'tool_use', toolset_name: 'computer', name: 'left_click', id, input: { coordinate: [x, 165] } })

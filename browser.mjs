@@ -86,7 +86,10 @@ export async function returnHome(page) {
 
 function tenantGateway(u) {
   return (
-    u.protocol === 'https:' && !u.port && !u.username && !u.password &&
+    u.protocol === 'https:' &&
+    !u.port &&
+    !u.username &&
+    !u.password &&
     /^(?:wd\d+-)?impl(?:-identity)?\.workday\.com$/.test(u.hostname) &&
     u.pathname.startsWith('/wday/authgwy/' + tenant + '/')
   )
@@ -293,6 +296,7 @@ export async function describe(page, a) {
               : 'Click ') + label
       break
     case 'type':
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: reject control bytes before typing.
       requireThat(typeof a.text === 'string' && !/[\x00-\x08]/.test(a.text), 'Unsupported text input.')
       requireThat(info.editable, 'The model tried to type outside a text field.')
       action = 'Type “' + a.text + '”'

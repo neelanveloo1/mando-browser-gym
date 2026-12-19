@@ -1,7 +1,7 @@
 import { resetPlan, resolve, search } from '../workday-schema.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { snapshot, beginReset, digest, replayEvidence, recordChanges } from '../reset.mjs'
+import { snapshot, beginReset, digest, recordChanges } from '../reset.mjs'
 import { sameTask, snapshot as archive } from '../public/runs.js'
 
 const signal = new AbortController().signal
@@ -355,27 +355,6 @@ test('an operation without a schema inverse needs its own checkpoint and one rev
   assert.equal(r.reset.status, 'reviewed')
 })
 
-test('archived grading reads only the matching baseline and never dispatches a recorded write', async () => {
-  const plan = resetPlan('Put_Job_Family')
-  const read = async (name) => {
-    assert.equal(name, plan.read)
-    return page(item('job', 'Original'))
-  }
-  const before = await snapshot(plan, read, signal)
-  const body = { [plan.ref]: { type: 'WID', id: 'job' }, [plan.data]: { Name: 'Updated' } }
-  const data = {
-    resources: [plan.read],
-    fingerprint: digest([[plan.read, before.fingerprint]]),
-    edits: [{ operation: plan.write, body, wid: 'job' }],
-  }
-  const replay = await replayEvidence(data, read, signal)
-  assert.equal(replay.baseline()[plan.read].records[0].data.Name, 'Original')
-  assert.equal((await replay.changes(signal))[plan.read].changed[0].after.data.Name, 'Updated')
-  await assert.rejects(replayEvidence({ ...data, fingerprint: 'wrong' }, read, signal), /changed/)
-  data.edits[0].wid = 'different'
-  await assert.rejects(replayEvidence(data, read, signal), /manual review/)
-})
-
 test('a baseline is detached from API data and rejects incomplete identities and redactions', async () => {
   const row = item('unique', 'Initial')
   const read = (payload) => snapshot(resetPlan('Put_Training_Type'), async () => payload, signal)
@@ -397,11 +376,8 @@ test('declared resources are pinned before billing and browser recovery waits fo
   const resource = resetPlan('Put_Job_Family').read
   const r = { ...request, reset: {}, steps: [] }
   const read = async () => page(group)
-  const c = await beginReset(r, read, async () => ({ resources: [] }), signal, { resources: [resource] })
-  assert.deepEqual(Object.keys(c.baseline()), [resource])
-  const copy = c.baseline()
-  copy[resource].records.pop()
-  assert.equal(c.baseline()[resource].records.length, 1)
+  await beginReset(r, read, async () => ({ resources: [] }), signal, { resources: [resource] })
+  assert.deepEqual(r.reset.resources, [resource])
   const ops = []
   const checkpoint = async ({ op, resource: name }) => {
     ops.push(op)
@@ -525,21 +501,6 @@ test('reverting a confirmed edit behind the runner is external drift even if it 
   assert(!f.calls.includes('verified'))
 })
 
-test('cleanup rejects a different result from the state presented to the evaluator', async () => {
-  const row = item('job', 'Original')
-  const run = { ...request, reset: {}, steps: [] }
-  const c = await beginReset(
-    run,
-    async () => page(row),
-    async () => ({ resources: [resetPlan('Put_Job_Family').read] }),
-    signal,
-  )
-  row.data.Name = 'Seen by evaluator'
-  await c.changes(signal)
-  row.data.Name = 'Original'
-  await assert.rejects(c.restore({ signal }), /changed/)
-})
-
 test('a reviewed write awaiting permission at shutdown never dispatches afterward', async () => {
   const start = Promise.withResolvers(),
     release = Promise.withResolvers()
@@ -572,31 +533,6 @@ test('a reviewed write awaiting permission at shutdown never dispatches afterwar
   release.resolve(true)
   await pending.catch(() => {})
   assert.equal(submissions, 0)
-})
-
-test('the assessment baseline contains only complete pre-action records, even after late discovery', async () => {
-  const r = { ...request, steps: [], reset: {} }
-  const source = resetPlan('Put_Job_Family').read
-  const late = resetPlan('Put_Compensation_Grade').read
-  const c = await beginReset(
-    r,
-    async (name) => page(name === source ? group : item('late', 'Later')),
-    async () => ({ resources: [] }),
-    signal,
-    { resources: [source] },
-  )
-  const baseline = c.baseline()
-  assert.equal(baseline[source].complete, true)
-  assert.equal(baseline[source].total, 1)
-  baseline[source].records[0].data.Name = 'Attempted tampering'
-  await c.markBrowser()
-  await c.capture({ read: late })
-  assert.deepEqual(Object.keys(c.baseline()), [source])
-  assert.equal(c.baseline()[source].records[0].data.Name, 'Existing group')
-  const after = {}
-  await c.changes(signal, after)
-  assert.equal(after[source].complete, true)
-  assert.notEqual(after[late].complete, true)
 })
 
 test('preflight independently reopens earlier records after capturing every requested resource', async () => {

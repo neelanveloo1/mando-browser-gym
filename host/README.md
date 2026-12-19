@@ -12,7 +12,7 @@ npm ci --prefix host --ignore-scripts
 npm test
 ```
 
-The build stages an explicit [file list](assets.mjs) under `host/runner/` and bundles the MCP and QuickJS dependencies into `runner/workday.mjs`. It also bundles the schema validator and typed evaluator into `runner/research.mjs`. Use Node 24 for the runner so it loads `restoration.ts` directly. Keep the checked-in `workday-schema.json.gz` beside that module in the runner. The hosted browser uses it for both reads and writes. Deploy the launcher before updating the UI. Older sessions must be ended before starting a run with the new tools. The public Worker at `site/dist/server/index.js` contains its own UI assets. Both outputs are ignored by Git. Rebuild before deploying either component. Do not deploy the repository root as a static site.
+The build stages an explicit [file list](assets.mjs) under `host/runner/` and bundles the MCP and QuickJS dependencies into `runner/workday.mjs`. Use Node 24 for the runner so it loads `restoration.ts` directly. Keep the checked-in `workday-schema.json.gz` beside that module in the runner. The hosted browser uses it for both reads and writes. Deploy the launcher before updating the UI. Older sessions must be ended before starting a run with the new tools. The public Worker at `site/dist/server/index.js` contains its own UI assets. Both outputs are ignored by Git. Rebuild before deploying either component. Do not deploy the repository root as a static site.
 
 ## 2. Create the Chrome image and launcher
 
@@ -61,7 +61,7 @@ New launches pause if credit is insufficient, the ledger is unavailable, or the 
 ## 5. Verify before sharing
 
 1. Open the Worker URL in a fresh browser profile. Inspect the response to the UI's same-origin `POST /state`. Expect `enabled: true`, `workday: "Connect"` and empty runs. If disabled, check the `paused` message and verify the bindings and launcher logs. A 403 on the credit lookup can mean the billing credential lacks permission.
-2. Follow the [GMS walkthrough](../README.md#run-against-gms) with synthetic tenant data. An authenticated session should show live frames, code and API results when used, and a priced replay when provider usage is available.
+2. Follow the [GMS walkthrough](../README.md#run-against-gms) with non-sensitive test records. An authenticated session should show live frames, code and API results when used, and a priced replay when provider usage is available.
 3. End the session. Confirm that the sandbox stopped and the saved replay still opens in the original profile. A 503 on launch can indicate expired snapshot, broker mismatch or deployment protection. Inspect the launcher phase without logging request bodies, cookies or headers.
 
 There is no lifetime, hourly, request-count or transfer quota in the gym. A running task can continue after its viewer disconnects. The runner renews in five-minute intervals while working or recently in use. Idle, unattended browsers expire when their current interval ends. Vercel [limits a Pro sandbox to 24 hours](https://vercel.com/kb/guide/vercel-sandbox-duration-and-persistence). Keep the tab open to record replay frames and respond to review requests. Vercel capacity, provider limits and Workday sign-in expiration can still interrupt work. Visitors provide their own Workday credentials and model keys.

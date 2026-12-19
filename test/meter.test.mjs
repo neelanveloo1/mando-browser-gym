@@ -27,6 +27,12 @@ test('Claude bills distinct input, cache reads and both cache write durations', 
   recordUsage(r, null)
   assert.equal(r.meter.missing, 1)
   assert.equal(r.meter.responses, 3)
+  assert.equal(r.meter.usage.length, 3)
+  assert.equal(r.meter.usage[2].missing, true)
+  assert.equal(
+    r.meter.usage.reduce((sum, x) => sum + (x.usd ?? 0), 0),
+    r.meter.usd,
+  )
   assert.equal(r.meter.output, 27)
   assert.equal(Math.round(r.meter.usd * 1e6), 1250)
 })
@@ -57,6 +63,12 @@ test('missing or inconsistent usage stays unpriced, never free', () => {
     recordUsage(r, u)
   assert.equal(r.meter.missing, 3)
   assert.equal(r.meter.responses, 3)
+  assert.equal(r.meter.usage.length, 3)
+  assert.equal(r.meter.usage[2].missing, true)
+  assert.equal(
+    r.meter.usage.reduce((sum, x) => sum + (x.usd ?? 0), 0),
+    r.meter.usd,
+  )
 })
 test('Claude preserves the full history beyond 16 screenshots and records every response', async (t) => {
   let turns = 0,
@@ -78,7 +90,9 @@ test('Claude preserves the full history beyond 16 screenshots and records every 
     signal: new AbortController().signal,
     png: () => Buffer.from(String(turns)),
     act: async () => {},
-    usage: (u) => (observed += u.input_tokens),
+    usage: (u) => {
+      observed += u.input_tokens
+    },
   }
   assert.equal(await agents.claude(env, 'test-fixture'), 'Done')
   assert.equal(previous.filter((m) => m.content[0].content?.[0]?.type === 'image').length, 22)

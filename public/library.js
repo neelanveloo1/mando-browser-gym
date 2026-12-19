@@ -1,5 +1,5 @@
 import { $, html, icon, logo, esc } from './dom.js'
-import { needsReview, calibration } from './runs.js'
+import { needsReview } from './runs.js'
 import { archive, findRun, recordingProblem, running, state } from './store.js'
 import { badge, count, names, namespace, stat, time } from './display.js'
 import { charge } from './ledger.js'
@@ -64,22 +64,6 @@ export function renderLibrary() {
     : 'Replays and grades stay in this browser profile. Clearing site data removes them.'
 
   $('runList').hidden = (!!live || composing) && !attempts.length
-  const stats = calibration(visible)
-  $('calibration').hidden = composing || !visible.some((r) => (r.regrade || r.evaluation)?.judges)
-  html(
-    $('calibration'),
-    `<summary>Judge calibration · human grades</summary>${
-      stats.length
-        ? stats
-            .map(
-              (s) => `<p><b>${esc(s.judge)}</b> judging ${esc(s.actor)}${s.self ? ' · same provider' : ''}</p>
-    <small>${s.match} agreed · ${s.falsePass} false passes · ${s.falseFail} false failures · ${s.unknown} inconclusive</small>`,
-            )
-            .join('')
-        : '<p>Grade a run to start comparing judges with human decisions.</p>'
-    }
-    <p>Latest assessment per visible run. A recorded contradiction counts as a failure. Missing evidence alone is inconclusive. Small samples cannot establish bias.</p>`,
-  )
   if (visible.length) {
     const headings =
       '<div class="runColumns mono"><span>Task</span><span>Model</span><span>Steps</span><span>Cost</span><span>Grade</span></div>'

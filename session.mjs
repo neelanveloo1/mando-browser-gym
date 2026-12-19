@@ -33,7 +33,8 @@ export async function signIn(page, { user, password } = {}) {
   if (await ready(page)) return
   try {
     if (!loginPage(page.url())) await openGateway(page)
-    const verify = () => requireThat(loginPage(page.url()), 'Workday did not show the expected GMS sign-in page. No password submitted.')
+    const verify = () =>
+      requireThat(loginPage(page.url()), 'Workday did not show the expected GMS sign-in page. No password submitted.')
     verify()
     const username = page
       .getByLabel('Username', { exact: true })

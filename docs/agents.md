@@ -14,13 +14,12 @@ Model ⇄ session runner ──┤                                    ├─ Wor
 | Which actions require approval? | [Run loop](../gym.mjs), [browser controls](../browser.mjs), [API policy](../workday.mjs) |
 | How does the runner identify a saved edit? | [Schema matching](../workday-schema.mjs), [receipts and readback](../reset.mjs) |
 | What survives the session? | [Replay storage](../public/history.js), [recorded fields](../public/runs.js) |
-| How is a result computed? | [Evidence binding](../research.mjs), [predicates](../core/predicates.ts), [scoring](../core/index.ts) |
 
 ## Context across steps
 
-OpenAI receives replayed inputs, Claude receives the message history and Gemini continues the previous interaction. Each adapter translates the provider's computer actions for the same 1280 × 800 browser. Context windows, native tool formats and provider safety checks differ. The actor has no access to prior attempts, human grades or a gold specification.
+OpenAI receives replayed inputs, Claude receives the message history and Gemini continues the previous interaction. Each adapter translates the provider's computer actions for the same 1280 × 800 browser. Context windows, native tool formats and provider safety checks differ. The actor starts without prior attempts or human grades. Gemini receives the page URL and an image after browser actions. Claude requests screenshots through its computer toolset. The OpenAI SDK calls the screenshot driver.
 
-Each `workday_code` call starts a fresh JavaScript context. Use `workday.save(key, value)`, `workday.load(key)`, `workday.keys()` and `workday.forget(key)` to share JSON data within an attempt. Await each call. The runner discards this workspace before evaluation.
+Each `workday_code` call starts a fresh JavaScript context. Use `workday.save(key, value)`, `workday.load(key)`, `workday.keys()` and `workday.forget(key)` to share JSON data within an attempt. Await each call. The runner discards this workspace when the task ends.
 
 A tool result over 12,000 characters returns a preview. Read the saved result with `(await workday.result(step)).value` or page through its JSON text with `await workday.result(step, offset)` until `nextOffset` is null. Neither repeats the Workday request.
 
@@ -61,3 +60,21 @@ QuickJS has a 64 MiB memory limit and a 200 ms execution watchdog excluding netw
 | WQL | `workday.wql(query)` | Session OAuth token and query permissions |
 
 These calls require reviewer consent. Add the scoped token under **Connections → Workday REST & WQL**. The guest can check `workday.hasOAuth`. REST writes in reset mode require a checkpoint and manual restoration. Keep secrets out of scripts, saved notes and results.
+
+## Trace format
+
+Select **Download trace JSON** on a completed run. The [export allowlist](../public/runs.js) excludes login fields, session tokens and screenshots. Agent code and outputs can still contain sensitive records. Never publish an unredacted trace.
+
+| Field | Meaning |
+| --- | --- |
+| `format`, `id`, `model`, `version` | Export schema, attempt ID, provider and requested model ID |
+| `task`, `instructions` | User request and full task instructions sent by the adapter |
+| `steps` | Ordered browser inputs, observations, scripts, outcomes and cleanup actions. Code steps store the JavaScript and serialized tool result |
+| `approvals` | Decision, phase, time and replay frame for each prompt requiring a human |
+| `metrics` | Task-only browser actions, script calls, API reads, write attempts and transitions between browser and code. Automatic frame updates, blocked inputs and cleanup are excluded. Timing is in milliseconds |
+| `meter` | Provider-reported usage and estimated USD including any assisted cleanup. Each priced response in `usage` gives its phase, token counts and USD rates per million in the order fresh input, output, cache read, short write, long write. Missing usage leaves an incomplete estimate |
+| `diff`, `partialDiff` | Observed field changes before cleanup and gaps in readback. A late baseline is the first observed state |
+| `reset` | Optional cleanup status, tracked collections, fingerprints, write journal and task boundary. The first `taskSteps` entries belong to the task |
+| `result`, `error`, `review` | Agent report, interruption and human decision, when present |
+
+An API write receipt records what the server accepted. The field comparison shows what a subsequent read returned. An empty diff cannot rule out temporary changes or untracked effects. Older recordings may lack fields added after they were captured.

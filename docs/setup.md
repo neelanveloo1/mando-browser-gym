@@ -16,12 +16,9 @@ Run from the repository root after installing dependencies. The browser test nee
 
 | Command | Scope |
 | --- | --- |
-| `npm run benchmark` | [Synthetic evaluator cases](../benchmark/README.md) and metric tests |
-| `npm run test:e2e` | [Chrome walkthrough](../test/local.e2e.mjs) with simulated model responses, Workday screens and SOAP. Includes shutdown, history and evidence replay |
-| `npm run check` | TypeScript, formatting, lint, application tests, hosted session tests, benchmark and core branch coverage |
-| `npm run mutation` | Inject faults into the predicates and check that tests detect them |
+| `npm run test:e2e` | [Chrome walkthrough](../test/local.e2e.mjs) with simulated model responses, Workday screens and SOAP. Includes shutdown, history and JSON trace export |
+| `npm run check` | TypeScript, formatting, lint, application tests, hosted session tests and Worker build |
 
-The [CI workflow](../.github/workflows/ci.yml) also installs the hosted dependencies and saves a machine-readable benchmark report. See the [audit](audit.md) for historical measurements.
 
 ## Live runs
 
@@ -29,13 +26,13 @@ Use a private browser profile and a dedicated implementation account with only t
 
 **Keep changes** is the default. For supported writes the runner reads the collection before its first tracked write and again at task end. **First observed** means earlier actions preceded tracking. For comparisons, select **Reset after run** and follow the [recovery guide](restoration.md).
 
-The [meter](../meter.mjs) estimates USD from provider-reported token usage. Missing usage produces partial or unpriced runs. Hosting is excluded. Agent time includes tools and excludes setup, reviewer waits and cleanup. Compare actor costs separately from metered evaluation and assisted recovery. Set spending limits with the provider.
+The [meter](../meter.mjs) estimates USD from provider-reported token usage. Missing usage produces partial or unpriced runs. Hosting is excluded. Agent time includes tools and excludes setup, reviewer waits and cleanup. Compare actor costs separately from metered recovery. Set spending limits with the provider.
 
 ## Data retention
 
 - **End session** closes the runner. Credentials live in memory and frames stage in a temporary directory. A crash can leave temporary files.
 - **Remember on this device** stores encrypted connections in IndexedDB with a key in an HttpOnly cookie for up to a year. Anyone using the profile can reuse them. **Connections → Forget this device** removes saved connections and ends the session.
-- **Past runs** stores tasks, post-login screens, code, tool outputs, costs and grades in the browser profile. Gold runs also store full tracked records. A replay link opens the local recording only in that profile and origin. Delete individual runs in **Past runs**. Clearing site data removes local history and connections.
+- **Past runs** stores tasks, post-login screens, code, tool outputs, costs and grades in the browser profile. A replay link opens the local recording only in that profile and origin. Delete individual runs in **Past runs**. Clearing site data removes local history and connections.
 
 ## Troubleshooting
 
@@ -48,4 +45,4 @@ The [meter](../meter.mjs) estimates USD from provider-reported token usage. Miss
 | Provider rejects the request | Check [model IDs](../agents.mjs), key permissions, billing and quota. A rejection before the first action is unscored. |
 | Hosted launches pause | Check [included credit access](../host/README.md#4-verify-included-credit-access). |
 
-For a bug report, include the commit, Node version, OS, failing command and redacted error. Keep credentials, cookies, tenant records, screenshots and evidence exports out of public issues.
+For a bug report, include the commit, Node version, OS, failing command and redacted error. Keep credentials, cookies, tenant records, screenshots and trace exports out of public issues.

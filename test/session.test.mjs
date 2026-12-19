@@ -7,12 +7,19 @@ import { capture, tenant, login, openGateway } from '../browser.mjs'
 
 const url = 'https://wd2-impl-identity.workday.com/wday/authgwy/' + tenant + '/upc/login'
 const home = 'https://wd2-impl.workday.com/' + tenant + '/d/home.htmld'
-const fixture = { user:'example', password:'test fixture' }
-test('gateway timeouts with a successful HTTP status stop before authentication',async()=>{
-  let requests=0
-  const page={url:()=>login,goto:async()=>{requests++;return {status:()=>200}}, getByText:re=>({count:async()=>Number(re.test('Request timed out.'))})}
-  await assert.rejects(openGateway(page),/No password submitted/)
-  assert.equal(requests,2)
+const fixture = { user: 'example', password: 'test fixture' }
+test('gateway timeouts with a successful HTTP status stop before authentication', async () => {
+  let requests = 0
+  const page = {
+    url: () => login,
+    goto: async () => {
+      requests++
+      return { status: () => 200 }
+    },
+    getByText: (re) => ({ count: async () => Number(re.test('Request timed out.')) }),
+  }
+  await assert.rejects(openGateway(page), /No password submitted/)
+  assert.equal(requests, 2)
 })
 test('a successful gateway redirect outside the tenant stops before filling either field', async () => {
   for (const target of ['https://example.invalid/', url.replace(tenant, 'other')]) {
@@ -24,43 +31,76 @@ test('a successful gateway redirect outside the tenant stops before filling eith
   }
 })
 test('credentials are scoped to the GMS identity page', () => {
-  assert(loginPage(url+'?returnTo=/'))
-  for (const bad of [home, '', url+'2', url.replace(tenant,'other'), url.replace('.com/', '.com.invalid/'),
-    url.replace('https','http'), url.replace('://','://other@')]) assert(!loginPage(bad))
+  assert(loginPage(url + '?returnTo=/'))
+  for (const bad of [
+    home,
+    '',
+    url + '2',
+    url.replace(tenant, 'other'),
+    url.replace('.com/', '.com.invalid/'),
+    url.replace('https', 'http'),
+    url.replace('://', '://other@'),
+  ])
+    assert(!loginPage(bad))
 })
 
 function fakePage(next = home) {
   const events = []
   let current = url
-  const field = name => ({
-    waitFor: async () => {}, count: async () => name === 'Close' ? 0 : 1, or() { return this },
-    fill: async () => { events.push(name) },
-    click: async () => { events.push(name); current = next }
+  const field = (name) => ({
+    waitFor: async () => {},
+    count: async () => (name === 'Close' ? 0 : 1),
+    or() {
+      return this
+    },
+    fill: async () => {
+      events.push(name)
+    },
+    click: async () => {
+      events.push(name)
+      current = next
+    },
   })
-  return {events, url: () => current, frames: () => [], isClosed: () => false, evaluate: () => true,
-    getByLabel: field, locator: field, getByRole: (_, {name}) => field(name),
-    getByText: () => ({ count: () => 1 })}
+  return {
+    events,
+    url: () => current,
+    frames: () => [],
+    isClosed: () => false,
+    evaluate: () => true,
+    getByLabel: field,
+    locator: field,
+    getByRole: (_, { name }) => field(name),
+    getByText: () => ({ count: () => 1 }),
+  }
 }
 test('closed window can be replaced, signed-in pages do not resubmit, and capture excludes login', async () => {
-  for (let i=0;i<2;i++) {
+  for (let i = 0; i < 2; i++) {
     const page = fakePage()
-    await assert.rejects(capture(page,false), /Login pages/)
-    assert.equal(await signIn(page, fixture),new URL(url).hostname)
+    await assert.rejects(capture(page, false), /Login pages/)
+    assert.equal(await signIn(page, fixture), new URL(url).hostname)
     await signIn(page, fixture)
-    assert.deepEqual(page.events,['Username','input[type=password]','Sign In'])
+    assert.deepEqual(page.events, ['Username', 'input[type=password]', 'Sign In'])
   }
   await assert.rejects(signIn(fakePage()), /sign-in details/)
 })
 test('rejection never loops or retains a rejected login', async () => {
   const page = fakePage(url)
-  await assert.rejects(signIn(page, fixture),/not repeated/)
+  await assert.rejects(signIn(page, fixture), /not repeated/)
   await assert.rejects(signIn(fakePage()), /sign-in details/)
-  assert.equal(page.events.filter(x=>x==='Sign In').length,1)
+  assert.equal(page.events.filter((x) => x === 'Sign In').length, 1)
 })
 test('a redirect between fields prevents credential submission', async () => {
   const page = fakePage()
-  page.getByLabel = () => ({or(){return this},count:()=>1,fill:async()=>{page.url=()=>url.replace(tenant,'other')}})
+  page.getByLabel = () => ({
+    or() {
+      return this
+    },
+    count: () => 1,
+    fill: async () => {
+      page.url = () => url.replace(tenant, 'other')
+    },
+  })
   await assert.rejects(signIn(page, fixture))
-  assert.deepEqual(page.events,[])
+  assert.deepEqual(page.events, [])
   await assert.rejects(signIn(fakePage()), /sign-in details/)
 })

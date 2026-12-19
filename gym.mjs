@@ -4,12 +4,10 @@ import { tmpdir } from 'node:os'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { tenant, inTenant, capture, describe, perform, requireThat, GymError, ready } from './browser.mjs'
-import { agents, models, providerError } from './agents.mjs'
+import { agents, models, prompt, providerError } from './agents.mjs'
 import { recordUsage } from './meter.mjs'
 import { openWorkday, modelResult, resetPlan } from './workday.mjs'
 import { beginReset, digest, recordChanges, snapshot } from './reset.mjs'
-import { experiment, goldSpec, bind, resources, reviewSpec, finalize } from './research.mjs'
-import { assess, draft } from './evaluate.mjs'
 
 export const root = process.env.GYM_DATA || mkdtempSync(tmpdir() + '/mando-gym-')
 mkdirSync(root, { recursive: true, mode: 0o700 })
@@ -32,50 +30,30 @@ export function decide(id, token, stop, decline = false) {
   requireThat(!decline || active.r.pending.canSkip, 'This action cannot be skipped.')
   active.resume(!decline)
 }
-export function start(
-  { task, model, baseline, scope = '', judge: mode = '', gold },
-  page,
-  key,
-  workday,
-  checkpoint,
-  freshHome,
-  config,
-) {
+export function start({ task, model, baseline, scope = '' }, page, key, workday, checkpoint, freshHome) {
   requireThat(!active, 'A run is already in progress.')
   requireThat(typeof task === 'string' && task.trim() && task.length <= 2000, 'Enter a task.')
   requireThat(typeof model === 'string' && Object.hasOwn(agents, model) && key, 'Connect the selected provider first.')
   requireThat(page, 'Connect Workday first.')
-  requireThat(!mode || config?.plan, 'Freeze the rubric before starting.')
   requireThat(scope === '' || scope === 'auto', 'Refresh the gym to use automatic reset.')
   if (scope) requireThat(workday && checkpoint && freshHome, 'Reconnect to Workday to verify a reset.')
   else
     requireThat(!needsBaseline() || baseline === true, 'Restore and check the GMS starting state before another run.')
-  let spec
-  if (gold !== undefined) {
-    requireThat(scope && !config && !mode, 'Use tracked reset and human review for a gold specification.')
-    try {
-      spec = goldSpec(gold, task.trim(), tenant)
-      if (resources(spec).some((n) => resetPlan(n)?.read !== n)) throw Error()
-    } catch {
-      throw new GymError('Check the gold file, task, tenant and permission boundaries for all tracked sources.')
-    }
-  }
   const r = {
     id: randomUUID(),
     start: Date.now(),
     task: task.trim(),
     model,
-    judge: mode,
     tenant,
     version: models[model].id,
     baseline: !!baseline,
     steps: [],
+    approvals: [],
   }
-  r.experiment = experiment(r, scope, spec)
   if (scope) r.reset = { scope, status: 'checking', message: 'Checking Workday before the model starts…' }
   runs.unshift(r)
 
-  active = { r, control: new AbortController(), config, spec }
+  active = { r, control: new AbortController() }
   run(r, page, key, active, workday, checkpoint, freshHome).catch(() => {
     active = null
     console.error('Unable to save the run. Check disk space and permissions.')
@@ -84,7 +62,6 @@ export function start(
 }
 async function run(r, page, key, session, workday, checkpoint, freshHome) {
   let signal = session.control.signal
-  let bound, after, finish
   let screen, mcp, calls, comparison, env, locked, checkTargets
   const cleaned = new Error('Cleanup complete')
   const reservation = { tenant: digest(r.tenant.toLowerCase()), attempt: digest(r.id) }
@@ -161,19 +138,27 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
     signal.throwIfAborted()
     const since = Date.now()
     r.pending = { action, where, refreshed, confirm, canSkip, since, token: randomUUID() }
-    const allowed = await new Promise((resolve, reject) => {
-      const cancel = () => reject(new GymError('Stopped'))
-      session.resume = (allow) => {
-        signal.removeEventListener('abort', cancel)
-        resolve(allow)
-      }
-      signal.addEventListener('abort', cancel, { once: true })
-    }).finally(() => {
-      r.experiment.interventions++
+    let allowed
+    try {
+      allowed = await new Promise((resolve, reject) => {
+        const cancel = () => reject(new GymError('Stopped'))
+        session.resume = (allow) => {
+          signal.removeEventListener('abort', cancel)
+          resolve(allow)
+        }
+        signal.addEventListener('abort', cancel, { once: true })
+      })
+    } finally {
+      r.approvals.push({
+        at: since,
+        frame: r.frame,
+        phase: r.agentEnd ? 'cleanup' : r.agentStart ? 'task' : 'setup',
+        decision: allowed == null ? 'stopped' : allowed ? 'approved' : 'declined',
+      })
       r.waitMs = (r.waitMs || 0) + Date.now() - since
       delete session.resume
       delete r.pending
-    })
+    }
     if (!allowed) return false
     // Discard the original approval if a Workday widget repainted in the meantime.
     if (!before.equals(await observe())) {
@@ -306,39 +291,9 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
       comparison = await beginReset(r, workday, guard, signal, {
         approve,
         observe,
-        resources: session.spec
-          ? resources(session.spec)
-          : (session.config?.plan.criteria ?? [])
-              .filter(
-                (c) =>
-                  c.collection || c.membership || c.unchanged || c.delta != null || c.total != null || c.equals != null,
-              )
-              .flatMap((c) => c.resources)
-              .filter((n) => resetPlan(n)?.read === n),
         stop: (error) => session.control.abort(error),
       })
       hooks.checkpoint = comparison.capture
-      if (session.spec) {
-        try {
-          bound = bind(session.spec, comparison)
-        } catch {
-          throw new GymError('Baseline incomplete or a required precondition was not met. The agent did not run.')
-        }
-      }
-    }
-    if (session.config) {
-      try {
-        const generated = draft(r, session.config.plan, comparison?.baseline() ?? {})
-        r.experiment.draft = generated
-        r.experiment.review = reviewSpec({
-          task: r.task,
-          tenant: r.tenant,
-          criteria: generated.criteria,
-          origin: 'generated',
-        })
-      } catch {
-        throw new GymError('Conflicting or invalid generated checks. Review the task before starting.')
-      }
     }
     await observe()
     env = {
@@ -403,6 +358,7 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
       png: () => screen,
       url: () => page.url().split(/[?#]/)[0],
     }
+    r.instructions = prompt(env)
     r.agentStart = Date.now()
     r.setupWait = r.waitMs || 0
     r.result = await agents[r.model](env, key)
@@ -435,18 +391,6 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
       if (after) recordChanges(r, plan.read, before, after, late)
       else r.partialDiff = true
     }
-    if (bound && r.agentEnd && !signal.aborted) {
-      try {
-        const captured = {}
-        await comparison.changes(signal, captured)
-        after = captured
-      } catch {
-        r.partialDiff = true
-      }
-    }
-    if (session.config && r.agentEnd && !signal.aborted && (!r.error || r.steps.length))
-      finish = await assess(r, session.config, screen, workday, comparison, signal, true)
-    else if (session.config?.charges?.length) r.setupFees = session.config.charges
     if (r.reset) {
       try {
         requireThat(comparison, r.error || 'Reset unavailable.')
@@ -464,8 +408,6 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
         r.reservationError = 'Release failed. End this browser session before the next comparison.'
       })
     r.end = Date.now()
-    const verified = finalize(r, bound, after)
-    finish?.(verified)
     active = null
   }
 }

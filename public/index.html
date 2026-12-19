@@ -54,20 +54,9 @@
           </div>
           <p id="resetHint" hidden>The gym restores tracked API edits and checks the result in Workday. Browser changes require your review and may need a metered cleanup. Use a test tenant. Some actions can’t be undone.</p>
           <textarea id="task" aria-label="Describe your task" rows="3" maxlength="2000" spellcheck="true" placeholder="What should the agent configure in Workday?"></textarea>
-          <label class="judge">Review<select id="judge" aria-label="Review mode">
-            <option value="">Human only</option>
-            <option value="gold">Gold specification</option>
-            <option value="panel">Independent panel</option>
-            <option value="openai">OpenAI</option><option value="claude">Claude</option><option value="gemini">Gemini</option>
-          </select><small id="judgeHint">You grade the result. AI review is optional.</small></label>
-          <div id="specFile" hidden>
-            <label for="gold">Reviewed specification</label>
-            <input type="file" id="gold" accept=".json,application/json">
-            <input id="goldText" aria-label="Specification JSON" placeholder="Or paste JSON" autocomplete="off" spellcheck="false">
-          </div>
           <div class="bar bottom">
             <div class="picker"><span class="plain" id="modelChoice" aria-hidden="true"></span><select id="models" aria-label="Model"></select></div>
-            <button class="primary" id="run" title="Run task (⌘ or Ctrl + Enter)">Run task <img src="/icons/arrow-up-right.svg" alt=""></button>
+            <button class="primary" id="run" title="Run task (⌘ or Ctrl + Enter)">Run task</button>
           </div>
         </div>
       </div>
@@ -82,7 +71,6 @@
         <select id="findModel" aria-label="Filter by model"><option value="">All models</option><option value="claude">Claude</option><option value="openai">OpenAI</option><option value="gemini">Gemini</option></select>
       </div>
     </div>
-    <details id="calibration" hidden></details>
     <div id="runList" aria-label="Recorded attempts"></div>
     <div class="bar libraryFoot">
       <small id="storageNote">Replays and grades stay in this browser profile. Clearing site data removes them.</small>
@@ -92,7 +80,7 @@
     <div class="bar trail">
       <button id="back" name="past" class="link"><img src="/icons/arrow-left.svg" alt="">Past runs</button>
       <small id="meta"></small>
-      <button id="retry" class="link">Reuse task <img src="/icons/arrow-up-right.svg" alt=""></button>
+      <button id="retry" class="link">Reuse task</button>
     </div>
     <div class="heading"><h1 id="prompt" tabindex="-1"></h1><button class="link" id="expand" aria-controls="prompt" aria-expanded="false" hidden>Show more</button></div>
     <div class="toolbar"><div id="tabs" class="row"></div><div class="row tools">

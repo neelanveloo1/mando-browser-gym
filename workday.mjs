@@ -186,7 +186,11 @@ async function parse(response, spec, snapshot, requestedPage) {
   let length = 0
   for await (const chunk of response.body) {
     length += chunk.length
-    if (length * 16 > available) return { error: 'Insufficient runner memory for this ' + (spec.json ? 'JSON' : 'XML') + ' page.', uncertain: spec.write }
+    if (length * 16 > available)
+      return {
+        error: 'Insufficient runner memory for this ' + (spec.json ? 'JSON' : 'XML') + ' page.',
+        uncertain: spec.write,
+      }
     chunks.push(chunk)
   }
   const body = Buffer.concat(chunks).toString('utf8')
@@ -219,7 +223,9 @@ async function parse(response, spec, snapshot, requestedPage) {
   if (individualReview.test(spec.operation)) {
     // Even after consent expose only counts. Free text and participant IDs stay out of replays.
     const count = report?.Response_Results?.Total_Results
-    return validCount(count) ? { total: Number(count), redacted: true } : { error: 'Individual review details withheld.' }
+    return validCount(count)
+      ? { total: Number(count), redacted: true }
+      : { error: 'Individual review details withheld.' }
   }
   if (!report?.Response_Results) return { response: project(report) }
   const items = Object.values(report.Response_Data || {}).flatMap(list)

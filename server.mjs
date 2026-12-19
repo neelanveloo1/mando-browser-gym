@@ -18,33 +18,11 @@ import { loginPage, signIn } from './session.mjs'
 import { runs, active, start, decide, root, needsBaseline } from './gym.mjs'
 import { models } from './agents.mjs'
 import { connectWorkday } from './workday.mjs'
-import { replayEvidence } from './reset.mjs'
-import { prepare, validateRubric, assess } from './evaluate.mjs'
 
 const gate = process.env.GYM_SESSION_HASH
 if (!/^[a-f0-9]{64}$/.test(gate)) throw Error('A hosted browser session is required.')
 delete process.env.GYM_SESSION_HASH
 const keys = new Map()
-const pendingCosts = new Map()
-function providers({ judge, providers }) {
-  const ids = judge === 'panel' ? providers : [judge]
-  requireThat(
-    Array.isArray(ids) &&
-      ids.length >= (judge === 'panel' ? 2 : 1) &&
-      new Set(ids).size === ids.length &&
-      ids.every((id) => keys.has(id)),
-    'Connect the selected evaluators first.',
-  )
-  return Object.fromEntries(ids.map((id) => [id, keys.get(id)]))
-}
-function assessment(data) {
-  if (!data.judge) return
-  const { plan, task, judge } = data
-  validateRubric(plan, tenant, task)
-  const judges = providers(data)
-  const charges = pendingCosts.get(plan.id)
-  return { plan, judges, panel: judge === 'panel', charges }
-}
 const renewURL = process.env.GYM_RENEW_URL
 const checkpointURL = process.env.GYM_CHECKPOINT_URL || (renewURL && new URL('/checkpoint', renewURL))
 const runner = process.env.GYM_RUNNER
@@ -156,8 +134,7 @@ async function action(path, data) {
       return {
         hosted: !process.send,
         ending,
-        runnerVersion: 9,
-        goldVersion: 2,
+        runnerVersion: 10,
         oauth: !!session?.workday?.hasOAuth(),
         supportsReset: !!checkpointURL && !!runner,
         autoReset: !!checkpointURL && !!runner,
@@ -165,16 +142,11 @@ async function action(path, data) {
         workday,
         tenant,
         connected: [...keys.keys()],
-        setupFees: [...pendingCosts.values()].flat(),
         // Old tabs without incremental replay support must not download the full recording every second.
         runs: !data.frames
           ? []
           : runs.map((r) => {
               const from = data.frames[r.id]
-              if (r.experiment?.packet && r.experiment.packet.digest === data.packets?.[r.id]) {
-                const {packet,...experiment} = r.experiment
-                r = {...r, experiment:{...experiment,cached:packet.digest}}
-              }
               return Number.isInteger(from) && from > 0 && from <= r.frame
                 ? { ...r, from, steps: r.steps.slice(from) }
                 : r
@@ -208,34 +180,7 @@ async function action(path, data) {
       session.workday.oauth(data.token)
       return
     }
-    case '/rubric':
-    case '/regrade': {
-      const { task, judge } = data
-      requireThat(
-        !opening && !active && data.tenant === tenant && session?.workday && judge,
-        'Connect the original tenant and evaluator first.',
-      )
-      requireThat(typeof task === 'string' && task.trim() && task.length <= 2000, 'Missing original task.')
-      opening = true
-      try {
-        if (path === '/rubric') {
-          const { plan, charges } = await prepare(tenant, task, providers(data), session.workday)
-          pendingCosts.set(plan?.id ?? Symbol(), charges)
-          requireThat(plan, 'Could not freeze the rubric. Check evaluator access. The task did not run.')
-          return { plan }
-        }
-        const signal = AbortSignal.timeout(120000)
-        const evidence = await replayEvidence(data, session.workday, signal)
-        requireThat(typeof data.result === 'string', 'Missing archived response. Refresh the gym.')
-        const run = { task, result: data.result }
-        await assess(run, assessment(data), null, evidence.read, evidence, signal)
-        pendingCosts.delete(data.plan.id)
-        return { evaluation: run.evaluation }
-      } finally {
-        opening = false
-      }
-    }
-    case '/start/9': {
+    case '/start/10': {
       // Never silently give an older tab more authority than its controls advertise.
       requireThat(
         !data.practice && !Object.hasOwn(data, 'explore'),
@@ -245,16 +190,7 @@ async function action(path, data) {
       requireThat(data.tenant === tenant, 'The connected tenant changed. Check it before running this task.')
       requireThat(data.apiWrites === true, 'Refresh the gym before starting. Agents can now save through Workday APIs.')
       requireThat((await ready(page)) && page === session?.page && !opening, 'Connect Workday first.')
-      const id = start(
-        data,
-        page,
-        keys.get(data.model),
-        session.workday,
-        checkpoint,
-        () => freshHome(session),
-        assessment(data),
-      )
-      if (data.judge) pendingCosts.delete(data.plan.id)
+      const id = start(data, page, keys.get(data.model), session.workday, checkpoint, () => freshHome(session))
       return { id }
     }
     case '/decision':
@@ -303,7 +239,7 @@ const server = http.createServer(async (req, res) => {
     let body = ''
     for await (const chunk of req.setEncoding('utf8')) {
       body += chunk
-      requireThat(body.length < (['/start/9', '/regrade'].includes(path) ? 262144 : 16384), 'Request too long.')
+      requireThat(body.length < 16384, 'Request too long.')
     }
     const data = JSON.parse(body)
     body = ''

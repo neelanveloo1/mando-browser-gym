@@ -260,13 +260,16 @@ $('actions').onchange = (e) => {
 function theater(expanded) {
   $('viewer').style.minHeight = expanded ? $('viewer').offsetHeight + 'px' : ''
   $('player').classList.toggle('theater', expanded)
-  document.querySelectorAll('header,#detail > :not(#viewer),aside').forEach((node) => (node.inert = expanded))
+  document.querySelectorAll('header,#detail > :not(#viewer),aside').forEach((node) => {
+    node.inert = expanded
+  })
   zoomState()
 }
 function zoomState() {
   const full = !!document.fullscreenElement || $('player').classList.contains('theater')
   html($('zoom'), icon(full ? 'minimize-2' : 'maximize-2'))
-  $('zoom').setAttribute('aria-label', ($('zoom').title = full ? 'Exit full screen' : 'Full screen'))
+  $('zoom').title = full ? 'Exit full screen' : 'Full screen'
+  $('zoom').setAttribute('aria-label', $('zoom').title)
   $('zoom').focus({ preventScroll: true })
   if (!full) centerStep(frame)
 }

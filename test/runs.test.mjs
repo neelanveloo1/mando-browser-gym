@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   apiTotals,
+  traceStats,
   coverage,
   timing,
   workspace,
@@ -136,4 +137,31 @@ test('only replay fields survive export and browser storage', () => {
     meter: { ...clean.meter, key: 'private' },
   }
   assert.deepEqual(snapshot(privateRun), clean)
+})
+
+test('trace metrics isolate actor actions from passive frames, skipped inputs and cleanup', () => {
+  const steps = [
+    { type: 'click', approved: true },
+    { type: 'observe' },
+    { type: 'code', apiCalls: 2, apiWrites: 1, confirmed: 1 },
+    { type: 'blocked' },
+    { type: 'code', apiCalls: 1 },
+    { type: 'keypress' },
+    { type: 'click' },
+  ]
+  const trace = snapshot({ steps, reset: { taskSteps: 6 }, approvals: [{ decision: 'approved' }] })
+  assert.equal(trace.steps[0].approved, true)
+  assert.deepEqual(trace.approvals, [{ decision: 'approved' }])
+  assert.deepEqual(traceStats(trace), {
+    calls: 3,
+    reads: 2,
+    writes: 1,
+    confirmed: 1,
+    rejected: 0,
+    unverified: 0,
+    browserActions: 2,
+    scripts: 2,
+    switches: 2,
+    timingMs: undefined,
+  })
 })

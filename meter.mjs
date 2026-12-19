@@ -8,8 +8,10 @@ const prices = {
 const valid = (n) => Number.isSafeInteger(n) && n >= 0
 
 export function recordUsage(run, usage) {
-  const m = (run.meter ??= { responses: 0, missing: 0, input: 0, output: 0, cached: 0, writes: 0, usd: 0 })
+  run.meter ??= { responses: 0, missing: 0, input: 0, output: 0, cached: 0, writes: 0, usd: 0, usage: [] }
+  const m = run.meter
   m.responses++
+  const phase = run.reset?.status === 'restoring' ? 'cleanup' : 'task'
   const u = usage || {}
   const d = u.input_tokens_details || {}
   const cached = u.cache_read_input_tokens ?? d.cached_tokens ?? u.total_cached_tokens ?? 0
@@ -26,6 +28,7 @@ export function recordUsage(run, usage) {
   const tokens = [fresh, output, cached, writes - long, long]
   const rates = run.version === 'gpt-6.3-astra' && input > 272000 ? [16, 60, 0.8, 20, 40] : prices[run.version]
   if (!rates || !valid(input) || !tokens.every(valid)) {
+    m.usage.push({ phase, missing: true })
     m.missing++
     return
   }
@@ -33,5 +36,7 @@ export function recordUsage(run, usage) {
   m.cached += cached
   m.writes += writes
   m.output += output
-  m.usd += tokens.reduce((sum, n, i) => sum + n * rates[i], 0) / 1e6
+  const usd = tokens.reduce((sum, n, i) => sum + n * rates[i], 0) / 1e6
+  m.usage.push({ phase, tokens, rates, usd })
+  m.usd += usd
 }

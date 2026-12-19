@@ -57,21 +57,3 @@ test('a grade survives fresh runner state and stays off the network', async (t) 
   assert.equal(current().review.wrong, 1)
   assert.equal(current().review.verdict, 'fail')
 })
-
-test('the browser can reuse a large evidence packet only if the runner reports its exact digest', async (t) => {
-  const packet = { digest: 'abcdef', episode: { before: 'local' } }
-  const run = { id: 'research', steps: [{}], frame: 1, end: 2 }
-  const replies = [
-    { ...run, experiment: { packet } },
-    { ...run, experiment: { cached: 'abcdef' } },
-    { ...run, experiment: { cached: 'other' } },
-  ]
-  const request = t.mock.method(globalThis, 'fetch', () => Response.json({ runs: [replies.shift()] }))
-  await loadState()
-  select(run.id)
-  await loadState()
-  assert.equal(JSON.parse(request.mock.calls[1].arguments[1].body).packets.research, 'abcdef')
-  assert.deepEqual(current().experiment.packet, packet)
-  await loadState()
-  assert.equal(current().experiment.packet, undefined)
-})

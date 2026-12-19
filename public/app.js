@@ -1,21 +1,7 @@
 // Entry point. Keep routing, polling and the transitions between screens here.
 import { $, html, icon, notice, setBusy, busy } from './dom.js'
-import {
-  state,
-  current,
-  findRun,
-  running,
-  ids,
-  api,
-  known,
-  select,
-  loadState,
-  removeRun,
-  provision,
-  saveRegrade,
-} from './store.js'
+import { state, current, findRun, running, ids, api, known, select, loadState, removeRun } from './store.js'
 import { workspace, needsReview } from './runs.js'
-import { frozenRubric } from './history.js'
 import { badges, status, names, stateText, count } from './display.js'
 import { costs, openLedger } from './ledger.js'
 import * as library from './library.js'
@@ -29,11 +15,10 @@ import {
   canResume,
   forgetDevice,
   removeKey,
-  submit,
 } from './connections.js'
 import { renderDetail, expandPrompt } from './detail.js'
 import { playback, jump, leaveTheater, followLive, liveView } from './player.js'
-import { grading, reviewState, discardDraft, submitReview, checks } from './review.js'
+import { grading, reviewState, discardDraft, submitReview } from './review.js'
 
 const { task, stopDictation } = composer
 let focusReturn,
@@ -129,32 +114,6 @@ function render() {
 }
 
 const flow = { refresh, show, launch, schedulePoll }
-async function benchmark(tenant, task, judge) {
-  if (judge === 'gold') {
-    if (state.goldVersion !== 2) throw Error('Reconnect to a runner with gold specification support.')
-    if (!$('resetScope').value) throw Error('Select Reset after run for verified checks.')
-    const [file] = $('gold').files
-    const raw = file ? await file.text() : $('goldText').value.trim()
-    if (!raw) throw Error('Choose a reviewed specification or paste its JSON.')
-    let gold
-    try { gold = JSON.parse(raw) } catch { throw Error('The specification must be valid JSON.') }
-    if (gold?.tenant !== tenant || gold.task !== task || file !== $('gold').files[0])
-      throw Error('Check the specification, task and tenant before running.')
-    return { gold, judge: '' }
-  }
-  if (!judge) return { judge: '' }
-  await readDevice()
-  const providers = judge === 'panel' ? ids().filter((id) => state.connected.includes(id) || saved.has(id)) : [judge]
-  if (judge === 'panel' && providers.length < 2)
-    throw Error('Connect at least two providers for a panel, or choose a single judge.')
-  for (const model of providers) {
-    if (state.connected.includes(model)) continue
-    if (!saved.has(model)) throw Error('Connect ' + names[model] + ' in Connections first.')
-    await submit(model, { model })
-  }
-  const plan = await frozenRubric(tenant, task, () => api('rubric', { tenant, task, judge, providers }))
-  return { judge, providers, plan }
-}
 async function launch(baseline = false, tenant = state.tenant || savedTenant()) {
   if (state.ending && !running()) return notice(state.ending)
   if (running()) return show(running().id)
@@ -198,24 +157,9 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     $('baseline').showModal()
     return liveView()
   }
-  if (state.runnerVersion !== 9)
+  if (state.runnerVersion !== 10)
     return notice('End the older browser in Connections and start a new session to run this task.')
-  const mode = $('judge').value
-  if (mode) $('judgeHint').textContent = 'Locking the rubric before the agent starts…'
-  let config
-  try {
-    config = await benchmark(tenant, text, mode)
-  } finally {
-    composer.judge($('judge').value)
-  }
-  if (
-    text !== $('task').value.trim() ||
-    model !== task.model ||
-    scope !== $('resetScope').value ||
-    mode !== $('judge').value
-  )
-    throw Error('The task changed. Review and run again.')
-  const { id } = await api('start', { task: text, model, ...config, scope, baseline, tenant, apiWrites: true })
+  const { id } = await api('start', { task: text, model, scope, baseline, tenant, apiWrites: true })
   $('baseline').close()
   composer.clearTask()
   await refresh()
@@ -232,55 +176,6 @@ function retry(b) {
 }
 
 const buttons = {
-  async regrade(b) {
-    const r = current()
-    const { tenant, task, reset } = r
-    const judge = b.value
-    if (running()) return notice('Finish the current run first.')
-    const edits = r.steps
-      .slice(0, reset.taskSteps)
-      .filter((s) => s.confirmed)
-      .flatMap((s) => {
-        const writes = JSON.parse(s.output).calls.filter((c) => c.kind === 'write' && c.status === 'confirmed')
-        if (writes.length !== s.confirmed) throw Error('Incomplete saved receipts.')
-        return writes.map((c) => ({
-          operation: c.service + '.' + c.operation,
-          body: c.request.body ?? c.request,
-          wid: Object.values(c.response).find((x) => x?.ids?.WID)?.ids.WID,
-        }))
-      })
-    const title = b.textContent
-    try {
-      b.textContent = 'Checking the original tenant…'
-      await readDevice()
-      if (state.workday !== 'Ready') {
-        if (savedTenant() !== tenant) throw Error('Connect the original tenant in Connections.')
-        if (!state.expires) await provision()
-        await api('connect', { tenant })
-        await submit('login', { tenant })
-        await refresh()
-      }
-      if (state.tenant !== tenant) throw Error('Switch to the original tenant in Connections.')
-      if (state.runnerVersion !== 9) throw Error('End the older browser in Connections and retry.')
-      b.textContent = 'Locking rubric…'
-      const config = await benchmark(tenant, task, judge)
-      b.textContent = 'Regrading saved edits…'
-      const { evaluation } = await api('regrade', {
-        tenant,
-        task,
-        result: r.result || '',
-        ...config,
-        edits,
-        resources: reset.resources,
-        fingerprint: reset.fingerprint,
-      })
-      await saveRegrade(r, evaluation)
-      if (current()?.id === r.id) html($('checks'), checks(current()))
-      render()
-    } finally {
-      b.textContent = title
-    }
-  },
   async oauthButton() {
     const token = state.oauth ? '' : $('oauthToken').value.trim()
     if (!state.oauth && !token) return notice('Enter a Workday access token.')
@@ -376,7 +271,7 @@ document.addEventListener('click', async (e) => {
   if (!b) return
   const action = b.name || b.id
   if (!Object.hasOwn(buttons, action)) return
-  const lock = (b.closest('dialog') && action !== 'close') || ['run', 'decision', 'save', 'regrade'].includes(action)
+  const lock = (b.closest('dialog') && action !== 'close') || ['run', 'decision', 'save'].includes(action)
   if (busy && (lock || action === 'settings' || action === 'retry')) return
   if (lock) setBusy(b, true)
   try {

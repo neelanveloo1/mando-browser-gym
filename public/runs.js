@@ -27,7 +27,10 @@ export function coverage(attempts) {
   const sets = new Set(attempts.map((r) => JSON.stringify(r.reset.resources || [])))
   if (sets.size > 1) return 'Tracked records differ across attempts. Check each run’s coverage.'
   if (attempts.some((r) => !r.reset.fingerprint)) return 'No shared API baseline verified across all attempts.'
-  return new Set(attempts.map((r) => r.reset.fingerprint)).size > 1 ? 'Starting records differ across attempts.' : ''
+  if (new Set(attempts.map((r) => r.reset.fingerprint)).size > 1) return 'Starting records differ across attempts.'
+  return attempts.some((r) => r.end && (r.reset.status !== 'verified' || r.reservationError))
+    ? 'Check restoration before comparing attempts.'
+    : ''
 }
 export function timing(r, now = Date.now()) {
   if (!r.agentStart) return
@@ -41,8 +44,9 @@ export function timing(r, now = Date.now()) {
 export function workspace(state, known, hash) {
   return known || state.workday === 'Ready' || state.runs.length > 0 || ['#runs', '#new'].includes(hash)
 }
-export const regrades = (r) => (r.regrade ? [...(r.regrade.previous || []), r.regrade] : [])
-export const fees = (v) => (v.judges ? [...v.charges, ...v.judges] : [v])
+// Account for charges on archived runs from earlier releases.
+const regrades = (r) => (r.regrade ? [...(r.regrade.previous || []), r.regrade] : [])
+const fees = (v) => (v.judges ? [...v.charges, ...v.judges] : [v])
 export function costsFor(attempts, settled = () => false) {
   return {
     api: attempts.filter((r) => !isCodex(r) && !settled(r)),
@@ -77,6 +81,25 @@ export function apiTotals(steps) {
   return { calls, writes, confirmed, rejected, unverified: writes - confirmed - rejected }
 }
 
+// Count dispatched tools before cleanup. Passive screen updates and skipped inputs are not actions.
+export function traceStats(run) {
+  const steps = run.steps.slice(0, run.reset?.taskSteps)
+  const totals = apiTotals(steps)
+  let previous,
+    switches = 0,
+    scripts = 0,
+    browserActions = 0
+  for (const { type } of steps) {
+    if (['observe', 'blocked', 'reset'].includes(type)) continue
+    const tool = type === 'code' ? 'code' : 'browser'
+    if (previous && previous !== tool) switches++
+    if (tool === 'code') scripts++
+    else browserActions++
+    previous = tool
+  }
+  return { ...totals, reads: totals.calls - totals.writes, scripts, browserActions, switches, timingMs: timing(run) }
+}
+
 export function snapshot(run) {
   const fields = (object, keys) =>
     Object.fromEntries(keys.filter((k) => Object.hasOwn(object, k)).map((k) => [k, object[k]]))
@@ -85,7 +108,8 @@ export function snapshot(run) {
       'id',
       'start',
       'end',
-      'experiment',
+      'instructions',
+      'approvals',
       'reservationError',
       'agentStart',
       'agentEnd',
@@ -94,8 +118,6 @@ export function snapshot(run) {
       'waitMs',
       'failureKind',
       'model',
-      'judge',
-      'setupFees',
       'version',
       'explore',
       'tenant',
@@ -108,32 +130,6 @@ export function snapshot(run) {
       'error',
       'result',
     ]),
-    ...(run.evaluation && {
-      evaluation: fields(run.evaluation, [
-        'start',
-        'end',
-        'model',
-        'version',
-        'checks',
-        'claims',
-        'policy',
-        'criteria',
-        'plan',
-        'judges',
-        'charges',
-        'panel',
-        'confirmed',
-        'coverage',
-        'completed',
-        'agreed',
-        'compared',
-        'fingerprint',
-        'steps',
-        'meter',
-        'verdict',
-        'error',
-      ]),
-    }),
     ...(run.reset && {
       reset: fields(run.reset, [
         'scope',
@@ -157,6 +153,7 @@ export function snapshot(run) {
         'type',
         'action',
         'where',
+        'approved',
         'uncertain',
         'code',
         'apiCalls',
@@ -169,67 +166,8 @@ export function snapshot(run) {
       ]),
     ),
     meter:
-      run.meter && fields(run.meter, ['source', 'responses', 'missing', 'input', 'output', 'cached', 'writes', 'usd']),
+      run.meter &&
+      fields(run.meter, ['source', 'responses', 'missing', 'input', 'output', 'cached', 'writes', 'usd', 'usage']),
     review: run.review && fields(run.review, ['verdict', 'note', 'wrong', 'at']),
   }
-}
-
-// Pair one human verdict with each judge's latest assessment of each attempt.
-// An abstention or an incomplete result is never a negative human label.
-export function calibration(attempts) {
-  const groups = new Map()
-  for (const r of attempts) {
-    if (!['pass', 'fail'].includes(r.review?.verdict)) continue
-    const v = r.regrade || r.evaluation
-    for (const j of v?.judges || []) {
-      const key = [j.version, r.version || r.model].join('/')
-      const row = groups.get(key) || {
-        judge: j.version,
-        actor: r.version || r.model,
-        self: j.model === r.model,
-        match: 0,
-        falsePass: 0,
-        falseFail: 0,
-        unknown: 0,
-      }
-      groups.set(key, row)
-      const badClaim = j.claims?.some((c) => c.verdict === 'fail')
-      const fail = j.checks?.some((c) => c.verdict === 'fail') || badClaim
-      if (j.error || r.error || !j.checks?.length || (!fail && j.verdict !== 'pass')) row.unknown++
-      else if ((r.review.verdict === 'fail') === !!fail) row.match++
-      else if (fail) row.falseFail++
-      else row.falsePass++
-    }
-  }
-  return [...groups.values()]
-}
-export function comparisonWarning(attempts) {
-  const runs = attempts.filter(r=>r.end&&!unscored(r))
-  const gold = runs.filter(r=>r.experiment?.config?.mode==='gold')
-  if (runs.length>1 && gold.length) {
-    if (runs.length!==gold.length || new Set(gold.map(r=>r.experiment.rubric)).size>1)
-      return 'Different gold rubrics or starting records. Compare manually.'
-    if (gold.some(r=>!r.experiment.rubric || r.experiment.integrity!=='verified'))
-      return 'Episode integrity is unverified. Check each restore.'
-  }
-  const checked = runs.map((r) => r.regrade || r.evaluation)
-  if (checked.length < 2 || !checked.some((v) => v?.plan)) return ''
-  if (new Set(checked.map((v) => v?.plan?.id)).size > 1)
-    return 'Different or missing rubrics. Regrade before comparing.'
-  if (new Set(checked.map((v) => v.policy)).size > 1)
-    return 'Different scoring policies. Regrade before comparing.'
-  const voters = (v) =>
-    v.judges
-      .filter((j) => !j.error)
-      .map((j) => j.version)
-      .sort()
-      .join(',')
-  if (new Set(checked.map(voters)).size > 1) return 'Different judges completed these runs. Compare manually.'
-  if (
-    attempts.some(
-      (r) => r.end && !unscored(r) && (!r.reset?.fingerprint || !['unchanged', 'verified'].includes(r.reset.status)),
-    )
-  )
-    return 'A matching, restored starting state has not been verified for every attempt.'
-  return ''
 }

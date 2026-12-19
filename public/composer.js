@@ -22,7 +22,7 @@ export function renderComposer() {
   })
   html($('models'), options.join(''))
   $('models').value = model
-  html($('run'), (running() ? 'View run' : 'Run task') + icon('arrow-up-right'))
+  $('run').textContent = running() ? 'View run' : 'Run task'
 }
 
 function stopDictation() {
@@ -74,34 +74,15 @@ function resetScope(scope) {
   $('resetHint').hidden = !scope
 }
 $('resetScope').onchange = (e) => resetScope(e.target.value)
-export function judge(value) {
-  $('judge').value = value
-  $('specFile').hidden = value !== 'gold'
-  if (value === 'gold') {
-    resetScope('auto')
-    $('judgeHint').textContent = 'Reset required. Only use test data. Full tracked records will be saved in this browser for offline replay.'
-    return
-  }
-  $('gold').value = $('goldText').value = ''
-  $('judgeHint').textContent = value
-    ? 'Metered · shares task, answer, screen and reads with ' +
-      (value === 'panel' ? 'all saved and connected model providers.' : 'the selected judge.')
-    : 'You grade the result. AI review is optional.'
-}
-$('gold').onchange = () => { $('goldText').value = '' }
-$('goldText').oninput = () => { $('gold').value = '' }
-$('judge').onchange = (e) => judge(e.target.value)
 export function clearTask() {
   stopDictation()
   resetScope('')
-  judge('')
   $('task').value = ''
   task.sourceTenant = ''
 }
 export function reuse(r, who) {
   stopDictation()
   resetScope(r.reset ? 'auto' : '')
-  judge(r.experiment?.config?.mode === 'gold' ? 'gold' : r.judge === 'same' ? '' : (r.judge ?? ''))
   $('task').value = r.task
   $('task').setSelectionRange(0, 0)
   $('task').scrollTop = 0

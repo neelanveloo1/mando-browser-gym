@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["core/*.ts", "restoration.ts"]
+  "include": ["restoration.ts"]
 }

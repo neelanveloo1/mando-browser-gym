@@ -285,6 +285,14 @@ test(
     assert.equal(run.reset.status, 'reviewed')
     assert.equal(calls, 2)
     assert.equal(approved.size, 3)
+    assert.deepEqual(
+      run.approvals.map((a) => a.decision),
+      Array(3).fill('approved'),
+    )
+    assert.deepEqual(
+      run.meter.usage.map((u) => u.phase),
+      ['task', 'cleanup'],
+    )
     assert.equal(run.reset.taskSteps, 1)
     assert.equal(run.result, 'Original answer')
     assert.equal(run.meter.usd, 2 * run.reset.taskUsd)

@@ -1,4 +1,4 @@
-import { archivedReset, snapshot, regrades } from './runs.js'
+import { archivedReset, snapshot } from './runs.js'
 // Only replay data crosses this boundary. Never store /state, credentials or sign-in previews.
 const saved = new Map(),
   inflight = new Map(),
@@ -11,30 +11,6 @@ export const request = (operation) =>
     operation.onerror = () => reject(operation.error)
   })
 
-// A separate local store survives runner shutdowns and does not upgrade open replay databases.
-export async function frozenRubric(tenant, task, create) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([2, tenant, task])))
-  const id = Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('')
-  return navigator.locks.request('gym-rubric-' + id, async () => {
-    const open = indexedDB.open('mando-rubrics', 1)
-    open.onupgradeneeded = () => open.result.createObjectStore('rubrics')
-    const db = await request(open)
-    try {
-      const saved = await request(db.transaction('rubrics').objectStore('rubrics').get(id))
-      if (saved) return saved
-      const { plan } = await create()
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction('rubrics', 'readwrite')
-        tx.oncomplete = resolve
-        tx.onabort = () => reject(Error('Could not save the rubric. The task did not run.'))
-        tx.objectStore('rubrics').add(plan, id)
-      })
-      return plan
-    } finally {
-      db.close()
-    }
-  })
-}
 function write(change) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['runs', 'frames'], 'readwrite')
@@ -67,7 +43,6 @@ export function merge(state) {
     if (!active) state.runs.push({ ...r, archived: true })
     else {
       if (r.review) active.review = r.review
-      if (r.regrade) active.regrade = r.regrade
     }
     if (r.billing) groups.set(r.billing.ids[0], r.billing)
   }
@@ -98,20 +73,13 @@ export function frame(r, i) {
   inflight.set(key, work)
   return work
 }
-async function record(r, next) {
-  function append(prior) {
-    next.previous = regrades(prior).map(({ previous, ...v }) => v)
-    r.regrade = next
-  }
-  if (next && !available) append(r)
+async function record(r) {
   if (available)
     await write((runs) => {
       const prior = runs.get(r.id)
       prior.onsuccess = () => {
         // Another tab may have graded the run while this one was copying frames.
         if ((prior.result?.review?.at || 0) > (r.review?.at || 0)) r.review = prior.result.review
-        if (next) append(prior.result || r)
-        else if (prior.result?.regrade) r.regrade = prior.result.regrade
         runs.put(r)
       }
     })
@@ -136,9 +104,6 @@ async function copy(run) {
           message: 'Recording interrupted. Check the tenant before retrying.',
         },
         result: undefined,
-        evaluation: undefined,
-        experiment: undefined,
-        regrade: undefined,
         review: undefined,
       }
       await write((runs, frames) => {
@@ -168,9 +133,9 @@ export function capture(r) {
   copying.set(r.id, promise)
   return promise
 }
-export async function grade(r, review, regrade) {
+export async function grade(r, review) {
   await copying.get(r.id)
   const existing = available ? saved.get(r.id) : snapshot(r)
   if (!existing || (available && r.end !== existing.end)) throw Error('Replay is still saving. Try again.')
-  await record(regrade ? { ...existing, regrade: r.regrade } : { ...existing, review }, regrade)
+  await record({ ...existing, review })
 }

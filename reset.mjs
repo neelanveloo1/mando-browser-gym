@@ -447,7 +447,6 @@ export async function beginReset(
       const after = await state.read(signal)
       state.current = new Map(after.rows)
       recordChanges(r, state.plan.read, before, after, state.late)
-      if (state.assessed) requireThat(after.fingerprint === state.assessed, conflict)
       for (const row of before.rows.values())
         if (!after.rows.has(row.id)) {
           changes.push('Missing ' + label(row))
@@ -601,7 +600,6 @@ export async function beginReset(
     dispatch,
     restore,
     capture,
-    ...observations(watched),
     consumeCheckpoint,
     async markBrowser() {
       requireThat(!restoring && !uncertain, 'Comparison closed.')
@@ -612,75 +610,3 @@ export async function beginReset(
 
 const fingerprint = (watched) =>
   digest([...watched.keys()].sort().map((name) => [name, watched.get(name).before.fingerprint]))
-
-function observations(watched, reconstructed = false) {
-  function evidence(rows, late) {
-    const result = { records: structuredClone(sortedRows(rows)), total: rows.size }
-    if (!reconstructed && !late) result.complete = true
-    return result
-  }
-  function baseline(onlyNames) {
-    return Object.fromEntries(
-      [...watched]
-        .filter(([name, s]) => !s.late && (!onlyNames || onlyNames.includes(name)))
-        .map(([name, s]) => [name, evidence(s.before.rows)]),
-    )
-  }
-  async function changes(signal, records) {
-    const sets = {}
-    for (const [name, state] of watched) {
-      const before = state.before.rows,
-        after = (await state.read(signal)).rows
-      const observed = rowDigest(after)
-      requireThat(!state.assessed || state.assessed === observed, conflict)
-      state.assessed = observed
-      if (records) records[name] = evidence(after, state.late)
-      sets[name] = {
-        originalCount: state.late ? null : before.size,
-        currentCount: after.size,
-        changed: structuredClone(changedRows(before, after)),
-      }
-    }
-    return sets
-  }
-  return { baseline, changes }
-}
-
-// Reconstruct only attributable updates. Archived scripts and write operations never execute.
-export async function replayEvidence({ resources, fingerprint: expected, edits }, workday, signal) {
-  const watched = new Map()
-  for (const name of resources) {
-    const plan = resetPlan(name)
-    requireThat(plan?.read === name, 'Unknown saved collection.')
-    const before = await snapshot(plan, workday, signal)
-    const rows = new Map(before.rows)
-    watched.set(name, { before, rows, read: () => ({ rows }) })
-  }
-  requireThat(
-    watched.size && fingerprint(watched) === expected,
-    'Starting records have changed. Cannot reconstruct this replay.',
-  )
-  requireThat(edits.length, 'No confirmed edits to reconstruct.')
-  for (const { operation, body, wid } of edits) {
-    const plan = resetPlan(operation)
-    const rows = watched.get(plan?.read)?.rows
-    const row = rows?.get(wid)
-    const ref = body?.[plan?.ref]
-    requireThat(
-      row && plan.write === operation && ref?.id && row.ids[ref.type] === ref.id && body[plan.data],
-      'This replay needs manual review. Only verified updates to existing records are supported.',
-    )
-    requestXML(resolve(operation), { body })
-    const data = { ...row.data, ...body[plan.data] }
-    // Do not carry a stale display label forward as evidence after a rename.
-    rows.set(wid, { ...row, name: undefined, data })
-  }
-  function read(name, options, signal, calls) {
-    const plan = resetPlan(name)
-    const rows = watched.get(plan?.read)?.rows
-    if (!rows || resolve(name).operation !== plan.read.split('.').at(-1)) return { error: 'Outside saved coverage.' }
-    calls.push({ operation: name, kind: 'read' })
-    return { records: [...rows.values()], total: rows.size, reconstructed: true }
-  }
-  return { ...observations(watched, true), reconstructed: true, read }
-}
