@@ -233,7 +233,7 @@ async function route(req,env) {
   const hash=await digest(id)
   const session=await env.DB.prepare('SELECT endpoint,expires,runner FROM browser_session WHERE hash=? AND expires>?').bind(hash,Date.now()).first()
   if(!session?.endpoint)return expired()
-  const current=req.headers.get('X-Gym-Replay')==='9'
+  const current=req.headers.get('X-Gym-Replay')==='10'
   if(['/start','/rubric','/regrade'].includes(path) && !current)return fail('Refresh the gym before starting another run.',409)
   if(path==='/start' && !session.runner)return fail('End this older browser in Connections, then run the task again.',409)
   if(path==='/end'){
@@ -267,7 +267,7 @@ async function route(req,env) {
     if(!current){
       result.supportsReset=false
       result.autoReset=false
-      if(result.runs)result.runs=result.runs.filter(r=>!r.reset && !Object.hasOwn(r,'judge'))
+      if(result.runs)result.runs=result.runs.filter(r=>!r.experiment && !r.reset && !Object.hasOwn(r,'judge'))
     }
   }
   if(res.ok && connection?.token)return json({sealed:connection.token},200,connection.headers)

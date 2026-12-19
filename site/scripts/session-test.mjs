@@ -45,7 +45,7 @@ globalThis.fetch = async (url, init) => {
   }
   if (url.endsWith('live.jpg'))return new Response('image',{headers:{'Content-Type':'image/jpeg'}})
   if (url.endsWith('/state')) return Response.json({hosted:true,supportsReset:true,
-    runs:[{id:'normal'},{id:'test',reset:{status:'verified'}}]})
+    runs:[{id:'normal'},{id:'test',reset:{status:'verified'}},{id:'tracked',experiment:{integrity:'verified'}}]})
   return Response.json({hosted:true})
 }
 assert.equal((await post('/session','','https://foreign.example')).status,403)
@@ -75,14 +75,19 @@ assert.notEqual(first,second)
 const oldTab=await (await post('/state',first)).json()
 assert.equal((await post('/start',first)).status,409)
 const launch=await worker.fetch(new Request(origin+'/start',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'9'},body:'{}'}),env)
+  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'10'},body:'{}'}),env)
 assert((await launch.json()).compatible)
 assert.deepEqual(oldTab.runs,[{id:'normal'}])
 assert(!oldTab.supportsReset)
+// A pre-gold tab must not overwrite the shared archive with a stripped copy.
+const stale=await worker.fetch(new Request(origin+'/state',{method:'POST',
+  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'9'},body:'{}'}),env)
+assert.deepEqual((await stale.json()).runs,[{id:'normal'}])
 const modern=await (await worker.fetch(new Request(origin+'/state',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'9'},body:'{}'}),env)).json()
+  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'10'},body:'{}'}),env)).json()
 assert.equal(modern.runs[1].reset.status,'verified')
 assert(modern.supportsReset)
+assert.equal(modern.runs[2].experiment.integrity,'verified')
 const [one,two]=runners, tenant='a'.repeat(64), series='b'.repeat(64), fingerprint='c'.repeat(64)
 const checkpoint = (runner,op,extra={}) => worker.fetch(new Request(origin+'/checkpoint',{
   method:'POST',headers:{'X-Gym-Runner':runner},
