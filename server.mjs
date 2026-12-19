@@ -132,7 +132,8 @@ async function action(path, data) {
       return {
         hosted: !process.send,
         ending,
-        runnerVersion: 4,
+        runnerVersion: 5,
+        oauth: !!session?.workday?.hasOAuth(),
         supportsReset: !!checkpointURL && !!runner,
         autoReset: !!checkpointURL && !!runner,
         models,
@@ -168,7 +169,16 @@ async function action(path, data) {
       }
       return
     }
-    case '/start/4':
+    case '/oauth': {
+      requireThat(
+        !active && !opening && session?.workday && data.tenant === tenant && (await ready(page)),
+        'Connect the tenant before adding Workday OAuth.',
+      )
+      requireThat(typeof data.token === 'string' && /^[!-~]{0,12000}$/.test(data.token), 'Invalid access token.')
+      session.workday.oauth(data.token)
+      return
+    }
+    case '/start/5':
       // Never silently give an older tab more authority than its controls advertise.
       requireThat(
         !data.practice && !Object.hasOwn(data, 'explore'),
@@ -178,7 +188,17 @@ async function action(path, data) {
       requireThat(data.tenant === tenant, 'The connected tenant changed. Check it before running this task.')
       requireThat(data.apiWrites === true, 'Refresh the gym before starting. Agents can now save through Workday APIs.')
       requireThat((await ready(page)) && page === session?.page && !opening, 'Connect Workday first.')
-      return { id: start(data, page, keys.get(data.model), session.workday, checkpoint, () => freshHome(session)) }
+      return {
+        id: start(
+          data,
+          page,
+          keys.get(data.model),
+          session.workday,
+          checkpoint,
+          () => freshHome(session),
+          keys.get(data.judge),
+        ),
+      }
     case '/decision':
       return decide(data.id, data.token, data.stop, data.decline)
     default:

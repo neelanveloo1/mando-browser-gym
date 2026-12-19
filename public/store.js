@@ -39,7 +39,7 @@ export async function api(path, data = {}, retryState = true) {
   const res = await fetch('/' + path, {
     method: 'POST',
     body: JSON.stringify(data),
-    headers: { 'Content-Type': 'application/json', 'X-Gym-Replay': '4' },
+    headers: { 'Content-Type': 'application/json', 'X-Gym-Replay': '5' },
   })
   const value = await res.json()
   if (value.expired && path === 'state' && retryState) return api('state', {}, false)

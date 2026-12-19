@@ -33,7 +33,8 @@ export function timing(r, now = Date.now()) {
     wait = (r.waitMs || 0) + (r.pending?.since ? now - r.pending.since : 0)
   const setup = r.agentStart - r.start - r.setupWait
   const agent = (r.agentEnd ?? end) - r.agentStart - (r.agentWait ?? wait - r.setupWait)
-  return { setup, agent, wait, cleanup: end - r.start - setup - agent - wait }
+  const check = r.evaluation ? (r.evaluation.end ?? end) - r.evaluation.start : 0
+  return { setup, agent, wait, ...(r.evaluation && { check }), cleanup: end - r.start - setup - agent - wait - check }
 }
 export function workspace(state, known, hash) {
   return known || state.workday === 'Ready' || state.runs.length > 0 || ['#runs', '#new'].includes(hash)
@@ -89,6 +90,20 @@ export function snapshot(run) {
       'error',
       'result',
     ]),
+    ...(run.evaluation && {
+      evaluation: fields(run.evaluation, [
+        'start',
+        'end',
+        'model',
+        'version',
+        'checks',
+        'criteria',
+        'steps',
+        'meter',
+        'verdict',
+        'error',
+      ]),
+    }),
     ...(run.reset && {
       reset: fields(run.reset, [
         'scope',

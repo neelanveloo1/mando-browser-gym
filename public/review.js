@@ -2,7 +2,7 @@ import { $, esc, icon, notice, scrollToElement } from './dom.js'
 import { needsReview } from './runs.js'
 import { current, saveReview, state, archive } from './store.js'
 import { label, stat } from './display.js'
-import { checkpoint } from './ledger.js'
+import { checkpoint, charge } from './ledger.js'
 import { frame, pause } from './player.js'
 
 const drafts = new Map()
@@ -38,6 +38,19 @@ function formatReport(text) {
   }
   return html
 }
+function assessment(v) {
+  if (!v) return ''
+  const verdict = { pass: 'Supported', fail: 'Contradicted', unknown: 'Needs evidence' }
+  const rows = (v.checks || []).map(
+    (c) =>
+      `<li><b>${esc(c.criterion)}</b> · ${verdict[c.verdict]}<p>${esc(c.reason)}</p>${c.source ? `<small>Check ${Number(c.step)} · ${esc(c.source)} · “${esc(c.quote)}”</small>` : ''}</li>`,
+  )
+  const scripts = v.steps.map(
+    (s, i) =>
+      `<details><summary>Check ${i + 1} · ${esc(s.calls.join(', ') || 'JavaScript')}</summary><pre>${esc(s.code)}</pre></details>`,
+  )
+  return `<div class="assessment"><h3>Outcome check · ${verdict[v.verdict] || 'Incomplete'}</h3><small>${label(v)} · ${esc(charge(v))} · Separate from your grade</small>${v.error ? `<p>${esc(v.error)}</p>` : ''}<ul>${rows.join('')}</ul>${scripts.join('')}</div>`
+}
 function review(r) {
   const { wrong, note } = drafts.get(r.id) || r.review || {}
   const options = r.steps
@@ -49,7 +62,7 @@ function review(r) {
     .join('')
   return `<article><div class="bar"><h2>${r.error ? 'Run stopped' : 'Agent report'}</h2><button class="link" id="replay">Back to replay ${icon('arrow-up')}</button></div>
       <small>${label(r)} · ${stat(r)}</small>${formatReport(r.error || r.result)}
-      <small>Verify the result in Workday before grading.</small></article>
+      ${assessment(r.evaluation)}<small>Verify the result in Workday before grading.</small></article>
     <section class="review"><div class="bar"><h2 tabindex="-1" id="reviewTitle">Your review</h2><div id="saveState" role="status"></div></div>
       <div class="row grades"><button id="pass">${icon('check')}Pass</button><button id="fail">${icon('x')}Fail</button></div>
       <div id="failure"><select id="wrong" aria-label="First wrong step"><option value="">First wrong step (optional)</option>${options}</select>

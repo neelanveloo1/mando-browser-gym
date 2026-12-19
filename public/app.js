@@ -15,6 +15,7 @@ import {
   canResume,
   forgetDevice,
   removeKey,
+  submit,
 } from './connections.js'
 import { renderDetail, expandPrompt } from './detail.js'
 import { playback, jump, leaveTheater, followLive, liveView } from './player.js'
@@ -157,9 +158,15 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     $('baseline').showModal()
     return liveView()
   }
-  if (state.runnerVersion !== 4)
+  if (state.runnerVersion !== 5)
     return notice('End the older browser in Connections and start a new session to run this task.')
-  const { id } = await api('start', { task: text, model, scope, baseline, tenant, apiWrites: true })
+  const judge = $('judge').value === 'same' ? model : $('judge').value
+  if (judge && !state.connected.includes(judge)) {
+    if (!saved.has(judge))
+      return notice('Add a ' + names[judge] + ' key in Connections or choose another outcome check.')
+    await submit(judge, { model: judge })
+  }
+  const { id } = await api('start', { task: text, model, judge, scope, baseline, tenant, apiWrites: true })
   $('baseline').close()
   composer.clearTask()
   await refresh()
@@ -172,11 +179,20 @@ function retry(b) {
   composer.reuse(run, b.value || run.model)
   homeScroll = 0
   show('new')
+  if (b.value && run.evaluation && b.id !== 'replaceKey') return
   if (!running() && b.value && composer.readyToRun() && (state.needsBaseline || run.reset)) return launch()
   if (!running() && (b.value || b.id === 'replaceKey')) connections(true, b.id === 'replaceKey')
 }
 
 const buttons = {
+  async oauthButton() {
+    const token = state.oauth ? '' : $('oauthToken').value.trim()
+    if (!state.oauth && !token) return notice('Enter a Workday access token.')
+    $('oauthToken').value = ''
+    await api('oauth', { tenant: state.tenant, token })
+    await refresh()
+    notice(token ? 'Token added to this session.' : 'Token disconnected.')
+  },
   settings: () => connections(),
   continue: () => connect(flow),
   forgetDevice,

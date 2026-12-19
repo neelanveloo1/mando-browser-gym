@@ -8,6 +8,7 @@ import { agents, models, providerError } from './agents.mjs'
 import { recordUsage } from './meter.mjs'
 import { openWorkday, modelResult } from './workday.mjs'
 import { beginReset, digest } from './reset.mjs'
+import { evaluate } from './evaluate.mjs'
 
 export const root = process.env.GYM_DATA || mkdtempSync(tmpdir() + '/mando-gym-')
 mkdirSync(root, { recursive: true, mode: 0o700 })
@@ -30,11 +31,24 @@ export function decide(id, token, stop, decline = false) {
   requireThat(!decline || active.r.pending.canSkip, 'This action cannot be skipped.')
   active.resume(!decline)
 }
-export function start({ task, model, baseline, scope = '' }, page, key, workday, checkpoint, freshHome) {
+export function start(
+  { task, model, baseline, scope = '', judge },
+  page,
+  key,
+  workday,
+  checkpoint,
+  freshHome,
+  judgeKey,
+) {
   requireThat(!active, 'A run is already in progress.')
   requireThat(typeof task === 'string' && task.trim() && task.length <= 2000, 'Enter a task.')
   requireThat(typeof model === 'string' && Object.hasOwn(agents, model) && key, 'Connect the selected provider first.')
   requireThat(page, 'Connect Workday first.')
+  if (judge)
+    requireThat(
+      typeof judge === 'string' && Object.hasOwn(agents, judge) && judgeKey,
+      'Connect the selected evaluator in Connections first.',
+    )
   requireThat(scope === '' || scope === 'auto', 'Refresh the gym to use automatic reset.')
   if (scope) requireThat(workday && checkpoint && freshHome, 'Reconnect to Workday to verify a reset.')
   else
@@ -52,7 +66,7 @@ export function start({ task, model, baseline, scope = '' }, page, key, workday,
   if (scope) r.reset = { scope, status: 'checking', message: 'Checking Workday before the model starts…' }
   runs.unshift(r)
 
-  active = { r, control: new AbortController() }
+  active = { r, control: new AbortController(), judge, judgeKey }
   run(r, page, key, active, workday, checkpoint, freshHome).catch(() => {
     active = null
     console.error('Unable to save the run. Check disk space and permissions.')
@@ -67,6 +81,7 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
   const guard = (data) => checkpoint({ ...reservation, ...data })
   const unverified = 'Unverified API write. It may have taken effect. Check Workday before retrying.'
   const hooks = {
+    oauth: workday?.hasOAuth?.(),
     steps: r.steps,
     async authorize({ service, operation, options, review, write }) {
       if (
@@ -211,7 +226,7 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
       status: 'restoring',
       message: 'Checking changes in Workday…',
       taskSteps: r.steps.length,
-      taskEnd: Date.now(),
+      taskEnd: r.agentEnd ?? Date.now(),
       taskUsd: r.meter?.usd,
     })
     // A stopped model must not cancel the independent readback or a known inverse.
@@ -357,6 +372,22 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
     delete r.querying
     delete r.pending
     delete session.resume
+    if (session.judge && r.agentEnd && !signal.aborted && (!r.error || r.steps.length)) {
+      const previous = runs.find(
+        (x) =>
+          x.tenant === r.tenant && x.task === r.task && x.evaluation?.model === session.judge && x.evaluation.criteria,
+      )
+      await evaluate(
+        r,
+        session.judge,
+        session.judgeKey,
+        screen,
+        workday,
+        comparison,
+        signal,
+        previous?.evaluation.criteria,
+      )
+    }
     if (r.reset) {
       try {
         if (!comparison) throw new GymError(r.error)

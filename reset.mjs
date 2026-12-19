@@ -1,4 +1,4 @@
-// Only operation names and comparison digests leave the runner. Snapshots never enter the guest.
+// Only operation names and digests go to the coordinator. The acting agent never sees snapshots.
 import { createHash } from 'node:crypto'
 import { GymError, requireThat } from './browser.mjs'
 import { requestXML, resetPlan, resolve } from './workday.mjs'
@@ -394,5 +394,21 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
           ? 'Original records restored and verified.'
           : 'Starting records verified unchanged.'
   }
-  return { dispatch, restore, capture, markBrowser, hasCheckpoint: () => screens.length > 0 }
+  // A fresh observation for the verifier, while the tenant reservation is still held.
+  async function changes(signal) {
+    const sets = {}
+    for (const [name, state] of watched) {
+      const before = state.before.rows,
+        after = (await state.read(signal)).rows
+      const changed = []
+      for (const id of new Set([...before.keys(), ...after.keys()])) {
+        const a = before.get(id),
+          b = after.get(id)
+        if (!same(a, b)) changed.push({ before: a ?? null, after: b ?? null })
+      }
+      sets[name] = { originalCount: before.size, currentCount: after.size, changed }
+    }
+    return sets
+  }
+  return { dispatch, restore, capture, changes, markBrowser, hasCheckpoint: () => screens.length > 0 }
 }

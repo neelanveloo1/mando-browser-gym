@@ -19,6 +19,48 @@ async function fixture(t, read = connectWorkday(home, 'fixture', auth), hooks) {
   return (code) => mcp.call({ code })
 }
 const code = 'return (await workday.call("Get_Organizations")).records'
+test('workspace spans scripts in one run only, with value semantics and independent deletion', async (t) => {
+  const a = await fixture(t),
+    b = await fixture(t)
+  await a('return workday.save("plan",{ids:[1,2],goal:"test"})')
+  assert.deepEqual((await a('return workday.keys()')).value, ['plan'])
+  assert.deepEqual((await a('return workday.load("plan")')).value, { ids: [1, 2], goal: 'test' })
+  assert.equal((await b('return workday.load("plan")')).value, null)
+  await a('return workday.forget("plan")')
+  assert.equal((await a('return workday.load("plan")')).value, null)
+})
+test('scoped REST, WQL and published reports require review, never pass credentials into model output', async (t) => {
+  const wd = connectWorkday(home, 'fixture', auth)
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    requests.push({ url, init })
+    return Response.json({ data: [{ value: 'row', password: 'hidden' }] })
+  })
+  const denied = await fixture(t, wd)
+  assert.match((await denied('return workday.rest("common/v1/types")')).error, /OAuth/)
+  wd.oauth('fake-oauth-token')
+  assert.match((await denied('return workday.wql("SELECT a FROM b")')).error, /reviewer/)
+  const run = await fixture(t, wd, { oauth: true, authorize: async (info) => info.review })
+  for (const invalid of ['https://other.com', 'a/v1/../bad', 'a/v1/%2f', 'a/v1/a?x=1'])
+    assert((await run('return workday.rest("' + invalid + '")')).error)
+  assert((await run('return workday.report("../bad","R")')).error)
+  const result = await run(
+    'return [workday.hasOAuth,await workday.report("owner","Report name",{P:"a&b"}),await workday.wql("SELECT a FROM b"),await workday.rest("common/v1/types",{method:"PATCH",body:{label:"New"}})]',
+  )
+  assert.equal(result.value[0], true)
+  assert.equal(result.calls[2].status, 'confirmed')
+  assert.equal(requests.length, 3)
+  assert.equal(
+    requests[0].url,
+    'https://wd2-impl-services1.workday.com/ccx/service/customreport2/fixture/owner/Report%20name?P=a%26b&format=json',
+  )
+  assert.match(requests[0].init.headers.Authorization, /^Basic /)
+  assert.match(requests[1].url, /api\/wql\/v1\/fixture\/data\?query=SELECT/)
+  assert.equal(requests[2].init.headers.Authorization, 'Bearer fake-oauth-token')
+  assert.equal(requests[2].init.method, 'PATCH')
+  assert(requests.every((x) => x.init.redirect === 'error'))
+  assert.doesNotMatch(JSON.stringify(result), /hidden|fake-oauth-token|Basic /)
+})
 test('review and interview reads require consent on every request and never return comments', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async (url, init) => {
     const op = init.body.match(/w:(Get_\w+)_Request/)[1]

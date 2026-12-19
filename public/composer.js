@@ -74,15 +74,22 @@ function resetScope(scope) {
   $('resetHint').hidden = !scope
 }
 $('resetScope').onchange = (e) => resetScope(e.target.value)
+function judge(value) {
+  $('judge').value = value
+  $('judgeHint').hidden = !value
+}
+$('judge').onchange = (e) => judge(e.target.value)
 export function clearTask() {
   stopDictation()
   resetScope('')
+  judge('same')
   $('task').value = ''
   task.sourceTenant = ''
 }
 export function reuse(r, who) {
   stopDictation()
   resetScope(r.reset ? 'auto' : '')
+  judge(r.evaluation?.model ?? 'same')
   $('task').value = r.task
   $('task').setSelectionRange(0, 0)
   $('task').scrollTop = 0

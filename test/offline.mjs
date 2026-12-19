@@ -74,6 +74,21 @@ if (process.env.GYM_SESSION_HASH) {
       })
     const { messages } = JSON.parse(init.body)
     const first = messages[0].content[0].text
+    if (first.startsWith('Define concise')) return reply({ type: 'text', text: '["Check the current name"]' })
+    if (first.startsWith('Independently check')) {
+      assert(!JSON.parse(init.body).tools.some((t) => t.type?.startsWith('computer')))
+      if (messages.length === 1)
+        return reply({
+          type: 'tool_use',
+          id: 'proof',
+          name: 'workday_code',
+          input: { code: 'return workday.call("Changes")' },
+        })
+      return reply({
+        type: 'text',
+        text: JSON.stringify([{ verdict: 'pass', reason: 'Observed in live data', quote: 'Onboarding' }]),
+      })
+    }
     const theme = () => page.locator('#current').innerText()
     const click = (id, x) =>
       reply({ type: 'tool_use', toolset_name: 'computer', name: 'left_click', id, input: { coordinate: [x, 165] } })

@@ -26,20 +26,22 @@ function totalFor(runs) {
 function costs() {
   const { attempts: runs, api: tracked, codex } = costsFor(state.runs)
   const groups = state.settlements || []
-  const total = totalFor(tracked)
+  const checks = runs.map((r) => r.evaluation).filter((v) => v && priced(v))
+  const total = totalFor([...tracked, ...checks])
   html($('costs'), icon('wallet') + (total === '—' ? 'Costs' : esc(total)))
   $('costs').title = 'Run costs · ' + total
   if (!$('ledger').open) return
   const selected = current()
   const rows = ids().map((id) => {
     const rs = runs.filter((r) => r.model === id && !isCodex(r))
-    const measured = tracked.filter((r) => r.model === id)
+    const measured = [...tracked, ...checks].filter((r) => r.model === id)
     const amount = totalFor(measured)
     return `<div class="bar"><b>${logo(id)} ${names[id]}</b><small>${count(rs.length, 'attempt')}</small><span>${esc(amount)}</span></div>`
   })
   const included = runs.filter((r) => (priced(r) && !isCodex(r)) || settlement(r)).length
   const missing = runs.length - included - codex.length
   const detail = []
+  if (checks.length) detail.push('Includes ' + money(sum(checks)) + ' for outcome checks')
   if (groups.length) detail.push(money(billed(groups)) + ' historical billing (separate)')
   if (missing > 0) detail.push(count(missing, 'attempt') + ' unpriced')
   if (codex.length)
@@ -71,10 +73,11 @@ function spendAt(r, n) {
   const group = settlement(r)
   const through = r.steps[n - 1]?.spend
   const notes = []
+  if (r.evaluation) notes.push('Outcome check · ' + charge(r.evaluation))
   if (isCodex(r)) notes.push('Codex · API equivalent')
   if (n > 0 && n < r.frame && Number.isFinite(through)) notes.push(`Through step ${n} · ${money(through)}`)
   if (group?.cents) notes.push(money(group.cents / 100) + ' across ' + count(group.ids.length, 'run'))
-  const title = (priced(r) ? 'Total · ' : '') + charge(r)
+  const title = (priced(r) ? (r.evaluation ? 'Run · ' : 'Total · ') : '') + charge(r)
   const detail = notes.map((line) => `<small>${esc(line)}</small>`).join('')
   html($('runCost'), `${icon('wallet')}<span>${esc(title)}${detail}</span>${icon('chevron-right')}`)
 }

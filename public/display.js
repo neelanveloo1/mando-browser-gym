@@ -17,6 +17,7 @@ const time = (r) =>
   new Date(r.start).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 function status(r) {
+  if (r.evaluation && !r.evaluation.end) return 'checking'
   if (r.review?.verdict) return r.review.verdict
   if (unscored(r)) return r.error.includes('zero quota') ? 'quota' : 'unscored'
   if (r.error) return r.failureKind || 'stopped'
@@ -24,6 +25,7 @@ function status(r) {
   return r.pending ? 'approval' : 'running'
 }
 const badges = {
+  checking: 'Checking outcome',
   pass: 'Pass',
   fail: 'Fail',
   review: 'Needs review',

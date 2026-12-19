@@ -68,6 +68,8 @@ export function updateConnections() {
   $('hostKeyLabel').hidden = !needsKey
   $('hostKeyLabel').querySelector('span').textContent = company + ' API key'
   $('keySaved').hidden = needsKey
+  $('oauthButton').textContent = state.oauth ? 'Disconnect token' : 'Connect token'
+  $('oauthToken').parentElement.hidden = !!state.oauth
   $('keySaved').querySelector('small').textContent = saved.has(who)
     ? 'Key saved on this device'
     : 'Key for this session'
@@ -110,7 +112,7 @@ export function canResume() {
   return saved.has(task.model)
 }
 
-async function submit(id, scope, input) {
+export async function submit(id, scope, input) {
   const path = id === 'login' ? 'signin' : 'key'
   if (!input) await readDevice()
   const stored = !input && saved.get(id)
@@ -234,6 +236,7 @@ function clearFields() {
   for (const field of panel.querySelectorAll('input:not([type=checkbox])')) field.value = ''
 }
 dialog.onclose = () => {
+  $('oauthPanel').open = false
   clearFields()
   $('forgetDevice').value = ''
   $('forgetDevice').textContent = 'Forget this device'

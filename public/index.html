@@ -54,6 +54,11 @@
           </div>
           <p id="resetHint" hidden>The gym restores tracked API edits and checks the result in Workday. Browser changes require your review and may need a metered cleanup. Use a test tenant. Some actions can’t be undone.</p>
           <textarea id="task" aria-label="Describe your task" rows="3" maxlength="2000" spellcheck="true" placeholder="What should the agent configure in Workday?"></textarea>
+          <label class="judge">Outcome check<select id="judge" aria-label="Outcome check">
+            <option value="same">Same model · fresh context</option>
+            <option value="openai">OpenAI</option><option value="claude">Claude</option><option value="gemini">Gemini</option>
+            <option value="">Human only</option>
+          </select><small id="judgeHint">Metered · shares task, screen and reads</small></label>
           <div class="bar bottom">
             <div class="picker"><span class="plain" id="modelChoice" aria-hidden="true"></span><select id="models" aria-label="Model"></select></div>
             <button class="primary" id="run" title="Run task (⌘ or Ctrl + Enter)">Run task <img src="/icons/arrow-up-right.svg" alt=""></button>
@@ -166,6 +171,11 @@
           <label id="hostKeyLabel"><span></span><input id="hostKey" type="password" autocomplete="off" placeholder="Paste your key" spellcheck="false"></label>
           <div class="bar" id="keySaved"><small>Key connected</small><button id="removeKey">Remove key</button></div>
           <small id="providerTerms"></small>
+          <details id="oauthPanel"><summary>Workday REST &amp; WQL · optional</summary>
+            <label>Workday OAuth access token<input type="password" id="oauthToken" autocomplete="off" spellcheck="false"></label>
+            <small>Use a scoped token for this tenant. Session only. Reports use your Workday login.</small>
+            <button id="oauthButton">Connect token</button>
+          </details>
           <small id="archiveHint" hidden>Browser storage unavailable. Replays expire with this session.</small>
         </div>
         <label id="rememberRow" hidden><input type="checkbox" id="remember"><span>Remember on this device<small>Anyone using this browser profile can use saved connections.</small></span></label>

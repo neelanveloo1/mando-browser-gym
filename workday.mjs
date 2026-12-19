@@ -7,14 +7,16 @@ import { XMLParser } from 'fast-xml-parser'
 import variant from '@jitl/quickjs-singlefile-cjs-release-sync'
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
 
-import { resolve, search, describe, xml, requestXML, version } from './workday-schema.mjs'
-export { resolve, resetPlan, requestXML } from './workday-schema.mjs'
+import { resolve as soap, search, describe, xml, requestXML, version } from './workday-schema.mjs'
+export { resetPlan, requestXML } from './workday-schema.mjs'
 
 const guestMemory = 64 * 1024 * 1024
 export const tool = {
   name: 'workday_code',
   description: `Run an async JavaScript function body. Return JSON. Each script has a fresh sandbox and an authenticated Workday Web Services client. No other network, file or browser access.
 Large results include a step and preview. Use (await workday.result(step)).value to filter the saved result locally, or await workday.result(step,offset) for {text,nextOffset} JSON pages. Neither repeats a request.
+Use await workday.save(key,json), await workday.load(key), await workday.keys() and await workday.forget(key) for notes or datasets across scripts in this run only. Never store secrets.
+Additional reviewed connections: await workday.report(owner,name,prompts) runs a published JSON custom report. If workday.hasOAuth, await workday.rest("service/v1/resource",{method:"GET",query,body}) supports GET, POST, PUT and PATCH; omit tenant, host and headers. await workday.wql(query) queries WQL. Use only authorized configuration data.
 workday.searchOperations(query) finds read and write operations by keywords. workday.describe(name, optionalDotPath) shows the request fields. ? means optional, [] repeats, @ denotes an attribute. Use Service.Operation to select a specific service.
 await workday.call(name,{body:{...}}) sends the named operation's request fields as JSON. Use {type,id} for references. Put_* creates or updates real tenant data. When updating, supply the target reference and preserve unrelated fields. Writes return {saved,response}. Do not repeat an uncertain write.
 For Get_* you can also use await workday.call(name,{page,count,asOf,refs,criteria,include}) with any subset of options. refs is a list of {type,id}, criteria is an object, and include is a list of flag names or a map of names to booleans. Paged results have {records:[{name,ids,data}],page,pages,total}. Count is 1-999. Scripts may combine calls.`,
@@ -50,7 +52,7 @@ function savedResult(steps, step, offset) {
 
 // A fresh QuickJS guest per script. Only JSON crosses the boundary.
 let runtime
-async function compute(code, call, signal) {
+async function compute(code, call, signal, oauth) {
   runtime ??= newQuickJSWASMModuleFromVariant(variant)
   const vm = (await runtime).newContext()
   const queue = []
@@ -83,7 +85,20 @@ async function compute(code, call, signal) {
   let task
   try {
     const program = `(async () => {
+      const send=async (...args)=>{
+        const reply=JSON.parse(await request(JSON.stringify(args)))
+        if(reply.error) throw Error(reply.error)
+        return reply
+      }
       const workday = {
+        hasOAuth:${!!oauth},
+        save:(key,value)=>send(false,'save',key,value),
+        load:async key=>(await send(false,'load',key)).value,
+        keys:async ()=>(await send(false,'keys')).value,
+        forget:key=>send(false,'forget',key),
+        report:(owner,name,prompts={})=>send('RaaS.Report',{owner,name,prompts}),
+        rest:(path,{method='GET',query={},body}={})=>send('REST.'+method+' '+path,{query,body}),
+        wql:query=>send('REST.GET wql/v1/data',{query:{query}}),
         result:async(step,offset=null)=>JSON.parse(await request(JSON.stringify([null,step,offset]))),
         async checkpoint(options) {
           const reply=JSON.parse(await request(JSON.stringify([null,options])))
@@ -92,11 +107,7 @@ async function compute(code, call, signal) {
         },
         searchOperations:(q='')=>JSON.parse(lookup(JSON.stringify(['search',q]))),
         describe:(name,path='')=>JSON.parse(lookup(JSON.stringify(['describe',name,path]))),
-        async call(name,options={}) {
-          const reply=JSON.parse(await request(JSON.stringify([name,options])))
-          if(reply.error) throw Error(reply.error)
-          return reply
-        }
+        call:(name,options={})=>send(name,options)
       }
       try {
         const value=await (async()=>{\n${code}\n})()
@@ -163,17 +174,19 @@ const parser = new XMLParser({
   processEntities: true,
 })
 async function parse(response, spec, snapshot) {
-  // XML expands into strings and objects. Reserve space for parsing on this host.
+  // Reserve space for the decoded objects before parsing either format.
+  if (spec.json && (!response.ok || response.status === 202 || response.status === 204))
+    return jsonResult(response, spec.write)
   const available = Math.min(process.availableMemory(), getHeapStatistics().total_available_size)
   const chunks = []
   let length = 0
   for await (const chunk of response.body) {
     length += chunk.length
-    if (length * 16 > available)
-      return { error: 'Insufficient runner memory for this XML page.', uncertain: spec.write }
+    if (length * 16 > available) return { error: 'Insufficient runner memory for this ' + (spec.json ? 'JSON' : 'XML') + ' page.', uncertain: spec.write }
     chunks.push(chunk)
   }
   const body = Buffer.concat(chunks).toString('utf8')
+  if (spec.json) return jsonResult(response, spec.write, body)
   if (/<!DOCTYPE|<!ENTITY/i.test(body)) throw Error()
   const data = parser.parse(body)?.Envelope?.Body
   const report = data?.[spec.output]
@@ -236,7 +249,7 @@ function reference(ref) {
 }
 // Never pass secrets, attachments or embedded personal records into the guest.
 const restricted =
-  /password|credential|authentication|private_key|secret|access_token|refresh_token|security_group|api_key|account_password|attachment|file_content|base64|national_id|government_id|bank_account|payment_election|tax_id|social_security/i
+  /password|credential|authentication|private_?key|secret|access_?token|refresh_?token|security_?group|api_?key|attachment|file_?content|base64|national_?id|government_?id|bank_?account|payment_?election|tax_?id|social_?security/i
 function project(value, audit) {
   if (Array.isArray(value)) return value.map((v) => project(v, audit))
   if (!value || typeof value !== 'object') return value
@@ -249,7 +262,9 @@ function project(value, audit) {
       .filter(([key]) => {
         const hidden =
           restricted.test(key) ||
-          /^(Worker_Data|Manager_Reference|Personal_Data|Contact_Data|Home_Address|Birth_Date|Date_of_Birth)$/.test(key)
+          /^(Worker_Data|Manager_Reference|Personal_?Data|Contact_?Data|Home_?Address|Birth_?Date|Date_?of_?Birth|token|authorization|cookie)$/i.test(
+            key,
+          )
         if (hidden && audit) audit.filtered = true
         return !hidden
       })
@@ -275,6 +290,61 @@ function needsReview({ service, operation, write }, request) {
   )
 }
 
+// The host owns the origin, tenant, method and authorization. No arbitrary URLs.
+export function resolve(name) {
+  if (name === 'RaaS.Report') return { service: 'RaaS', operation: 'Report', write: false, json: true }
+  const route =
+    typeof name === 'string' &&
+    /^REST\.(GET|POST|PUT|PATCH) ([a-zA-Z][\w-]*)\/(v\d+)\/([\w-]+(?:\/[\w-]+)*)$/.exec(name)
+  if (!route) return soap(name)
+  const [, method, service, v, path] = route
+  return {
+    service: 'REST',
+    operation: name.slice(5),
+    method,
+    path,
+    root: service + '/' + v,
+    write: method !== 'GET',
+    json: true,
+  }
+}
+
+function jsonRequest(spec, options, tenant, login, token) {
+  const report = spec.service === 'RaaS'
+  const { owner, name, prompts = {}, query = {}, body } = options
+  const params = report ? prompts : query
+  if (
+    !params ||
+    Array.isArray(params) ||
+    typeof params !== 'object' ||
+    Object.values(params).some((x) => !['string', 'number', 'boolean'].includes(typeof x))
+  )
+    throw Error()
+  if (report && ![owner, name].every((v) => typeof v === 'string' && /^[\w@-][\w .@-]*$/.test(v))) throw Error()
+  if (!spec.write && body !== undefined) throw Error()
+  const path = report
+    ? 'service/customreport2/' + tenant + '/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name)
+    : 'api/' + spec.root + '/' + tenant + '/' + spec.path
+  const search = new URLSearchParams(params)
+  if (report) search.set('format', 'json')
+  const auth = report ? 'Basic ' + login : 'Bearer ' + token
+  return {
+    path: path + '?' + search,
+    method: spec.method || 'GET',
+    headers: { Authorization: auth, Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }
+}
+function jsonResult(res, write, body) {
+  if (!res.ok || res.status === 202)
+    return {
+      error: 'Workday returned HTTP ' + res.status + '.',
+      uncertain: write && ![400, 401, 403, 404, 405, 422].includes(res.status),
+    }
+  const response = res.status === 204 ? null : project(JSON.parse(body))
+  return write ? { saved: true, response } : { response }
+}
+
 export function connectWorkday(home, tenant, { user, password }, identityHost) {
   const urlParts = new URL(home)
   if (
@@ -290,7 +360,8 @@ export function connectWorkday(home, tenant, { user, password }, identityHost) {
   const identity = /^(wd\d+-)?impl-identity\.workday\.com$/.exec(identityHost)
   const region = match[1] || identity?.[1]
   if (!region || (identity?.[1] && region !== identity[1])) return
-  const base = 'https://' + region + 'impl-services1.workday.com/ccx/service/' + tenant + '/'
+  const root = 'https://' + region + 'impl-services1.workday.com/ccx/'
+  const base = root + 'service/' + tenant + '/'
   const login = user.trim()
   const username = login.toLowerCase().endsWith('@' + tenant.toLowerCase()) ? login : login + '@' + tenant
   const header = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:w="urn:com.workday/bsvc" xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">
@@ -300,25 +371,33 @@ export function connectWorkday(home, tenant, { user, password }, identityHost) {
     <w:Include_Reference_Descriptors_In_Response>true</w:Include_Reference_Descriptors_In_Response>
     </w:Workday_Common_Header></s:Header>`
 
-  let disabled = false
-  return async (name, options, signal, trace, hooks = {}) => {
+  const basic = Buffer.from(username + ':' + password).toString('base64')
+  let disabled = false,
+    token
+  async function dispatch(name, options, signal, trace, hooks = {}) {
     if (disabled) return { error: 'Web services sign-in unavailable.' }
     const spec = resolve(name)
     if (!spec) return { error: 'Unknown operation. Check workday.searchOperations().' }
     const { service, operation, write } = spec
-    let request
+    if (spec.service === 'REST' && !token) return { error: 'Workday OAuth is not connected.' }
+    let request, extra
     try {
-      request = requestXML(spec, options)
+      if (spec.json) extra = jsonRequest(spec, options, tenant, basic, token)
+      request = extra ? JSON.stringify(options) : requestXML(spec, options)
     } catch {
       return { error: 'Invalid request fields. Check workday.describe("' + name + '").' }
     }
     if (
       restricted.test(operation) ||
+      (extra &&
+        /(?:oauth|security|accounts?|permissions?|integrations?|notifications?|messages?|interviewfeedback|employeereviews)/i.test(
+          operation,
+        )) ||
       restricted.test(request) ||
       /^(Launch_Integration|Put_Integration|Put_Workday_Account|Put_Security|Send_|Import_File)/i.test(operation)
     )
       return { error: 'Credential, security, file and external delivery operations are unavailable.' }
-    const review = hooks.review || needsReview(spec, request)
+    const review = spec.json || hooks.review || needsReview(spec, request)
     if (review || write) {
       if (!hooks.authorize) return { error: 'This request requires a connected reviewer session.' }
       if ((await hooks.authorize({ service, operation, options, review, write })) === false)
@@ -333,17 +412,23 @@ export function connectWorkday(home, tenant, { user, password }, identityHost) {
     hooks.update?.(trace)
     let result
     try {
-      const response = await fetch(base + service + '/' + version, {
-        method: 'POST',
-        redirect: 'error',
-        signal,
-        body: header + '<s:Body>' + request + '</s:Body></s:Envelope>',
-        headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: '""' },
-      })
-      result = await parse(response, spec, hooks.snapshot).catch(() => ({
-        error: 'Could not parse the Workday response.',
-        uncertain: write,
-      }))
+      if (extra) {
+        const { path, ...init } = extra
+        const res = await fetch(root + path, { ...init, signal, redirect: 'error' })
+        result = await parse(res, spec)
+      } else {
+        const response = await fetch(base + service + '/' + version, {
+          method: 'POST',
+          redirect: 'error',
+          signal,
+          body: header + '<s:Body>' + request + '</s:Body></s:Envelope>',
+          headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: '""' },
+        })
+        result = await parse(response, spec, hooks.snapshot).catch(() => ({
+          error: 'Could not parse the Workday response.',
+          uncertain: write,
+        }))
+      }
     } catch {
       result = { error: 'The Workday connection ended before a response arrived.', uncertain: write }
     }
@@ -359,10 +444,30 @@ export function connectWorkday(home, tenant, { user, password }, identityHost) {
     hooks.update?.(trace)
     return { ...result, page: entry.page }
   }
+  dispatch.oauth = (value) => {
+    token = value
+  }
+  dispatch.hasOAuth = () => !!token
+  return dispatch
 }
 
 // One linked MCP pair per run. Neither the endpoint nor credentials are exposed to providers.
 export async function openWorkday(dispatch, signal, hooks = {}) {
+  const notes = new Map()
+  let bytes = 0
+  function workspace(op, key, value) {
+    if (op === 'keys') return { value: [...notes.keys()] }
+    if (typeof key !== 'string' || !key) return { error: 'Use a nonempty string key.' }
+    if (op === 'load') return { value: notes.get(key)?.value ?? null }
+    if (op !== 'save' && op !== 'forget') return { error: 'Unknown workspace action.' }
+    const size = op === 'save' ? Buffer.byteLength(JSON.stringify([key, value])) : 0
+    const next = bytes - (notes.get(key)?.size || 0) + size
+    if (next > guestMemory) return { error: 'Workspace full. Remove unused entries.' }
+    bytes = next
+    if (size) notes.set(key, { value, size })
+    else notes.delete(key)
+    return { ok: true }
+  }
   const server = new Server({ name: 'workday', version: '1.0.0' }, { capabilities: { tools: {} } })
   const client = new Client({ name: 'gym', version: '1.0.0' })
   const [local, remote] = InMemoryTransport.createLinkedPair()
@@ -373,7 +478,8 @@ export async function openWorkday(dispatch, signal, hooks = {}) {
     const calls = []
     const result = await compute(
       code,
-      async ([name, options, offset]) => {
+      async ([name, options, offset, value]) => {
+        if (name === false) return workspace(options, offset, value)
         if (name === null && offset !== undefined) return savedResult(hooks.steps, options, offset)
         if (!dispatch) return { error: 'Workday APIs unavailable for this connection.' }
         if (calls.some((c) => c.status === 'unverified'))
@@ -382,6 +488,7 @@ export async function openWorkday(dispatch, signal, hooks = {}) {
         return dispatch(name, options, signal, calls, hooks)
       },
       signal,
+      hooks.oauth,
     )
     return { ...result, calls }
   }
@@ -399,6 +506,9 @@ export async function openWorkday(dispatch, signal, hooks = {}) {
       const result = await client.callTool({ name, arguments: args }, undefined, { signal, timeout: 24 * 60 * 60_000 })
       return JSON.parse(result.content[0].text)
     },
-    close: () => client.close(),
+    close: () => {
+      notes.clear()
+      return client.close()
+    },
   }
 }

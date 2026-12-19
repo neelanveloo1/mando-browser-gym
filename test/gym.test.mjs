@@ -122,6 +122,19 @@ function query(name, id, code = 'return (await workday.call("Get_Organizations")
 }
 let sharedPrompt
 for (const [name, agent] of Object.entries(agents))
+  test(name + ' can independently evaluate with no computer tools', async (t) => {
+    const sequence = [query(name, 'fc1'), replies[name][1]]
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      const body = JSON.parse(init.body)
+      assert(!body.tools.some((t) => t.type?.startsWith('computer')))
+      return Response.json(sequence.shift())
+    })
+    assert.equal(
+      await agent({ audit: 'Verify', signal: new AbortController().signal, code: async () => '{}' }, 'test-fixture'),
+      'Done',
+    )
+  })
+for (const [name, agent] of Object.entries(agents))
   test(name + ' can query, act in Chrome, query again and resume without any forced tool', async (t) => {
     const [click, final] = replies[name]
     const again = structuredClone(click)

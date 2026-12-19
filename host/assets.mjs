@@ -5,6 +5,6 @@ export const uiModules = [
   'history.js', 'ledger.js', 'library.js', 'player.js', 'review.js', 'runs.js', 'store.js',
 ]
 export const runnerFiles = [
-  'server.mjs', 'gym.mjs', 'reset.mjs', 'session.mjs', 'agents.mjs', 'browser.mjs',
+  'server.mjs', 'gym.mjs', 'evaluate.mjs', 'reset.mjs', 'session.mjs', 'agents.mjs', 'browser.mjs',
   'meter.mjs', 'package.json', 'package-lock.json', 'workday.mjs', 'workday-schema.json.gz',
 ]

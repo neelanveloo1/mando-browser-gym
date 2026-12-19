@@ -47,6 +47,14 @@ Use a disposable **implementation tenant with synthetic data**, a direct Workday
 4. Watch the live browser. If the model runs JavaScript, select **Code** to inspect the script, each API operation and its result. A browser-only attempt is valid. Check approval requests against the current screen. Keep the tab open while it records.
 5. Check the result directly in Workday. Select **Grade run**, choose **Pass** or **Fail**, optionally mark the first wrong step and add a note, then **Save review**. Use **Past runs** to replay the steps and **Costs** to compare attempts.
 
+### Independent outcome checks
+
+**Outcome check** defaults to a fresh conversation with the selected provider. You can select a single connected judge across models or choose **Human only** to skip the extra API spend. The judge receives the task, last screen and fresh configuration data. Only use providers authorized for that tenant.
+
+1. [The evaluator](evaluate.mjs) derives criteria from the task alone. The same tenant, exact prompt and judge reuse the criteria for the rest of that hosted session.
+2. Before any reset, a new conversation receives those criteria, the final screen and a separate read-only tool. It can read tracked changes and permitted SOAP Get operations. It has no computer controls, approval hooks, agent report, model identity, action history or agent workspace.
+3. Each decision needs a quote found in independent current-state data. Missing evidence, UI-only outcomes and incomplete coverage need human review. A matching quote confirms its presence. A human must still assess the interpretation. Verification times out after two minutes to protect cleanup. Time and estimated spend are listed separately. Only the human can save a grade.
+
 ### Try a configuration change
 
 In an isolated tenant, record the active theme and original values first. Decide the grading criteria before giving the model a task. For example, use the following prompt unchanged for each provider.
@@ -133,7 +141,17 @@ The [schema client](workday-schema.mjs) uses a pinned v47.1 snapshot of the [Wor
 
 The guest has no credentials, filesystem or direct network access. A script runs in an isolated 64 MiB QuickJS context with a 200 ms execution watchdog that excludes network waits. The XML parser checks the available host memory before expanding response pages.
 
+### Additional Workday connections
+
+Each call requires reviewer consent. Check paths, fields and report definitions before allowing access. Use synthetic configuration data. Filters cannot recognize every custom field.
+
+- `await workday.report(owner, name, prompts)` runs a [published custom report](https://developer.workday.com/documentation/hto1529968349582/ConceptReportsasaServiceRaaS) using the connected login, if the tenant permits Basic authentication. Provide the report owner and URL name. Report discovery is not automatic.
+- In **Connections → Workday REST & WQL**, add a scoped Workday OAuth access token for this session. The gym never mints a token or sends it to a model. Test access with an authorized resource using `await workday.rest("service/v1/resource",{query:{limit:5}})`. Supply a service-relative path without the host or tenant. POST, PUT and PATCH take a JSON body and require review. Reset mode requires a matching checkpoint and manual restoration for REST writes.
+- `await workday.wql(query)` runs a [WQL query](https://doc.workday.com/admin-guide/en-us/reporting-and-analytics/custom-reports-and-analytics/workday-query-language-wql-/srr1614364076622.html) with the same OAuth connection. Check `workday.hasOAuth` for token presence. Successful JSON calls return a `response` field.
+
 ### What persists during a run
+
+Use `await workday.save("plan", value)`, `await workday.load("plan")`, `await workday.keys()` and `await workday.forget("plan")` for JSON notes and intermediate data across scripts. This workspace is in memory, bounded by the sandbox memory allowance and discarded before evaluation. Code and returned values are recorded in replays. Never include secrets.
 
 The gym keeps the task, model actions and tool results together for the entire attempt. OpenAI's runner replays the input history, Claude receives the message history, and Gemini continues the previous interaction. Each attempt starts a new conversation. Previous runs and grades are for human reviewers only. JavaScript variables are local to a script.
 

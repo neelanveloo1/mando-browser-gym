@@ -144,7 +144,7 @@ export function renderDetail(r) {
     $('timing').textContent = Object.entries(times)
       .map(
         ([k, ms]) =>
-          ({ setup: 'Setup', agent: 'Agent', wait: 'Reviewer wait', cleanup: 'Cleanup' })[k] +
+          ({ setup: 'Setup', agent: 'Agent', wait: 'Reviewer wait', check: 'Outcome check', cleanup: 'Cleanup' })[k] +
           ' ' +
           (ms / 1000).toFixed(1) +
           's',
