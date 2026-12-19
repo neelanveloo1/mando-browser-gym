@@ -84,6 +84,14 @@ export async function returnHome(page) {
   await page.bringToFront()
 }
 
+function tenantGateway(u) {
+  return (
+    u.protocol === 'https:' && !u.port && !u.username && !u.password &&
+    /^(?:wd\d+-)?impl(?:-identity)?\.workday\.com$/.test(u.hostname) &&
+    u.pathname.startsWith('/wday/authgwy/' + tenant + '/')
+  )
+}
+
 // Some Workday gateway failures are HTML error pages returned with HTTP 200.
 // Retry only the unauthenticated login page, never the form submission.
 export async function openGateway(page) {
@@ -91,6 +99,11 @@ export async function openGateway(page) {
     try {
       const response = await page.goto(login, { waitUntil: 'domcontentloaded', timeout: 30000 })
       if ((response?.status() ?? 200) < 500) {
+        // A redirect chain can finish outside the URL checked by the route guard.
+        requireThat(
+          tenantGateway(new URL(page.url())) || inTenant(page.url()),
+          'Workday redirected outside the selected tenant before sign-in. No password submitted. Check GMS availability.',
+        )
         const error =
           page.url().startsWith(login.split('?')[0]) &&
           (await page
@@ -347,15 +360,7 @@ async function newPage(browser) {
     const allowed =
       u.protocol === 'https:' && !u.port && /\.(?:workday\.com|workdaycdn\.com|myworkdaycdn\.com)$/.test(u.hostname)
     if (!allowed) return route.abort()
-    if (
-      r.isNavigationRequest() &&
-      !r.frame().parentFrame() &&
-      !inTenant(u.href) &&
-      !(
-        /^((wd\d+-)?impl(-identity)?)\.workday\.com$/.test(u.hostname) &&
-        u.pathname.startsWith('/wday/authgwy/' + tenant + '/')
-      )
-    )
+    if (r.isNavigationRequest() && !r.frame().parentFrame() && !inTenant(u.href) && !tenantGateway(u))
       return route.abort()
     return route.continue()
   })

@@ -14,6 +14,15 @@ test('gateway timeouts with a successful HTTP status stop before authentication'
   await assert.rejects(openGateway(page),/No password submitted/)
   assert.equal(requests,2)
 })
+test('a successful gateway redirect outside the tenant stops before filling either field', async () => {
+  for (const target of ['https://example.invalid/', url.replace(tenant, 'other')]) {
+    const page = fakePage()
+    page.url = () => target
+    page.goto = async () => ({ status: () => 200 })
+    await assert.rejects(signIn(page, fixture), /redirected outside the selected tenant/)
+    assert.deepEqual(page.events, [])
+  }
+})
 test('credentials are scoped to the GMS identity page', () => {
   assert(loginPage(url+'?returnTo=/'))
   for (const bad of [home, '', url+'2', url.replace(tenant,'other'), url.replace('.com/', '.com.invalid/'),
