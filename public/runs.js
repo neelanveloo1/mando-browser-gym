@@ -21,6 +21,7 @@ export const sameTask = (a, b) =>
   a.reset?.scope === b.reset?.scope &&
   (a.reset?.scope === 'auto' || a.reset?.fingerprint === b.reset?.fingerprint)
 export function coverage(attempts) {
+  attempts = attempts.filter((r) => !unscored(r))
   if (attempts.length < 2 || attempts[0].reset?.scope !== 'auto') return ''
   if (attempts.some((r) => r.reset.late?.length))
     return 'Some baselines were captured after possible edits. Compare manually.'

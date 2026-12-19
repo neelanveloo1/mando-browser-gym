@@ -60,6 +60,8 @@ test('compare the same prompt with changing record coverage, write outcomes and 
   const a = { task: 'A', tenant: 'b', reset: { scope: 'auto', resources: ['x'], fingerprint: '1' } }
   const b = { ...a, reset: { ...a.reset, resources: ['x', 'y'], fingerprint: '2' } }
   assert(sameTask(a, b))
+  const blocked = { ...a, end: 1, error: 'Provider rejected key', steps: [] }
+  assert.equal(coverage([blocked, b]), '')
   assert.match(coverage([a, b]), /Tracked records differ/)
   b.reset.resources = ['x']
   assert.match(coverage([a, b]), /Starting records differ/)
