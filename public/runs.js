@@ -99,6 +99,10 @@ export function snapshot(run) {
       'tenant',
       'task',
       'frame',
+      'diff',
+      'partialDiff',
+      'beforeFrame',
+      'browserInput',
       'error',
       'result',
     ]),
@@ -110,6 +114,7 @@ export function snapshot(run) {
         'version',
         'checks',
         'claims',
+        'policy',
         'criteria',
         'plan',
         'judges',
@@ -199,6 +204,8 @@ export function comparisonWarning(attempts) {
   if (checked.length < 2 || !checked.some((v) => v?.plan)) return ''
   if (new Set(checked.map((v) => v?.plan?.id)).size > 1)
     return 'Different or missing rubrics. Regrade before comparing.'
+  if (new Set(checked.map((v) => v.policy)).size > 1)
+    return 'Different scoring policies. Regrade before comparing.'
   const voters = (v) =>
     v.judges
       .filter((j) => !j.error)

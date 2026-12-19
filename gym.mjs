@@ -6,8 +6,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { tenant, inTenant, capture, describe, perform, requireThat, GymError, ready } from './browser.mjs'
 import { agents, models, providerError } from './agents.mjs'
 import { recordUsage } from './meter.mjs'
-import { openWorkday, modelResult } from './workday.mjs'
-import { beginReset, digest } from './reset.mjs'
+import { openWorkday, modelResult, resetPlan } from './workday.mjs'
+import { beginReset, digest, recordChanges, snapshot } from './reset.mjs'
 import { assess } from './evaluate.mjs'
 
 export const root = process.env.GYM_DATA || mkdtempSync(tmpdir() + '/mando-gym-')
@@ -77,6 +77,8 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
   const reservation = { tenant: digest(r.tenant.toLowerCase()), attempt: digest(r.id) }
   const guard = (data) => checkpoint({ ...reservation, ...data })
   const unverified = 'Unverified API write. It may have taken effect. Check Workday before retrying.'
+  // Keep-changes runs can observe paired API writes without requiring an inverse.
+  const tracked = new Map()
   const hooks = {
     oauth: workday?.hasOAuth?.(),
     steps: r.steps,
@@ -94,6 +96,16 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
         return false
       signal.throwIfAborted()
       requireThat(await ready(page), 'Session ended or left the selected tenant.')
+      if (write && !comparison) {
+        const plan = resetPlan(service + '.' + operation)
+        if (!plan) r.partialDiff = true
+        else if (!tracked.has(plan.read)) {
+          const late = !!(tracked.size || r.partialDiff || r.browserInput)
+          const before = await snapshot(plan, workday, signal).catch(() => null)
+          tracked.set(plan.read, { plan, before, late })
+          if (!before) r.partialDiff = true
+        }
+      }
     },
     update(trace) {
       calls = trace
@@ -196,6 +208,10 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
       requireThat(JSON.stringify(info) === JSON.stringify(await target()), 'Target changed during review.')
     }
     if (comparison && input && !checkTargets) await comparison.markBrowser()
+    if (input && !checkTargets) {
+      r.browserInput = true
+      if (info.commit) r.beforeFrame ??= r.frame
+    }
     requireThat(await ready(page), 'Session ended or left the selected tenant.')
     signal.throwIfAborted()
     const step = {
@@ -369,6 +385,12 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
     delete r.querying
     delete r.pending
     delete session.resume
+    for (const { plan, before, late } of tracked.values()) {
+      if (!before) continue
+      const after = await snapshot(plan, workday, signal).catch(() => null)
+      if (after) recordChanges(r, plan.read, before, after, late)
+      else r.partialDiff = true
+    }
     if (session.config && r.agentEnd && !signal.aborted && (!r.error || r.steps.length))
       await assess(r, session.config, screen, workday, comparison, signal)
     else if (session.config?.charges?.length) r.setupFees = session.config.charges

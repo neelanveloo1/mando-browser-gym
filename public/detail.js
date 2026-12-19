@@ -3,7 +3,7 @@ import { apiTotals, coverage, sameTask, timing, unscored, comparisonWarning } fr
 import { ids, state } from './store.js'
 import { badge, badges, count, label, names, namespace, stat, status, time } from './display.js'
 import { charge, checkpoint, settlement, usage } from './ledger.js'
-import { controls, following, liveView, resetPlayer, seek, wanted } from './player.js'
+import { controls, following, liveView, resetPlayer, screenImage, seek, wanted } from './player.js'
 import { review, reviewState } from './review.js'
 
 let mounted
@@ -134,7 +134,7 @@ export function renderDetail(r) {
       warning,
       reset?.taskSteps != null && 'Task ended at step ' + reset.taskSteps,
       cost,
-      ...(reset?.changes || []),
+      ...(!r.end || !r.diff || reset?.status === 'blocked' ? reset?.changes || [] : []),
       r.reservationError,
     ]
       .filter(Boolean)
@@ -165,7 +165,7 @@ export function renderDetail(r) {
     liveView()
     return renderFailure(r, prev)
   }
-  html($('grade'), (r.review ? 'View grade' : 'Grade run') + icon('arrow-down'))
+  $('grade').textContent = r.review ? 'View grade' : 'Grade run'
   html($('status'), badge(r))
   $('count').textContent = r.querying
     ? 'Running JavaScript…'
@@ -188,6 +188,8 @@ export function renderDetail(r) {
   if (r.end && !$('reports').children.length) {
     $('reports').innerHTML = review(r)
     $('reports').hidden = false
+    for (const b of $('reports').querySelectorAll('[name="compareFrame"]'))
+      screenImage(r, +b.value).then((img) => b.prepend(img)).catch(() => b.append(' · Unavailable'))
     reviewState(r)
   }
   if (r.end) {

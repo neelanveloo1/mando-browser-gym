@@ -79,7 +79,7 @@ export function judge(value) {
   $('judgeHint').textContent = value
     ? 'Metered · shares task, answer, screen and reads with ' +
       (value === 'panel' ? 'all saved and connected model providers.' : 'the selected judge.')
-    : 'Choose a panel to compare models.'
+    : 'You grade the result. AI review is optional.'
 }
 $('judge').onchange = (e) => judge(e.target.value)
 export function clearTask() {

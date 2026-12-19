@@ -54,11 +54,11 @@
           </div>
           <p id="resetHint" hidden>The gym restores tracked API edits and checks the result in Workday. Browser changes require your review and may need a metered cleanup. Use a test tenant. Some actions can’t be undone.</p>
           <textarea id="task" aria-label="Describe your task" rows="3" maxlength="2000" spellcheck="true" placeholder="What should the agent configure in Workday?"></textarea>
-          <label class="judge">Outcome check<select id="judge" aria-label="Outcome check">
+          <label class="judge">Review<select id="judge" aria-label="Review mode">
             <option value="">Human only</option>
             <option value="panel">Independent panel</option>
             <option value="openai">OpenAI</option><option value="claude">Claude</option><option value="gemini">Gemini</option>
-          </select><small id="judgeHint">Choose a panel to compare models.</small></label>
+          </select><small id="judgeHint">You grade the result. AI review is optional.</small></label>
           <div class="bar bottom">
             <div class="picker"><span class="plain" id="modelChoice" aria-hidden="true"></span><select id="models" aria-label="Model"></select></div>
             <button class="primary" id="run" title="Run task (⌘ or Ctrl + Enter)">Run task <img src="/icons/arrow-up-right.svg" alt=""></button>
@@ -92,12 +92,13 @@
     <div class="toolbar"><div id="tabs" class="row"></div><div class="row tools">
       <select id="attempt" aria-label="Attempt" hidden></select>
       <button id="stop" name="decision"><img src="/icons/square.svg" alt="">Stop run</button>
-      <button id="watch" name="play" hidden>Watch replay</button>
-      <button class="primary" id="grade" hidden>Review <img src="/icons/arrow-down.svg" alt=""></button>
+      <button id="watch" hidden>Watch replay</button>
+      <button class="primary" id="grade" hidden>Grade run</button>
     </div></div>
     <div id="resetStatus" role="status" hidden></div>
     <small id="timing" hidden></small>
     <div id="terminal" hidden></div>
+    <div id="reports" hidden></div>
     <div id="viewer">
       <section id="player" aria-label="Run replay">
         <div id="screen">
@@ -130,7 +131,6 @@
         <div class="bar filter"><label><input id="actions" type="checkbox">Actions only</label><button id="latest" class="link"></button></div>
       </aside>
     </div>
-    <div id="reports" hidden></div>
   </section>
 </main>
 <dialog id="deleteDialog" aria-labelledby="deleteTitle">

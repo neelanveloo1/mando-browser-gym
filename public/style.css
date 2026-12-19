@@ -215,7 +215,23 @@ aside{contain:size;display:flex;flex-direction:column;min-height:0}
 #access{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 20px;background:#f8f1e5;border-top:1px solid #e3d4bd;font-size:13px;overflow-wrap:anywhere;animation:enter .26s var(--ease)}
 #access p{margin-top:3px;max-height:30vh;overflow:auto;overflow-wrap:anywhere}
 #access button{flex:none}
-#reports{margin-top:32px;align-items:start;animation:enter .3s var(--ease)}
+#reports{margin:24px 0 30px;align-items:start;animation:enter .3s var(--ease)}
+.changes{margin:16px 0 0;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.changes small:last-child,.changes small,.changes p{margin:0;font-size:14px;line-height:1.5}
+.change{background:white;border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.change>small{font:12px/1.5 var(--mono)}
+.field,.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.field{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;font-size:14px}
+.field>b{grid-column:1/-1;font-size:13px}
+.field>div{border-radius:8px;background:var(--paper);padding:10px 12px;white-space:pre-wrap}
+.field>div:last-child{background:#eff6f0}
+.field small{font-size:12px;font-weight:550;display:block;padding-bottom:3px}
+.field em{color:var(--muted)}
+.pair button{display:grid;gap:8px;padding:8px;white-space:normal;font-size:13px}
+.pair img{width:100%;height:auto;aspect-ratio:1.6;object-fit:contain;border-radius:5px}
+.advice{border-top:1px solid var(--line);margin-top:20px;padding:14px 0}
+.advice>summary{cursor:pointer;color:var(--muted);font-weight:500;font-size:14px}
+@media(max-width:540px){.field{grid-template-columns:minmax(0,1fr)}.pair button{padding:5px;font-size:12px}}
 article{padding:4px 16px 0 0;font-size:15px;line-height:1.68;color:#35352f;overflow-wrap:anywhere;min-width:0}
 article h3{font-size:17px;letter-spacing:-.02em;margin:24px 0 8px;font-weight:620}
 article p{margin-top:13px}
@@ -321,7 +337,7 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:#a7896
 }
 @media(max-width:800px){
  nav{height:64px}#home svg{width:82px}
- #viewer,#reports{grid-template-columns:minmax(0,1fr)}section.review{position:static;grid-row:1}
+ #viewer,#reports{grid-template-columns:minmax(0,1fr)}section.review{position:static;scroll-margin-top:12px}
  #shot{width:100%}aside{height:310px}
  #reports{gap:24px;margin-top:20px}article{padding:0}
  .toolbar{gap:10px}

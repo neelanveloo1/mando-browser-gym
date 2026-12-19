@@ -118,13 +118,7 @@ function centerStep(i) {
   if (top < list.scrollTop + 2 || top + b.offsetHeight > list.scrollTop + list.clientHeight - 2)
     list.scrollTo({ top: top - list.clientHeight * 0.45, behavior: reduced() || playing ? 'instant' : 'smooth' })
 }
-async function seek(i, live = false) {
-  const r = current()
-  if (!r || !Number.isInteger(i) || !Number.isInteger(r.frame) || i < 0 || i > r.frame) return
-  wanted = i
-  following = live
-  controls()
-  const stillWanted = () => current()?.id === r.id && wanted === i
+export async function screenImage(r, i) {
   const img = new Image()
   img.alt = 'Screen after step ' + i
   let url
@@ -134,6 +128,21 @@ async function seek(i, live = false) {
       img.src = url
     } else img.src = '/' + r.id + '-' + i + '.png'
     await img.decode()
+    return img
+  } finally {
+    if (url) URL.revokeObjectURL(url)
+  }
+}
+async function seek(i, live = false) {
+  const r = current()
+  if (!r || !Number.isInteger(i) || !Number.isInteger(r.frame) || i < 0 || i > r.frame) return
+  wanted = i
+  following = live
+  controls()
+  const stillWanted = () => current()?.id === r.id && wanted === i
+  let img
+  try {
+    img = await screenImage(r, i)
   } catch {
     if (stillWanted()) {
       frame = undefined
@@ -141,8 +150,6 @@ async function seek(i, live = false) {
       emptyScreen('Screen unavailable. Choose another step.')
     }
     return
-  } finally {
-    if (url) URL.revokeObjectURL(url)
   }
   if (!stillWanted()) return
   frame = i
@@ -291,7 +298,7 @@ document.addEventListener('keydown', (e) => {
       Home: () => jump(0),
       End: () => jump(current().frame),
     })
-  if (!el.closest('button')) keys[' '] = play
+  if (!el.closest('button,summary')) keys[' '] = play
   if (!Object.hasOwn(keys, e.key)) return
   e.preventDefault()
   keys[e.key]()

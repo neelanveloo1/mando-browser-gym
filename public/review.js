@@ -3,7 +3,7 @@ import { needsReview } from './runs.js'
 import { current, saveReview, state, archive } from './store.js'
 import { label, stat, names } from './display.js'
 import { checkpoint, charge } from './ledger.js'
-import { frame, pause } from './player.js'
+import { frame, jump, pause, play } from './player.js'
 
 const drafts = new Map()
 export function discardDraft(id) {
@@ -44,9 +44,11 @@ function assessment(v, title = 'Outcome check') {
   const percent = (n) => Math.round(100 * n) + '%'
   if (v.plan) {
     const { plan, judges, checks = [] } = v
+    const records = v.policy === 'records-v1'
+    const status = records && v.verdict === 'pass' ? 'Record checks met' : verdict[v.verdict]
     const metrics = [
-      ['Confirmed', v.confirmed == null ? '—' : percent(v.confirmed)],
-      ['Evidence coverage', v.coverage == null ? '—' : percent(v.coverage)],
+      [records ? 'Verified by code' : 'Confirmed', v.confirmed == null || (records && !v.coverage) ? '—' : percent(v.confirmed)],
+      [records ? 'Record coverage' : 'Evidence coverage', v.coverage == null ? '—' : percent(v.coverage)],
       ['Judge agreement', v.compared ? v.agreed + ' / ' + v.compared : '—'],
     ]
     const disputes = checks.filter((c) => c.disputed).length
@@ -55,13 +57,14 @@ function assessment(v, title = 'Outcome check') {
           .filter((id) => !judges.some((j) => j.model === id && !j.error))
           .map((id) => names[id])
       : []
-    return `<div class="assessment benchmark"><h3>${title} · ${verdict[v.verdict]}</h3>
+    return `<div class="assessment benchmark"><h3>${title} · ${status}</h3>
     <small>${v.panel ? 'Panel' : 'Single judge'} · ${v.completed || 0} completed · ${esc(charge(v))} · Separate from your grade</small>
     <div class="scores">${metrics.map(([key, n]) => `<div><b>${n}</b><small>${key}</small></div>`).join('')}</div>
     ${missing.length ? `<p>Incomplete panel · ${missing.join(', ')} unavailable. Review manually.</p>` : ''}
     ${disputes ? `<p>${disputes} disputed · See individual findings below.</p>` : ''}
     ${v.error ? `<p>${esc(v.error)}</p>` : ''}
-    <small>${checks.filter((c) => c.verdict === 'pass').length} satisfied · ${checks.filter((c) => c.verdict === 'fail').length} contradicted · ${checks.filter((c) => c.verdict === 'unknown').length} unverified. Confirmed and coverage use outcome weights. Agreement excludes automated checks and unanimous abstentions.</small>
+    <small>${checks.filter((c) => c.verdict === 'pass').length} satisfied · ${checks.filter((c) => c.verdict === 'fail').length} contradicted · ${checks.filter((c) => c.verdict === 'unknown').length} unverified.
+    ${records ? 'Only computed checks earn credit. Judges advise on the rest. Verify downstream behavior before grading.' : 'Legacy scoring included judge votes. Regrade before comparing with newer runs.'}</small>
     <details><summary>Frozen rubric · ${esc(plan.id.slice(0, 12))} · ${plan.criteria.length} checks</summary>
     <p>Prepared by ${esc(plan.version)} · ${esc(new Date(plan.created).toLocaleString())}. Each outcome has equal weight, shared across its checks.</p>
     <small>Evidence ${esc(v.fingerprint?.slice(0, 12) || 'unavailable')}</small>
@@ -72,7 +75,7 @@ function assessment(v, title = 'Outcome check') {
           c,
           i,
         ) => `<details${c.disputed ? ' open' : ''}><summary><strong class="${c.verdict}">${c.disputed ? 'Disputed' : verdict[c.verdict]}</strong> · ${esc(c.criterion)}</summary>
-      <small>${esc(c.group)} · ${(100 * c.weight).toFixed(1)}% · ${c.fixed ? 'Computed from records' : 'Judge assessment'}</small>
+      <small>${esc(c.group)} · ${(100 * c.weight).toFixed(1)}% · ${c.fixed ? 'Computed from records' : records ? 'Advisory votes' : 'Judge assessment'}</small>
       ${
         c.fixed
           ? finding(c)
@@ -84,7 +87,7 @@ function assessment(v, title = 'Outcome check') {
     </details>`,
       )
       .join('')}
-    ${judges.map((j) => `<details><summary>${label(j)} · ${esc(j.error || verdict[j.verdict])} · ${esc(charge(j))}</summary>${assessment(j, 'Judge')}</details>`).join('')}
+    ${judges.map((j) => `<details><summary>${records ? 'Advisory · ' : ''}${label(j)} · ${esc(j.error || verdict[j.verdict])} · ${esc(charge(j))}</summary>${assessment(j, 'Judge')}</details>`).join('')}
     ${v.charges.map((j) => `<details><summary>Rubric setup · ${label(j)} · ${esc(charge(j))}</summary>${scriptsFor(j)}</details>`).join('')}</div>`
   }
   function finding(c) {
@@ -129,6 +132,26 @@ function checks(r) {
     <small>Metered · Shares the task, anonymized answer and reconstructed records with the selected judge or all saved and connected providers for a panel. No edits.</small>`
   )
 }
+function changes(r) {
+  const value = (x) => x === undefined ? '<em>Absent</em>' : esc(typeof x === 'string' && x.trim() ? x : JSON.stringify(x))
+  const last = Math.min(r.reset?.taskSteps ?? r.frame, r.frame)
+  const first = Math.min(r.beforeFrame ?? 0, last)
+  const screen = (i, label) => `<button name="compareFrame" value="${i}">${label} · Step ${i}</button>`
+  const entries = (r.diff || []).map(({ source, late, rows }) => {
+    const records = rows.map(({ kind, id, name, fields }) => `<div class="change">
+      <b>${kind} · ${esc(name)}</b><small>Workday ID · ${esc(id)}</small>
+      ${fields.map((f) => `<div class="field"><b title="${esc(f.path.join('.'))}">${esc(f.path.join(' › ').replaceAll('_', ' '))}</b>
+        <div><small>${late ? 'First observed' : 'Before'}</small>${value(f.before)}</div><div><small>After</small>${value(f.after)}</div></div>`).join('')}
+    </div>`).join('')
+    const title = source.split('.').at(-1).replace(/^Get_/, '').replaceAll('_', ' ')
+    return `<small title="${esc(source)}">${esc(title)}${late ? ' · Tracking started after earlier actions' : ''}</small>${records || '<p>No changes in this collection.</p>'}`
+  }).join('')
+  const screens = !entries || r.browserInput
+  return `<div class="changes">${entries || '<p>No field comparison available. Check the recorded screens and API calls.</p>'}
+    ${r.partialDiff || r.reset?.status === 'blocked' ? '<p>Some records could not be checked. Verify the result in Workday.</p>' : ''}
+    ${screens ? `<div class="pair">${screen(first, first ? 'Checkpoint' : 'Start')}${screen(last, 'Last task screen')}</div>` : ''}
+    <small>${r.reset ? 'Captured before cleanup. ' : ''}Verify browser edits and downstream effects separately.</small></div>`
+}
 function review(r) {
   const { wrong, note } = drafts.get(r.id) || r.review || {}
   const options = r.steps
@@ -138,10 +161,12 @@ function review(r) {
         `<option value="${i + 1}" ${wrong === i + 1 ? 'selected' : ''}>Step ${i + 1} · ${esc(s.action.slice(0, 55))}</option>`,
     )
     .join('')
-  return `<article><div class="bar"><h2>${r.error ? 'Run stopped' : 'Agent report'}</h2><button class="link" id="replay">Back to replay ${icon('arrow-up')}</button></div>
-      <small>${label(r)} · ${stat(r)}</small>${formatReport(r.error || r.result)}
-      <div id="checks">${checks(r)}</div><small>Verify the result in Workday before grading.</small></article>
-    <section class="review"><div class="bar"><h2 tabindex="-1" id="reviewTitle">Your review</h2><div id="saveState" role="status"></div></div>
+  const ai = checks(r)
+  return `<article><div class="bar"><h2>What changed</h2><button class="link" id="replay">View replay</button></div>
+      <small>${label(r)} · ${stat(r)} · ${esc(charge(r))}</small>${changes(r)}
+      <h3>${r.error ? 'Run stopped' : 'Agent report'}</h3>${formatReport(r.error || r.result)}
+      ${ai ? `<details class="advice"><summary>AI review · Optional</summary><div id="checks">${ai}</div></details>` : ''}</article>
+    <section class="review"><div class="bar"><h2 tabindex="-1" id="reviewTitle">Your grade</h2><div id="saveState" role="status"></div></div>
       <div class="row grades"><button id="pass">${icon('check')}Pass</button><button id="fail">${icon('x')}Fail</button></div>
       <div id="failure"><select id="wrong" aria-label="First wrong step"><option value="">First wrong step (optional)</option>${options}</select>
       <button class="link" id="flag">Use current step</button><small id="wrongMeta"></small></div>
@@ -189,10 +214,18 @@ export async function submitReview(render) {
 }
 
 export const grading = {
+  watch() {
+    grading.replay()
+    play()
+  },
+  compareFrame(b) {
+    jump(+b.value)
+    grading.replay()
+  },
   grade() {
     pause()
     $('reviewTitle').focus({ preventScroll: true })
-    return scrollToElement($('reports'))
+    return scrollToElement($('reviewTitle').closest('section'))
   },
   replay() {
     $('play').focus({ preventScroll: true })

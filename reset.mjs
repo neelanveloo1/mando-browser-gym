@@ -100,6 +100,37 @@ function inverse(plan, original) {
 }
 const same = (a, b) => digest(a ?? null) === digest(b ?? null)
 
+function changedRows(before, after) {
+  const changed = []
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const a = before.get(id), b = after.get(id)
+    if (!same(a, b)) changed.push({ before: a ?? null, after: b ?? null })
+  }
+  return changed
+}
+
+// Keep only changed fields in the replay. Full snapshots stay in the runner.
+export function recordChanges(run, source, before, after, late) {
+  const rows = changedRows(before.rows, after.rows).map(({ before: a, after: b }) => {
+    const row = b || a, fields = []
+    function compare(path, x, y) {
+      if (x === y) return
+      if (x && y && typeof x === 'object' && typeof y === 'object' && Array.isArray(x) === Array.isArray(y)) {
+        for (const key of new Set([...Object.keys(x), ...Object.keys(y)]))
+          compare([...path, key], Object.hasOwn(x, key) ? x[key] : undefined, Object.hasOwn(y, key) ? y[key] : undefined)
+      } else fields.push({ path, before: x, after: y })
+    }
+    compare([], a?.data ?? {}, b?.data ?? {})
+    if (a && b) {
+      compare(['ids'], a.ids, b.ids)
+      if (!fields.some((f) => f.before === a.name && f.after === b.name))
+        compare(['Display name'], a.name, b.name)
+    }
+    return { id: row.id, name: row.name, kind: !a ? 'Created' : !b ? 'Removed' : 'Edited', fields }
+  })
+  ;(run.diff ??= []).push({ source, late, rows })
+}
+
 // A successful Put proves neither authorship of other changes nor a safe inverse.
 function matchesEdit(plan, target, patch, row) {
   if ((target && !same(target.ids, row.ids)) || !patch) return false
@@ -207,6 +238,7 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
       return { error: 'Only name an operation here if it has no automatic restore.' }
     const image = await observe()
     await markBrowser()
+    r.beforeFrame ??= r.frame
     screens.push({ before, restore, image, frame: r.frame, operation: spec && spec.service + '.' + spec.operation })
     reset.message = 'Browser starting state saved at step ' + r.frame + '.'
     return { captured: true, frame: r.frame }
@@ -304,6 +336,7 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     for (const state of watched.values()) {
       const { before, receipts } = state
       const after = await state.read(signal)
+      recordChanges(r, state.plan.read, before, after, state.late)
       for (const row of before.rows.values())
         if (!after.rows.has(row.id)) {
           changes.push('Missing ' + label(row))
@@ -437,13 +470,7 @@ function observations(watched) {
       const before = state.before.rows,
         after = (await state.read(signal)).rows
       if (records) records[name] = { records: [...after.values()], total: after.size }
-      const changed = []
-      for (const id of new Set([...before.keys(), ...after.keys()])) {
-        const a = before.get(id),
-          b = after.get(id)
-        if (!same(a, b)) changed.push({ before: a ?? null, after: b ?? null })
-      }
-      sets[name] = { originalCount: state.late ? null : before.size, currentCount: after.size, changed }
+      sets[name] = { originalCount: state.late ? null : before.size, currentCount: after.size, changed: changedRows(before, after) }
     }
     return sets
   }

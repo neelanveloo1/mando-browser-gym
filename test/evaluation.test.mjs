@@ -106,9 +106,10 @@ test('judge has neither actor history nor writes, and cannot cite generated or b
     'Human_Resources.Get_Job_Profiles',
   ])
   const v = snapshot(run).evaluation
-  assert.equal(v.verdict, 'partial')
+  assert.equal(v.verdict, 'fail')
+  assert.equal(v.checks[0].verdict, 'unknown')
   assert.deepEqual(
-    v.checks.map((c) => c.verdict),
+    v.judges[0].checks.map((c) => c.verdict),
     ['pass', 'unknown', 'unknown', 'pass', 'unknown', 'unknown', 'fail', 'unknown', 'unknown'],
   )
   assert.equal(run.review, undefined)
@@ -153,12 +154,12 @@ test('targets follow the original record across a name swap, and totals use the 
     ],
   )
   assert.deepEqual(
-    run.evaluation.checks.map((c) => c.verdict),
+    run.evaluation.judges[0].checks.map((c) => c.verdict),
     ['unknown', 'pass', 'pass'],
   )
 })
 
-test('equivalent outcomes through different records receive equal credit, with delivery unverified', async (t) => {
+test('equivalent outcomes through different records receive the same advice, with delivery unverified', async (t) => {
   const resources = ['Human_Resources.Get_Job_Families', 'Human_Resources.Get_Job_Profiles']
   let selection = 0,
     calls = 0
@@ -194,9 +195,9 @@ test('equivalent outcomes through different records receive equal credit, with d
     const r = { task: goal }
     await evaluate(r, 'openai', 'fixture', null, null, comparison, new AbortController().signal, criteria)
     criteria = r.evaluation.plan.criteria
-    assert.equal(r.evaluation.verdict, 'partial')
+    assert.equal(r.evaluation.verdict, 'unknown')
     assert.deepEqual(
-      r.evaluation.checks.map((c) => c.verdict),
+      r.evaluation.checks.map((c) => c.recommendation),
       ['pass', 'unknown'],
     )
   }
@@ -257,7 +258,7 @@ test('a blinded report can show an answer but cannot override tenant data, inven
   assert.match(calls[3], /Saved Sales/)
   const v = snapshot(r).evaluation
   assert.deepEqual(
-    v.checks.map((c) => c.verdict),
+    v.checks.map((c) => c.recommendation),
     ['fail', 'pass'],
   )
   assert.deepEqual(
@@ -265,17 +266,18 @@ test('a blinded report can show an answer but cannot override tenant data, inven
     ['fail', 'unknown', 'unknown', 'unknown'],
   )
   assert.equal(v.judges[0].claims[0].quote, 'Marketing')
-  assert.equal(v.verdict, 'partial')
+  assert.equal(v.verdict, 'unknown')
+  assert.equal(v.confirmed, 0)
 })
 
 test('same weight per outcome regardless of how many times a check was split', () => {
   for (const k of [1, 7]) {
     const criteria = [{ group: 'one' }, ...Array.from({ length: k }, () => ({ group: 'two' }))]
     const checks = criteria.map((c, i) => ({ verdict: i ? 'pass' : 'fail' }))
-    const v = consensus(criteria, [{ checks }, { checks }], [], true)
+    const v = consensus(criteria, [], checks.map((c) => ({ ...c, fixed: true })), true)
     assert.ok(Math.abs(v.confirmed - 0.5) < 1e-9)
     assert.ok(Math.abs(v.coverage - 1) < 1e-9)
-    assert.equal(v.agreed, k + 1)
+    assert.equal(v.agreed, 0)
   }
 })
 
@@ -312,7 +314,9 @@ test('the panel sees identical inputs in separate contexts, including after an a
     const v = snapshot(r).evaluation
     assert.equal(v.completed, 3)
     assert.equal(v.agreed, 1)
-    assert.equal(v.confirmed, 1)
+    assert.equal(v.checks[0].recommendation, 'pass')
+    assert.equal(v.confirmed, 0)
+    assert.equal(v.policy, 'records-v1')
     assert.equal(v.plan.id, plan.id)
   }
   assert.equal(captures, 3)
@@ -328,8 +332,44 @@ test('an unavailable judge never breaks a tie or creates consensus', () => {
   assert.equal(vote(pass, skip, offline).coverage, 0)
   assert.equal(vote(pass, offline).coverage, 0)
   assert.equal(vote(pass, pass, offline).completed, 2)
-  assert.equal(vote(pass, pass, offline).confirmed, 1)
+  assert.equal(vote(pass, pass, offline).checks[0].recommendation, 'pass')
+  assert.equal(vote(pass, pass, offline).confirmed, 0)
   assert.equal(vote(skip, skip, offline).compared, 0)
+})
+test('three matching department-name citations never prove approval, even with a correct quote', async (t) => {
+  const judges = { openai: 'o', claude: 'c', gemini: 'g' }
+  const resource = 'Human_Resources.Get_Job_Families'
+  const row = { name: 'Engineering', ids: { WID: 'eng' }, data: { approved: false } }
+  const comparison = {
+    baseline: () => ({ [resource]: { records: [row] } }),
+    changes: async (_, after) => {
+      after[resource] = { records: [row] }
+      return { [resource]: { changed: [], originalCount: 1, currentCount: 1 } }
+    },
+  }
+  const vote = { read: 2, path: [0, 'name'], quote: 'Engineering', reason: 'Approved', verdict: 'pass' }
+  for (const id in judges) t.mock.method(agents, id, async () => JSON.stringify([vote]))
+  const field = ['data', 'approved']
+  const check = async (spec) => {
+    const task = 'Engineering is approved'
+    const r = { task }
+    const criteria = [{ criterion: task, group: task, target: row.name, resources: [resource], ...spec }]
+    await assess(r, { judges, panel: true, plan: { criteria } }, null, null, comparison, new AbortController().signal)
+    return r.evaluation
+  }
+  const loose = await check({})
+  assert.deepEqual([loose.agreed, loose.confirmed, loose.coverage, loose.verdict], [1, 0, 0, 'unknown'])
+  const scoped = await check({ field })
+  assert(scoped.judges.every((j) => j.checks[0].verdict === 'unknown'))
+  vote.path = [0, ...field]
+  vote.quote = 'false'
+  assert.equal((await check({ field })).verdict, 'unknown')
+  const exact = () => check({ field, equals: true })
+  assert.equal((await exact()).verdict, 'fail')
+  row.data.approved = true
+  assert.equal((await exact()).verdict, 'pass')
+  delete row.data.approved
+  assert.equal((await exact()).verdict, 'unknown')
 })
 test('fixed checks enforce WID, links, preservation and composite counts with no model calls', async (t) => {
   const row = (id, link) => ({ name: 'Alpha', ids: { WID: id }, data: { Parent: { ids: { WID: link } } } })
@@ -365,6 +405,7 @@ test('fixed checks enforce WID, links, preservation and composite counts with no
     ['pass', 'fail', 'fail', 'unknown', 'pass', 'fail', 'unknown'],
   )
   assert.equal(r.evaluation.compared, 0)
+  assert.equal(r.evaluation.verdict, 'fail')
 })
 test('calibration counts each human decision once per judge, keeps abstentions separate and detects mismatched comparisons', () => {
   const row = (verdict, expected) => ({
@@ -382,6 +423,8 @@ test('calibration counts each human decision once per judge, keeps abstentions s
   const [s] = calibration(runs)
   assert.deepEqual([s.self, s.match, s.falsePass, s.falseFail, s.unknown], [true, 1, 1, 1, 1])
   assert.match(comparisonWarning(runs), /starting state/)
+  runs[1].evaluation.policy = 'records-v1'
+  assert.match(comparisonWarning(runs), /scoring policies/)
   runs[1].evaluation.plan.id = 'other'
   assert.match(comparisonWarning(runs), /rubrics/)
 })

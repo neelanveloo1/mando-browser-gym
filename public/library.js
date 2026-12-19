@@ -10,7 +10,8 @@ const grades = { all: 'All runs', review: 'Needs review', pass: 'Passed', fail: 
 const matching = (r, key) => key === 'all' || (key === 'review' ? needsReview(r) : r.review?.verdict === key)
 
 function row(r) {
-  const meta = time(r) + ' · ' + namespace(r)
+  const changed = r.diff?.reduce((sum, set) => sum + set.rows.length, 0)
+  const meta = [time(r), changed != null && count(changed, 'tracked change'), namespace(r)].filter(Boolean).join(' · ')
   const remove = archive
     ? `<button class="icon forget" name="removeReplay" value="${r.id}" title="Delete replay" aria-label="Delete replay from ${esc(time(r))}">${icon('trash-2')}</button>`
     : ''

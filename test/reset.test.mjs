@@ -1,7 +1,7 @@
 import { resetPlan, resolve, search } from '../workday-schema.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { snapshot, beginReset, digest, replayEvidence } from '../reset.mjs'
+import { snapshot, beginReset, digest, replayEvidence, recordChanges } from '../reset.mjs'
 import { sameTask, snapshot as archive } from '../public/runs.js'
 
 const signal = new AbortController().signal
@@ -96,9 +96,28 @@ test('reset only restores a confirmed WID and verifies readback after a stop', a
   assert.equal(f.approvals.length, 0)
   assert.equal(f.calls.at(-2).Work_Schedule_Calendar_Data.Name, 'Original')
   assert(!JSON.stringify(archive(f.r)).includes('Midnight'))
+  assert.deepEqual(archive(f.r).diff[0].rows[0].fields, [{path: ['Name'], before: 'Original', after: 'Later'}])
   assert(!sameTask(f.r, request))
   assert(sameTask(f.r, { ...request, reset: { scope: 'auto', fingerprint: 'other' } }))
   assert(sameTask(f.r, archive(f.r)))
+})
+
+test('replay differences preserve missing, falsy and nested values, and exclude unchanged fields', () => {
+  const collection = (data) => ({ rows: new Map(Object.entries(data).map(([id, data]) => [id, { id, data }])) })
+  const a = collection({ a: { keep: 'private', flags: [false], old: null }, b: { Name: 'removed' } })
+  const b = collection({ a: { keep: 'private', flags: [true], added: 0 }, c: { Name: 'created' } })
+  const r = {}
+  recordChanges(r, 'Service.Get_Test', a, b, true)
+  const [{ rows, late }] = JSON.parse(JSON.stringify(r.diff))
+  assert(late)
+  assert.deepEqual(rows.map((row) => row.kind), ['Edited', 'Removed', 'Created'])
+  assert.deepEqual(rows[0].fields, [
+    {path: ['flags','0'], before: false, after: true},
+    {path: ['old'], before: null},
+    {path: ['added'], after: 0},
+  ])
+  assert.deepEqual(rows[1].fields, [{path: ['Name'], before: 'removed'}])
+  assert.deepEqual(rows[2].fields, [{path: ['Name'], after: 'created'}])
 })
 
 test('a racing edit between save and readback never becomes the gym’s receipt', async () => {

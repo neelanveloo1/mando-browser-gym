@@ -75,7 +75,7 @@ if (process.env.GYM_SESSION_HASH) {
     if (url === 'https://generativelanguage.googleapis.com/v1beta/interactions') {
       const prompt = JSON.parse(init.body).input[0].text
       const text = prompt.startsWith('Independently')
-        ? '[{"verdict":"unknown","reason":"Missing selection"}]'
+        ? '[{"verdict":"unknown","reason":"Computed"},{"verdict":"unknown","reason":"Missing selection"}]'
         : '{"presentation":[],"claims":[]}'
       return Response.json({
         usage: { total_input_tokens: 1000, total_output_tokens: 100 },
@@ -113,6 +113,9 @@ if (process.env.GYM_SESSION_HASH) {
         }),
       })
     }
+    const rename = first.includes('Rename Orientation')
+    if (rename && first.startsWith('Define concise'))
+      return reply({ type: 'text', text: '[{"criterion":"Rename","target":"Orientation","equals":"Onboarding"},{"criterion":"Reads clearly"}]' })
     if (first.startsWith('Define concise'))
       return reply({ type: 'text', text: '[{"criterion":"Check the current name"}]' })
     if (first.startsWith('Inspect Workday')) {
@@ -123,7 +126,8 @@ if (process.env.GYM_SESSION_HASH) {
           id: 'before',
           input: { code: 'return workday.call("Get_Training_Types")' },
         })
-      return reply({ type: 'text', text: '[{"resources":["Get_Training_Types"]}]' })
+      const mapping = { resources: ['Get_Training_Types'], field: ['data', 'Training_Type_Name'] }
+      return reply({ type: 'text', text: JSON.stringify(rename ? [mapping, mapping] : [mapping]) })
     }
     if (first.startsWith('Independently check')) {
       assert(!JSON.parse(init.body).tools.some((t) => t.type?.startsWith('computer')))
@@ -137,6 +141,7 @@ if (process.env.GYM_SESSION_HASH) {
       return reply({
         type: 'text',
         text: JSON.stringify([
+          ...(rename ? [{ verdict: 'unknown', reason: 'Computed' }] : []),
           {
             verdict: 'pass',
             reason: 'Observed in data',
