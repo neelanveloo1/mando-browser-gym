@@ -12,6 +12,7 @@ const post = (path,cookie='',from=origin,body={}) => worker.fetch(new Request(or
 const live = cookie => worker.fetch(new Request(origin+'/live.jpg',{headers:{cookie}}),env)
 const launches = new Set()
 const runners = []
+let checks=0
 let canStop = false, creditStatus = 200, extended = 0
 const received = []
 globalThis.fetch = async (url, init) => {
@@ -22,7 +23,7 @@ globalThis.fetch = async (url, init) => {
     if (end) return Response.json({ended:canStop && launches.delete(hash)})
     assert(intervals >= 1)
     if (creditStatus!==200)return Response.json({phase:'credits'},{status:creditStatus})
-    if(check)return Response.json({})
+    if(check){ checks++; return Response.json({}) }
     if(renew){
       assert(launches.has(hash))
       extended++
@@ -63,7 +64,12 @@ creditStatus=402
 assert.match((await (await post('/session')).json()).error,/included hosting/)
 assert.equal(launches.size,0)
 creditStatus=200
+// Concurrent requests may share the value but never depend on another request's I/O.
+const states=await Promise.all([post('/state'),post('/state')])
+for(const res of states)assert.equal((await res.json()).enabled,true)
+assert.equal(checks,2)
 assert.equal((await (await post('/state')).json()).enabled,true)
+assert.equal(checks,2)
 const [first,second]=await Promise.all([start(),start()])
 assert.notEqual(first,second)
 const oldTab=await (await post('/state',first)).json()

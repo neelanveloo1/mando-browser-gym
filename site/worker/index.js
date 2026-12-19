@@ -80,11 +80,12 @@ async function availability(env) {
   if(env.launch)return {enabled:true}
   if(!env.LAUNCHER || !env.GYM_BROKER)return {enabled:false,paused:unavailable}
   if(Date.now()>=refreshAt){
+    // In-flight I/O belongs to one Worker request. Share only the settled result.
+    const {error}=await broker(env,undefined,{check:true}).catch(()=>({error:unavailable}))
+    preview={enabled:!error,paused:error}
     refreshAt=Date.now()+60000
-    preview=broker(env,undefined,{check:true}).catch(()=>({error:unavailable}))
   }
-  const {error}=await preview
-  return {enabled:!error,paused:error}
+  return preview
 }
 
 async function create(env,origin) {
