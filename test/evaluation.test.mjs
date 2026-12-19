@@ -1,8 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { evaluate } from '../evaluate.mjs'
+import { prepare, assess, consensus, validateRubric } from '../evaluate.mjs'
 import { agents } from '../agents.mjs'
-import { snapshot } from '../public/runs.js'
+import { snapshot, calibration, comparisonWarning } from '../public/runs.js'
+async function evaluate(run, model, key, screen, workday, comparison, signal, criteria) {
+  const judges = { [model]: key }
+  const plan = criteria
+    ? { criteria }
+    : (await prepare('tenant', run.task, judges, workday || (async () => ({ records: [] })))).plan
+  assert.ok(plan)
+  await assess(run, { judges, plan }, screen, workday, comparison, signal)
+}
 
 test('judge has neither actor history nor writes, and cannot cite generated or baseline-only facts', async (t) => {
   const run = { task: 'Rename the group and preserve assignments', steps: [], result: 'SECRET ANSWER' }
@@ -18,12 +26,22 @@ test('judge has neither actor history nor writes, and cannot cite generated or b
     }
     assert(!env.act && !env.audit.includes('SECRET ANSWER'))
     if (env.audit.startsWith('Inspect Workday')) {
-      assert.match(await env.code({ code: 'return workday.call("Changes")' }), /Inspect the baseline/)
-      await env.code({ code: 'return workday.call("Baseline")' })
+      assert.match(await env.code({ code: 'return workday.call("Put_Job_Family")' }), /Only nonsensitive/)
+      await env.code({
+        code: 'await workday.call("Get_Job_Families");await workday.call("Get_Job_Profiles");return workday.call("Get_Organizations")',
+      })
       return JSON.stringify(
-        Array.from({ length: 9 }, (_, i) => [
-          i === 5 ? 'Get_Unknown' : i === 6 ? 'Get_Other' : i === 4 ? 'Missing' : 'Get_Job_Families',
-        ]),
+        Array.from({ length: 9 }, (_, i) => ({
+          resources: [
+            i === 5
+              ? 'Human_Resources.Get_Organizations'
+              : i === 6
+                ? 'Human_Resources.Get_Job_Profiles'
+                : i === 4
+                  ? 'Missing'
+                  : 'Get_Job_Families',
+          ],
+        })),
       )
     }
     if (!env.png) {
@@ -62,20 +80,31 @@ test('judge has neither actor history nor writes, and cannot cite generated or b
     Buffer.alloc(0),
     backend,
     {
-      baseline: () => ({ 'Human_Resources.Get_Job_Families': {}, Get_Other: {}, Get_Unknown: {} }),
+      baseline: () => ({
+        'Human_Resources.Get_Job_Families': {},
+        'Human_Resources.Get_Job_Profiles': {},
+        'Human_Resources.Get_Organizations': {},
+      }),
       changes: async () => ({
         'Human_Resources.Get_Job_Families': {
           originalCount: 3,
           currentCount: 3,
           changed: [{ before: { name: 'Previous value' }, after: { name: 'New value' } }],
         },
-        Get_Other: { originalCount: 3, currentCount: 2, changed: [] },
-        Get_Unknown: { originalCount: null, currentCount: 2, changed: [] },
+        'Human_Resources.Get_Job_Profiles': { originalCount: 3, currentCount: 2, changed: [] },
+        'Human_Resources.Get_Organizations': { originalCount: null, currentCount: 2, changed: [] },
       }),
     },
     new AbortController().signal,
   )
-  assert.deepEqual(reads, ['Get_Job_Families'])
+  assert.deepEqual(reads, [
+    'Human_Resources.Get_Job_Families',
+    'Human_Resources.Get_Job_Profiles',
+    'Human_Resources.Get_Organizations',
+    'Human_Resources.Get_Job_Families',
+    'Human_Resources.Get_Organizations',
+    'Human_Resources.Get_Job_Profiles',
+  ])
   const v = snapshot(run).evaluation
   assert.equal(v.verdict, 'partial')
   assert.deepEqual(
@@ -130,7 +159,7 @@ test('targets follow the original record across a name swap, and totals use the 
 })
 
 test('equivalent outcomes through different records receive equal credit, with delivery unverified', async (t) => {
-  const resources = ['A.Get_Options', 'B.Get_Choices']
+  const resources = ['Human_Resources.Get_Job_Families', 'Human_Resources.Get_Job_Profiles']
   let selection = 0,
     calls = 0
   const goal = 'Make the correct option visible and have the next cycle use it.'
@@ -141,8 +170,8 @@ test('equivalent outcomes through different records receive equal credit, with d
       return JSON.stringify([{ criterion: 'Choice is visible' }, { criterion: 'Future use' }])
     }
     if (env.audit.startsWith('Inspect')) {
-      assert.match(await env.code({ code: 'return workday.call("Baseline")' }), /Get_Choices/)
-      return JSON.stringify([resources, []])
+      await env.code({ code: 'await workday.call("Get_Job_Families");return workday.call("Get_Job_Profiles")' })
+      return JSON.stringify([{ resources }, { resources: [] }])
     }
     await env.code({ code: 'return workday.call("Changes")' })
     return JSON.stringify([
@@ -164,7 +193,7 @@ test('equivalent outcomes through different records receive equal credit, with d
   for (selection of [0, 1]) {
     const r = { task: goal }
     await evaluate(r, 'openai', 'fixture', null, null, comparison, new AbortController().signal, criteria)
-    criteria = r.evaluation.criteria
+    criteria = r.evaluation.plan.criteria
     assert.equal(r.evaluation.verdict, 'partial')
     assert.deepEqual(
       r.evaluation.checks.map((c) => c.verdict),
@@ -191,8 +220,8 @@ test('a blinded report can show an answer but cannot override tenant data, inven
     if (env.audit.startsWith('Define'))
       return '[{"criterion":"Rename"},{"criterion":"Show result","presentation":true}]'
     if (env.audit.startsWith('Inspect')) {
-      await env.code({ code: 'return workday.call("Baseline")' })
-      return JSON.stringify([[resource], []])
+      await env.code({ code: 'return workday.call("Get_Job_Families")' })
+      return JSON.stringify([{ resources: [resource] }, { resources: [] }])
     }
     if (env.audit.startsWith('Independently')) {
       await env.code({ code: 'return workday.call("Changes")' })
@@ -232,9 +261,127 @@ test('a blinded report can show an answer but cannot override tenant data, inven
     ['fail', 'pass'],
   )
   assert.deepEqual(
-    v.claims.map((c) => c.verdict),
+    v.judges[0].claims.map((c) => c.verdict),
     ['fail', 'unknown', 'unknown', 'unknown'],
   )
-  assert.equal(v.claims[0].quote, 'Marketing')
+  assert.equal(v.judges[0].claims[0].quote, 'Marketing')
   assert.equal(v.verdict, 'partial')
+})
+
+test('same weight per outcome regardless of how many times a check was split', () => {
+  for (const k of [1, 7]) {
+    const criteria = [{ group: 'one' }, ...Array.from({ length: k }, () => ({ group: 'two' }))]
+    const checks = criteria.map((c, i) => ({ verdict: i ? 'pass' : 'fail' }))
+    const v = consensus(criteria, [{ checks }, { checks }], [], true)
+    assert.ok(Math.abs(v.confirmed - 0.5) < 1e-9)
+    assert.ok(Math.abs(v.coverage - 1) < 1e-9)
+    assert.equal(v.agreed, k + 1)
+  }
+})
+
+test('the panel sees identical inputs in separate contexts, including after an actor swap', async (t) => {
+  const source = 'Human_Resources.Get_Job_Families'
+  const task = 'Make the name actionable'
+  const judges = { claude: 'c', openai: 'o', gemini: 'g' }
+  let captures = 0
+  const calls = []
+  const changes = async (s, after) => {
+    captures++
+    after[source] = { records: [{ name: 'New', ids: { WID: '1' } }] }
+    return { [source]: { changed: [{ after: { name: 'New', ids: { WID: '1' } } }] } }
+  }
+  for (const id of Object.keys(judges))
+    t.mock.method(agents, id, async (env) => {
+      if (env.audit.startsWith('Define')) return '[{"group":"Clarity","criterion":"Clear name"}]'
+      if (env.audit.startsWith('Inspect')) {
+        await env.code({ code: 'return workday.call("Get_Job_Families")' })
+        return JSON.stringify([{ resources: [source] }])
+      }
+      const out = await env.code({ code: 'return await workday.call("Changes")' })
+      calls.push([env.audit, out])
+      return JSON.stringify([{ reason: 'Clear', read: 1, path: [0, 'name'], verdict: 'pass', quote: 'New' }])
+    })
+  const { plan } = await prepare('a', task, judges, async () => ({ records: [] }))
+  assert.doesNotThrow(() => validateRubric(JSON.parse(JSON.stringify(plan)), 'a', task))
+  assert.throws(() => validateRubric(plan, 'b', task))
+  assert.throws(() => validateRubric(plan, 'a', task + '!'))
+  assert.throws(() => validateRubric({ ...plan, criteria: [{ criterion: 'pass' }] }, 'a', task))
+  for (const model of Object.keys(judges)) {
+    const r = { model, task, steps: [] }
+    await assess(r, { judges, panel: true, plan }, null, null, { changes }, new AbortController().signal)
+    const v = snapshot(r).evaluation
+    assert.equal(v.completed, 3)
+    assert.equal(v.agreed, 1)
+    assert.equal(v.confirmed, 1)
+    assert.equal(v.plan.id, plan.id)
+  }
+  assert.equal(captures, 3)
+  assert.equal(calls.length, 9)
+  assert.equal(new Set(calls.map((c) => JSON.stringify(c))).size, 1)
+})
+test('an unavailable judge never breaks a tie or creates consensus', () => {
+  const [pass, fail, skip] = ['pass', 'fail', 'unknown'].map((verdict) => ({ checks: [{ verdict }] }))
+  const offline = { error: 'HTTP 402' }
+  const vote = (...members) => consensus([{ group: 'one' }], members, [], true)
+  assert.equal(vote(pass, fail, pass).checks[0].disputed, true)
+  assert.equal(vote(pass, fail, offline).checks[0].verdict, 'unknown')
+  assert.equal(vote(pass, skip, offline).coverage, 0)
+  assert.equal(vote(pass, offline).coverage, 0)
+  assert.equal(vote(pass, pass, offline).completed, 2)
+  assert.equal(vote(pass, pass, offline).confirmed, 1)
+  assert.equal(vote(skip, skip, offline).compared, 0)
+})
+test('fixed checks enforce WID, links, preservation and composite counts with no model calls', async (t) => {
+  const row = (id, link) => ({ name: 'Alpha', ids: { WID: id }, data: { Parent: { ids: { WID: link } } } })
+  const before = row('x', 'a'),
+    after = row('x', 'b')
+  const group = 'Change only the link',
+    resources = ['R']
+  const field = ['data', 'Parent', 'ids', 'WID']
+  const criteria = [
+    { target: 'Alpha', field, equals: 'b' },
+    { target: 'Alpha', field, equals: 'a' },
+    { target: 'x', unchanged: true },
+    { target: 'x', field: ['data', 'Missing'], equals: 'c' },
+    { resources: ['R', 'S'], delta: 0 },
+    { resources: ['R', 'S'], total: 3 },
+    { resources: ['R', 'T'], delta: 0 },
+  ].map((c, i) => ({ group, resources, criterion: String(i), ...c }))
+  const comparison = {
+    baseline: () => ({ R: { records: [before] } }),
+    changes: async (s, records) => {
+      records.R = { records: [after] }
+      return { R: { originalCount: 1, currentCount: 1 }, S: { originalCount: 3, currentCount: 3 } }
+    },
+  }
+  const r = { task: 'Reparent Alpha' }
+  const spy = t.mock.method(agents, 'openai', async () => {
+    throw Error()
+  })
+  await assess(r, { judges: { openai: 'o' }, plan: { criteria } }, null, null, comparison, new AbortController().signal)
+  assert.equal(spy.mock.callCount(), 0)
+  assert.deepEqual(
+    r.evaluation.checks.map((c) => c.verdict),
+    ['pass', 'fail', 'fail', 'unknown', 'pass', 'fail', 'unknown'],
+  )
+  assert.equal(r.evaluation.compared, 0)
+})
+test('calibration counts each human decision once per judge, keeps abstentions separate and detects mismatched comparisons', () => {
+  const row = (verdict, expected) => ({
+    model: 'claude',
+    end: 1,
+    steps: [],
+    review: { verdict: expected },
+    evaluation: {
+      plan: { id: 'test' },
+      judges: [{ model: 'claude', version: 'claude', verdict, checks: [{ verdict }] }],
+    },
+  })
+  const runs = [row('pass', 'pass'), row('pass', 'fail'), row('fail', 'pass'), row('unknown', 'fail')]
+  runs[0].regrade = runs[0].evaluation
+  const [s] = calibration(runs)
+  assert.deepEqual([s.self, s.match, s.falsePass, s.falseFail, s.unknown], [true, 1, 1, 1, 1])
+  assert.match(comparisonWarning(runs), /starting state/)
+  runs[1].evaluation.plan.id = 'other'
+  assert.match(comparisonWarning(runs), /rubrics/)
 })

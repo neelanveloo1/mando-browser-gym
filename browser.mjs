@@ -84,6 +84,30 @@ export async function returnHome(page) {
   await page.bringToFront()
 }
 
+// Some Workday gateway failures are HTML error pages returned with HTTP 200.
+// Retry only the unauthenticated login page, never the form submission.
+export async function openGateway(page) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await page.goto(login, { waitUntil: 'domcontentloaded', timeout: 30000 })
+      if ((response?.status() ?? 200) < 500) {
+        const error =
+          page.url().startsWith(login.split('?')[0]) &&
+          (await page
+            .getByText(/^(internal server error|request timed out\.?|service unavailable)$/i)
+            .count()
+            .catch(() => 0))
+        if (!error) return
+      }
+    } catch (e) {
+      if (e.name !== 'TimeoutError' && !/ERR_(?:TIMED_OUT|CONNECTION_TIMED_OUT)/.test(e.message)) throw e
+    }
+  }
+  throw new GymError(
+    'Workday timed out or returned a server error before sign-in. No password submitted. Try again later.',
+  )
+}
+
 export async function openBrowser() {
   requireThat(tenant, 'Enter your GMS tenant in Connections.')
   const local = Boolean(process.send)
@@ -99,7 +123,7 @@ export async function openBrowser() {
   })
   try {
     const page = await newPage(browser)
-    await page.goto(login, { waitUntil: 'domcontentloaded', timeout: 45000 })
+    await openGateway(page)
     return { browser, page }
   } catch (e) {
     await browser.close()

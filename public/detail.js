@@ -1,5 +1,5 @@
 import { $, html, icon, logo, esc, enter } from './dom.js'
-import { apiTotals, coverage, sameTask, timing, unscored } from './runs.js'
+import { apiTotals, coverage, sameTask, timing, unscored, comparisonWarning } from './runs.js'
 import { ids, state } from './store.js'
 import { badge, badges, count, label, names, namespace, stat, status, time } from './display.js'
 import { charge, checkpoint, settlement, usage } from './ledger.js'
@@ -115,7 +115,8 @@ export function renderDetail(r) {
   const attempts = state.runs.filter((t) => sameTask(r, t))
   const info = $('resetStatus'),
     reset = r.reset
-  info.hidden = !reset && !r.reservationError
+  const warning = comparisonWarning(attempts)
+  info.hidden = !reset && !r.reservationError && !warning
   info.dataset.status = reset?.status || ''
   $('meta').textContent = namespace(r) + '   /   ' + time(r)
   if (!info.hidden) {
@@ -130,6 +131,7 @@ export function renderDetail(r) {
       reset && scope + ' · ' + reset.message,
       reset?.fingerprint && 'Baseline ' + reset.fingerprint.slice(0, 12),
       coverage(attempts),
+      warning,
       reset?.taskSteps != null && 'Task ended at step ' + reset.taskSteps,
       cost,
       ...(reset?.changes || []),

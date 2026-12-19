@@ -41,24 +41,72 @@ function formatReport(text) {
 function assessment(v, title = 'Outcome check') {
   if (!v) return ''
   const verdict = { pass: 'Satisfied', fail: 'Contradicted', unknown: 'Unverified', partial: 'Partially complete' }
+  const percent = (n) => Math.round(100 * n) + '%'
+  if (v.plan) {
+    const { plan, judges, checks = [] } = v
+    const metrics = [
+      ['Confirmed', v.confirmed == null ? '—' : percent(v.confirmed)],
+      ['Evidence coverage', v.coverage == null ? '—' : percent(v.coverage)],
+      ['Judge agreement', v.compared ? v.agreed + ' / ' + v.compared : '—'],
+    ]
+    const disputes = checks.filter((c) => c.disputed).length
+    const missing = v.panel
+      ? Object.keys(names)
+          .filter((id) => !judges.some((j) => j.model === id && !j.error))
+          .map((id) => names[id])
+      : []
+    return `<div class="assessment benchmark"><h3>${title} · ${verdict[v.verdict]}</h3>
+    <small>${v.panel ? 'Panel' : 'Single judge'} · ${v.completed || 0} completed · ${esc(charge(v))} · Separate from your grade</small>
+    <div class="scores">${metrics.map(([key, n]) => `<div><b>${n}</b><small>${key}</small></div>`).join('')}</div>
+    ${missing.length ? `<p>Incomplete panel · ${missing.join(', ')} unavailable. Review manually.</p>` : ''}
+    ${disputes ? `<p>${disputes} disputed · See individual findings below.</p>` : ''}
+    ${v.error ? `<p>${esc(v.error)}</p>` : ''}
+    <small>${checks.filter((c) => c.verdict === 'pass').length} satisfied · ${checks.filter((c) => c.verdict === 'fail').length} contradicted · ${checks.filter((c) => c.verdict === 'unknown').length} unverified. Confirmed and coverage use outcome weights. Agreement excludes automated checks and unanimous abstentions.</small>
+    <details><summary>Frozen rubric · ${esc(plan.id.slice(0, 12))} · ${plan.criteria.length} checks</summary>
+    <p>Prepared by ${esc(plan.version)} · ${esc(new Date(plan.created).toLocaleString())}. Each outcome has equal weight, shared across its checks.</p>
+    <small>Evidence ${esc(v.fingerprint?.slice(0, 12) || 'unavailable')}</small>
+    <ol>${plan.criteria.map((c) => `<li><b>${esc(c.group)}</b> · ${esc(c.criterion)}<small>${esc(c.resources.join(', '))}</small></li>`).join('')}</ol></details>
+    ${checks
+      .map(
+        (
+          c,
+          i,
+        ) => `<details${c.disputed ? ' open' : ''}><summary><strong class="${c.verdict}">${c.disputed ? 'Disputed' : verdict[c.verdict]}</strong> · ${esc(c.criterion)}</summary>
+      <small>${esc(c.group)} · ${(100 * c.weight).toFixed(1)}% · ${c.fixed ? 'Computed from records' : 'Judge assessment'}</small>
+      ${
+        c.fixed
+          ? finding(c)
+          : judges
+              .filter((j) => !j.error)
+              .map((j) => `<p><b>${names[j.model]} · ${verdict[j.checks[i].verdict]}</b></p>${finding(j.checks[i])}`)
+              .join('') || esc(c.reason)
+      }
+    </details>`,
+      )
+      .join('')}
+    ${judges.map((j) => `<details><summary>${label(j)} · ${esc(j.error || verdict[j.verdict])} · ${esc(charge(j))}</summary>${assessment(j, 'Judge')}</details>`).join('')}
+    ${v.charges.map((j) => `<details><summary>Rubric setup · ${label(j)} · ${esc(charge(j))}</summary>${scriptsFor(j)}</details>`).join('')}</div>`
+  }
+  function finding(c) {
+    return `<p>${esc(c.reason)}</p>${c.excerpt ? `<small>Answer · “${esc(c.excerpt)}”</small>` : ''}${c.source ? `<small>${c.step ? 'Check ' + Number(c.step) + ' · ' : ''}${esc(c.source)} · “${esc(c.quote)}”</small>` : ''}`
+  }
   const tally = ['pass', 'fail', 'unknown']
     .map((k) => [k, (v.checks || []).filter((c) => c.verdict === k).length])
     .filter(([, n]) => n)
     .map(([k, n]) => n + ' ' + verdict[k].toLowerCase())
     .join(' · ')
   const rows = (items) =>
-    items
+    items.map((c) => `<li><b>${esc(c.criterion)}</b> · ${verdict[c.verdict]}${finding(c)}</li>`).join('')
+  const claims = v.claims?.length ? `<h3>Answer claims</h3><ul>${rows(v.claims)}</ul>` : ''
+  function scriptsFor(v) {
+    return v.steps
       .map(
-        (c) =>
-          `<li><b>${esc(c.criterion)}</b> · ${verdict[c.verdict]}<p>${esc(c.reason)}</p>${c.excerpt ? `<small>Answer · “${esc(c.excerpt)}”</small>` : ''}${c.source ? `<small>Check ${Number(c.step)} · ${esc(c.source)} · “${esc(c.quote)}”</small>` : ''}</li>`,
+        (s, i) =>
+          `<details><summary>Check ${i + 1} · ${esc(s.calls.join(', ') || 'JavaScript')}</summary><pre>${esc(s.code)}</pre></details>`,
       )
       .join('')
-  const claims = v.claims?.length ? `<h3>Answer claims</h3><ul>${rows(v.claims)}</ul>` : ''
-  const scripts = v.steps.map(
-    (s, i) =>
-      `<details><summary>Check ${i + 1} · ${esc(s.calls.join(', ') || 'JavaScript')}</summary><pre>${esc(s.code)}</pre></details>`,
-  )
-  return `<div class="assessment"><h3>${title} · ${verdict[v.verdict] || 'Incomplete'}</h3><small>${tally}</small><small>${label(v)} · ${esc(charge(v))} · Separate from your grade</small>${v.error ? `<p>${esc(v.error)}</p>` : ''}<ul>${rows(v.checks || [])}</ul>${claims}${scripts.join('')}</div>`
+  }
+  return `<div class="assessment"><h3>${title} · ${verdict[v.verdict] || 'Incomplete'}</h3><small>${tally}</small><small>${label(v)} · ${esc(charge(v))} · Separate from your grade</small>${v.error ? `<p>${esc(v.error)}</p>` : ''}<ul>${rows(v.checks || [])}</ul>${claims}${scriptsFor(v)}</div>`
 }
 function checks(r) {
   let original = assessment(r.evaluation)
@@ -73,19 +121,12 @@ function checks(r) {
       '<small>Reconstructed from confirmed edits and a matching restored baseline.</small><details><summary>Original check</summary>' +
       original +
       '</details>'
-  if (
-    r.regrade?.claims ||
-    (r.regrade && !r.result) ||
-    !r.evaluation ||
-    r.reset?.status !== 'verified' ||
-    !r.reset.fingerprint ||
-    !r.steps.some((s) => s.confirmed)
-  )
-    return original
+  if (r.reset?.status !== 'verified' || !r.reset.fingerprint || !r.steps.some((s) => s.confirmed)) return original
   return (
     original +
-    `<button id="regrade">Regrade with ${names[r.evaluation.model]} · metered</button>
-    <small>Shares the task, anonymized answer and reconstructed records with the evaluator. No edits.</small>`
+    `<div class="recheck"><button id="panelGrade" name="regrade" value="panel">Regrade with panel</button>
+    <button id="regrade" value="${esc(r.evaluation?.model || r.evaluation?.judges?.[0]?.model || r.model)}">Regrade with ${names[r.evaluation?.model || r.evaluation?.judges?.[0]?.model || r.model]}</button></div>
+    <small>Metered · Shares the task, anonymized answer and reconstructed records with the selected judge or all saved and connected providers for a panel. No edits.</small>`
   )
 }
 function review(r) {

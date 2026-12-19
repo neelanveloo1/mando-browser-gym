@@ -74,22 +74,25 @@ function resetScope(scope) {
   $('resetHint').hidden = !scope
 }
 $('resetScope').onchange = (e) => resetScope(e.target.value)
-function judge(value) {
+export function judge(value) {
   $('judge').value = value
-  $('judgeHint').hidden = !value
+  $('judgeHint').textContent = value
+    ? 'Metered · shares task, answer, screen and reads with ' +
+      (value === 'panel' ? 'all saved and connected model providers.' : 'the selected judge.')
+    : 'Choose a panel to compare models.'
 }
 $('judge').onchange = (e) => judge(e.target.value)
 export function clearTask() {
   stopDictation()
   resetScope('')
-  judge('same')
+  judge('')
   $('task').value = ''
   task.sourceTenant = ''
 }
 export function reuse(r, who) {
   stopDictation()
   resetScope(r.reset ? 'auto' : '')
-  judge(r.judge ?? '')
+  judge(r.judge === 'same' ? '' : (r.judge ?? ''))
   $('task').value = r.task
   $('task').setSelectionRange(0, 0)
   $('task').scrollTop = 0

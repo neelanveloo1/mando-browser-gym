@@ -42,11 +42,15 @@ export function workspace(state, known, hash) {
   return known || state.workday === 'Ready' || state.runs.length > 0 || ['#runs', '#new'].includes(hash)
 }
 export const regrades = (r) => (r.regrade ? [...(r.regrade.previous || []), r.regrade] : [])
+export const fees = (v) => (v.judges ? [...v.charges, ...v.judges] : [v])
 export function costsFor(attempts, settled = () => false) {
   return {
     api: attempts.filter((r) => !isCodex(r) && !settled(r)),
     codex: attempts.filter((r) => isCodex(r) && priced(r)),
-    checks: attempts.flatMap((r) => [r.evaluation, ...regrades(r)]).filter(Boolean),
+    checks: attempts
+      .flatMap((r) => [r.evaluation, ...regrades(r), ...(r.setupFees || [])])
+      .filter(Boolean)
+      .flatMap(fees),
   }
 }
 // Older tabs can save a script's receipts without its summary counters.
@@ -89,6 +93,7 @@ export function snapshot(run) {
       'failureKind',
       'model',
       'judge',
+      'setupFees',
       'version',
       'explore',
       'tenant',
@@ -106,6 +111,16 @@ export function snapshot(run) {
         'checks',
         'claims',
         'criteria',
+        'plan',
+        'judges',
+        'charges',
+        'panel',
+        'confirmed',
+        'coverage',
+        'completed',
+        'agreed',
+        'compared',
+        'fingerprint',
         'steps',
         'meter',
         'verdict',
@@ -148,4 +163,54 @@ export function snapshot(run) {
       run.meter && fields(run.meter, ['source', 'responses', 'missing', 'input', 'output', 'cached', 'writes', 'usd']),
     review: run.review && fields(run.review, ['verdict', 'note', 'wrong', 'at']),
   }
+}
+
+// Pair one human verdict with each judge's latest assessment of each attempt.
+// An abstention or an incomplete result is never a negative human label.
+export function calibration(attempts) {
+  const groups = new Map()
+  for (const r of attempts) {
+    if (!['pass', 'fail'].includes(r.review?.verdict)) continue
+    const v = r.regrade || r.evaluation
+    for (const j of v?.judges || []) {
+      const key = [j.version, r.version || r.model].join('/')
+      const row = groups.get(key) || {
+        judge: j.version,
+        actor: r.version || r.model,
+        self: j.model === r.model,
+        match: 0,
+        falsePass: 0,
+        falseFail: 0,
+        unknown: 0,
+      }
+      groups.set(key, row)
+      const badClaim = j.claims?.some((c) => c.verdict === 'fail')
+      const fail = j.checks?.some((c) => c.verdict === 'fail') || badClaim
+      if (j.error || r.error || !j.checks?.length || (!fail && j.verdict !== 'pass')) row.unknown++
+      else if ((r.review.verdict === 'fail') === !!fail) row.match++
+      else if (fail) row.falseFail++
+      else row.falsePass++
+    }
+  }
+  return [...groups.values()]
+}
+export function comparisonWarning(attempts) {
+  const checked = attempts.filter((r) => r.end && !unscored(r)).map((r) => r.regrade || r.evaluation)
+  if (checked.length < 2 || !checked.some((v) => v?.plan)) return ''
+  if (new Set(checked.map((v) => v?.plan?.id)).size > 1)
+    return 'Different or missing rubrics. Regrade before comparing.'
+  const voters = (v) =>
+    v.judges
+      .filter((j) => !j.error)
+      .map((j) => j.version)
+      .sort()
+      .join(',')
+  if (new Set(checked.map(voters)).size > 1) return 'Different judges completed these runs. Compare manually.'
+  if (
+    attempts.some(
+      (r) => r.end && !unscored(r) && (!r.reset?.fingerprint || !['unchanged', 'verified'].includes(r.reset.status)),
+    )
+  )
+    return 'A matching, restored starting state has not been verified for every attempt.'
+  return ''
 }

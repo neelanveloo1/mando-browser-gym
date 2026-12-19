@@ -431,11 +431,12 @@ function observations(watched) {
       [...watched].filter(([, s]) => !s.late).map(([name, s]) => [name, { records: [...s.before.rows.values()] }]),
     )
   }
-  async function changes(signal) {
+  async function changes(signal, records) {
     const sets = {}
     for (const [name, state] of watched) {
       const before = state.before.rows,
         after = (await state.read(signal)).rows
+      if (records) records[name] = { records: [...after.values()], total: after.size }
       const changed = []
       for (const id of new Set([...before.keys(), ...after.keys()])) {
         const a = before.get(id),

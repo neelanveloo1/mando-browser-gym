@@ -1,6 +1,6 @@
 // Transient Workday form filling. Only the browser runner imports this module.
 // The model driver receives an authenticated page, never the sign-in details.
-import { login, ready, requireThat, GymError, tenant } from './browser.mjs'
+import { openGateway, ready, requireThat, GymError, tenant } from './browser.mjs'
 
 export function loginPage(url) {
   try {
@@ -32,7 +32,7 @@ export async function signIn(page, { user, password } = {}) {
   )
   if (await ready(page)) return
   try {
-    if (!loginPage(page.url())) await page.goto(login, { waitUntil: 'domcontentloaded', timeout: 30000 })
+    if (!loginPage(page.url())) await openGateway(page)
     const verify = () => requireThat(loginPage(page.url()), 'Workday is requesting another sign-in step.')
     verify()
     const username = page

@@ -10,6 +10,31 @@ export const request = (operation) =>
     operation.onsuccess = () => resolve(operation.result)
     operation.onerror = () => reject(operation.error)
   })
+
+// A separate local store survives runner shutdowns and does not upgrade open replay databases.
+export async function frozenRubric(tenant, task, create) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([tenant, task])))
+  const id = Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('')
+  return navigator.locks.request('gym-rubric-' + id, async () => {
+    const open = indexedDB.open('mando-rubrics', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('rubrics')
+    const db = await request(open)
+    try {
+      const saved = await request(db.transaction('rubrics').objectStore('rubrics').get(id))
+      if (saved) return saved
+      const { plan } = await create()
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('rubrics', 'readwrite')
+        tx.oncomplete = resolve
+        tx.onabort = () => reject(Error('Could not save the rubric. The task did not run.'))
+        tx.objectStore('rubrics').add(plan, id)
+      })
+      return plan
+    } finally {
+      db.close()
+    }
+  })
+}
 function write(change) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['runs', 'frames'], 'readwrite')

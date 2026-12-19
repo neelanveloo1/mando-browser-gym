@@ -604,3 +604,20 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:#a7896
 }
 #timing{display:block;margin:8px 0 12px;line-height:1.55;font-variant-numeric:tabular-nums}
 #timing[hidden]{display:none}
+
+.scores{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:16px 0;border:1px solid var(--line);border-radius:12px;background:white}
+.scores>div{padding:12px}
+.scores>div+div{border-left:1px solid var(--line)}
+.scores b{font-size:21px;letter-spacing:-.04em;font-weight:550;font-variant-numeric:tabular-nums}
+.benchmark small,.scores small,#calibration small{display:block;font-size:12px;line-height:1.5}
+.benchmark>details{border-bottom:1px solid var(--line);padding:6px 0}
+.benchmark>details>summary{color:var(--ink);font-size:13px}
+.benchmark>details[open]{padding-bottom:14px}
+.benchmark strong.pass{color:var(--green)}
+.benchmark strong.fail{color:var(--red)}
+.benchmark strong.unknown{color:var(--gold)}
+.recheck{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 8px}
+#calibration{font-size:13px;margin:16px 0;background:white;padding:12px 16px;border:1px solid var(--line);border-radius:10px}
+#calibration summary{cursor:pointer}
+#calibration p{margin-top:10px}
+@media(max-width:480px){.scores>div{padding:8px}.scores b{font-size:17px}.scores small{font-size:11px}}

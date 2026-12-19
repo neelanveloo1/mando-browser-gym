@@ -1,4 +1,4 @@
-import { costsFor, isCodex, priced, regrades } from './runs.js'
+import { costsFor, isCodex, priced, fees } from './runs.js'
 import { current, ids, state } from './store.js'
 import { names, count, label, stat, time } from './display.js'
 import { $, html, icon, logo, esc } from './dom.js'
@@ -6,7 +6,8 @@ import { $, html, icon, logo, esc } from './dom.js'
 const money = (n) => (n > 0 && n < 0.01 ? '<$0.01' : '$' + n.toFixed(2))
 const settlement = (r) => state.settlements?.find((group) => group.ids.includes(r.id))
 function charge(r) {
-  if (r.evaluation && !isCodex(r)) return totalFor([r, r.evaluation, ...regrades(r)])
+  if ((r.evaluation || r.regrade || r.setupFees) && !isCodex(r)) return totalFor([r, ...costsFor([r]).checks])
+  if (r.judges) return totalFor(fees(r))
   if (priced(r)) return money(r.meter.usd) + (r.meter.missing || r.error ? ' partial' : ' est.')
   if (!r.end) return 'Awaiting usage'
   const group = settlement(r)
@@ -31,15 +32,23 @@ function breakdown(r) {
   const parts = []
   if (r.reset?.assisted && Number.isFinite(task) && priced(r))
     parts.push('Task ' + money(task), 'Cleanup ' + money(Math.max(0, r.meter.usd - task)))
-  else if (r.evaluation) parts.push('Task ' + (priced(r) ? money(r.meter.usd) : 'unpriced'))
-  if (r.evaluation) parts.push('Outcome check · ' + names[r.evaluation.model] + ' ' + charge(r.evaluation))
-  if (r.regrade?.previous?.length) parts.push('Earlier checks ' + totalFor(r.regrade.previous))
+  else if (r.evaluation || r.regrade) parts.push('Task ' + (priced(r) ? money(r.meter.usd) : 'unpriced'))
+  if (r.setupFees) parts.push('Rubric ' + totalFor(r.setupFees))
+  if (r.evaluation)
+    parts.push(
+      'Outcome check · ' +
+        (r.evaluation.panel ? 'Panel' : names[r.evaluation.judges?.[0]?.model ?? r.evaluation.model]) +
+        ' ' +
+        charge(r.evaluation),
+    )
+  if (r.regrade?.previous?.length) parts.push('Earlier checks ' + totalFor(r.regrade.previous.flatMap(fees)))
   if (r.regrade) parts.push('Regrade ' + charge(r.regrade))
   return parts.join(' · ')
 }
 function costs() {
   const runs = state.runs
   const { api, codex, checks } = costsFor(runs, settlement)
+  checks.push(...(state.setupFees || []))
   const groups = state.settlements || []
   const total = totalFor([...api, ...checks])
   html($('costs'), icon('wallet') + (total === '—' ? 'Costs' : esc(total)))
@@ -54,6 +63,7 @@ function costs() {
   })
   const missing = api.filter((r) => !priced(r)).length
   const detail = []
+  if (state.setupFees?.length) detail.push('Includes pending rubric setup ' + totalFor(state.setupFees))
   if (checks.length) detail.push('Outcome checks · ' + totalFor(checks))
   if (groups.length) detail.push(money(billed(groups)) + ' historical billing (separate)')
   if (missing > 0) detail.push(count(missing, 'attempt') + ' unpriced')
@@ -86,7 +96,7 @@ function spendAt(r, n) {
   const group = settlement(r)
   const through = r.steps[n - 1]?.spend
   const notes = []
-  if (r.evaluation || r.reset?.assisted) notes.push(breakdown(r))
+  if (r.evaluation || r.regrade || r.reset?.assisted) notes.push(breakdown(r))
   if (isCodex(r)) notes.push('Codex · API equivalent')
   if (n > 0 && n < r.frame && Number.isFinite(through)) notes.push(`Through step ${n} · ${money(through)}`)
   if (group?.cents) notes.push(money(group.cents / 100) + ' across ' + count(group.ids.length, 'run'))

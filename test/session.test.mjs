@@ -3,11 +3,17 @@ setTenant('example_dpt1')
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { loginPage, signIn } from '../session.mjs'
-import { capture, tenant } from '../browser.mjs'
+import { capture, tenant, login, openGateway } from '../browser.mjs'
 
 const url = 'https://wd2-impl-identity.workday.com/wday/authgwy/' + tenant + '/upc/login'
 const home = 'https://wd2-impl.workday.com/' + tenant + '/d/home.htmld'
 const fixture = { user:'example', password:'test fixture' }
+test('gateway timeouts with a successful HTTP status stop before authentication',async()=>{
+  let requests=0
+  const page={url:()=>login,goto:async()=>{requests++;return {status:()=>200}}, getByText:re=>({count:async()=>Number(re.test('Request timed out.'))})}
+  await assert.rejects(openGateway(page),/No password submitted/)
+  assert.equal(requests,2)
+})
 test('credentials are scoped to the GMS identity page', () => {
   assert(loginPage(url+'?returnTo=/'))
   for (const bad of [home, '', url+'2', url.replace(tenant,'other'), url.replace('.com/', '.com.invalid/'),

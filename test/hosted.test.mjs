@@ -46,10 +46,10 @@ test('the runner rejects other sessions and only reports key presence', async (t
   assert(!JSON.stringify(state.data).includes(key))
   assert.equal((await post('/state', {}, '')).status, 403)
   assert.equal((await post('/grade')).status, 400)
-  assert.equal(state.data.runnerVersion, 8)
-  const legacy = await post('/start/8', { model, explore: true, task: 'Check settings' })
+  assert.equal(state.data.runnerVersion, 9)
+  const legacy = await post('/start/9', { model, explore: true, task: 'Check settings' })
   assert.match(legacy.data.error, /Refresh/)
-  const retired = await post('/start/8', { model, practice: true, task: 'old tab' })
+  const retired = await post('/start/9', { model, practice: true, task: 'old tab' })
   assert.match(retired.data.error, /Refresh/)
   assert.equal((await post('/start', { model, task: 'Read settings' })).status, 400)
   assert.equal((await post('/key', { model, key: '' })).status, 200)
@@ -69,6 +69,7 @@ test('the runner rejects other sessions and only reports key presence', async (t
       const page = {
         on() {},
         setDefaultTimeout() {},
+        getByText: () => ({ count: async () => 0 }),
         goto(url) {
           opened.push(url)
         },
@@ -87,7 +88,7 @@ test('the runner rejects other sessions and only reports key presence', async (t
   assert.equal(closed, 1)
   assert.equal((await post('/connect', { tenant: 'second' })).status, 200)
   assert.equal((await post('/state')).data.tenant, 'second')
-  const stale = await post('/start/8', { tenant: 'first', task: 'Inspect settings', model })
+  const stale = await post('/start/9', { tenant: 'first', task: 'Inspect settings', model })
   assert.match(stale.data.error, /tenant changed/)
   assert.deepEqual(
     opened.map((u) => new URL(u).pathname),

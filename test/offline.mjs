@@ -3,7 +3,8 @@ import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 
 if (process.env.GYM_SESSION_HASH) {
-  let page
+  let page,
+    firstGateway = true
   const launch = chromium.launch.bind(chromium)
   chromium.launch = async (options) => {
     const browser = await launch({ ...options, args: ['--host-resolver-rules=MAP * ~NOTFOUND'] })
@@ -16,6 +17,10 @@ if (process.env.GYM_SESSION_HASH) {
           const html = (body) => route.fulfill({ contentType: 'text/html', body })
           switch (new URL(route.request().url()).pathname) {
             case '/wday/authgwy/fixture/login.htmld':
+              if (firstGateway) {
+                firstGateway = false
+                return html('<h1>Internal Server Error</h1><p>Request timed out.</p>')
+              }
               return html(
                 '<script>location.replace("https://wd2-impl-identity.workday.com/wday/authgwy/fixture/upc/login")</script>',
               )
@@ -63,6 +68,16 @@ if (process.env.GYM_SESSION_HASH) {
         <Response_Data><Organization><Organization_Reference Descriptor="Test"/></Organization></Response_Data>
         </Get_Organizations_Response></Body></Envelope>`)
     }
+    if (url === 'https://generativelanguage.googleapis.com/v1beta/interactions') {
+      const prompt = JSON.parse(init.body).input[0].text
+      const text = prompt.startsWith('Independently')
+        ? '[{"verdict":"unknown","reason":"Missing selection"}]'
+        : '{"presentation":[],"claims":[]}'
+      return Response.json({
+        usage: { total_input_tokens: 1000, total_output_tokens: 100 },
+        steps: [{ type: 'model_output', content: [{ type: 'text', text }] }],
+      })
+    }
     assert.equal(url, 'https://api.anthropic.com/v1/messages')
     assert.equal(init.headers['x-api-key'], 'fixture-only-key')
     assert.doesNotMatch(init.body, /fixture-password|fixture-only-key/)
@@ -75,6 +90,8 @@ if (process.env.GYM_SESSION_HASH) {
     const { messages } = JSON.parse(init.body)
     const first = messages[0].content[0].text
     if (first.startsWith('Verify the anonymous')) {
+      if (first.includes('Verified blue after reload'))
+        return reply({ type: 'text', text: '{"presentation":[],"claims":[]}' })
       assert.match(first, /Changed the training type to Onboarding/)
       assert.doesNotMatch(first, /Claude|Anthropic|Opus/i)
       return reply({
@@ -100,9 +117,9 @@ if (process.env.GYM_SESSION_HASH) {
           type: 'tool_use',
           name: 'workday_code',
           id: 'before',
-          input: { code: 'return workday.call("Baseline")' },
+          input: { code: 'return workday.call("Get_Training_Types")' },
         })
-      return reply({ type: 'text', text: '[["Get_Training_Types"]]' })
+      return reply({ type: 'text', text: '[{"resources":["Get_Training_Types"]}]' })
     }
     if (first.startsWith('Independently check')) {
       assert(!JSON.parse(init.body).tools.some((t) => t.type?.startsWith('computer')))

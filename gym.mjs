@@ -8,7 +8,7 @@ import { agents, models, providerError } from './agents.mjs'
 import { recordUsage } from './meter.mjs'
 import { openWorkday, modelResult } from './workday.mjs'
 import { beginReset, digest } from './reset.mjs'
-import { evaluate } from './evaluate.mjs'
+import { assess } from './evaluate.mjs'
 
 export const root = process.env.GYM_DATA || mkdtempSync(tmpdir() + '/mando-gym-')
 mkdirSync(root, { recursive: true, mode: 0o700 })
@@ -38,18 +38,13 @@ export function start(
   workday,
   checkpoint,
   freshHome,
-  judgeKey,
+  config,
 ) {
   requireThat(!active, 'A run is already in progress.')
   requireThat(typeof task === 'string' && task.trim() && task.length <= 2000, 'Enter a task.')
   requireThat(typeof model === 'string' && Object.hasOwn(agents, model) && key, 'Connect the selected provider first.')
   requireThat(page, 'Connect Workday first.')
-  const judge = mode === 'same' ? model : mode
-  if (judge !== '')
-    requireThat(
-      typeof judge === 'string' && Object.hasOwn(agents, judge) && judgeKey,
-      'Connect the selected evaluator in Connections first.',
-    )
+  requireThat(!mode || config?.plan, 'Freeze the rubric before starting.')
   requireThat(scope === '' || scope === 'auto', 'Refresh the gym to use automatic reset.')
   if (scope) requireThat(workday && checkpoint && freshHome, 'Reconnect to Workday to verify a reset.')
   else
@@ -68,7 +63,7 @@ export function start(
   if (scope) r.reset = { scope, status: 'checking', message: 'Checking Workday before the model starts…' }
   runs.unshift(r)
 
-  active = { r, control: new AbortController(), judge, judgeKey }
+  active = { r, control: new AbortController(), config }
   run(r, page, key, active, workday, checkpoint, freshHome).catch(() => {
     active = null
     console.error('Unable to save the run. Check disk space and permissions.')
@@ -374,27 +369,9 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
     delete r.querying
     delete r.pending
     delete session.resume
-    if (session.judge && r.agentEnd && !signal.aborted && (!r.error || r.steps.length)) {
-      const previous = runs.find(
-        (x) =>
-          x.tenant === r.tenant &&
-          x.task === r.task &&
-          x.evaluation?.model === session.judge &&
-          x.evaluation.criteria &&
-          r.reset?.fingerprint &&
-          x.reset?.fingerprint === r.reset.fingerprint,
-      )
-      await evaluate(
-        r,
-        session.judge,
-        session.judgeKey,
-        screen,
-        workday,
-        comparison,
-        signal,
-        previous?.evaluation.criteria,
-      )
-    }
+    if (session.config && r.agentEnd && !signal.aborted && (!r.error || r.steps.length))
+      await assess(r, session.config, screen, workday, comparison, signal)
+    else if (session.config?.charges?.length) r.setupFees = session.config.charges
     if (r.reset) {
       try {
         if (!comparison) throw new GymError(r.error)

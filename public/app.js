@@ -15,6 +15,7 @@ import {
   saveRegrade,
 } from './store.js'
 import { workspace, needsReview } from './runs.js'
+import { frozenRubric } from './history.js'
 import { badges, status, names, stateText, count } from './display.js'
 import { costs, openLedger } from './ledger.js'
 import * as library from './library.js'
@@ -128,6 +129,20 @@ function render() {
 }
 
 const flow = { refresh, show, launch, schedulePoll }
+async function benchmark(tenant, task, judge) {
+  if (!judge) return { judge: '' }
+  await readDevice()
+  const providers = judge === 'panel' ? ids().filter((id) => state.connected.includes(id) || saved.has(id)) : [judge]
+  if (judge === 'panel' && providers.length < 2)
+    throw Error('Connect at least two providers for a panel, or choose a single judge.')
+  for (const model of providers) {
+    if (state.connected.includes(model)) continue
+    if (!saved.has(model)) throw Error('Connect ' + names[model] + ' in Connections first.')
+    await submit(model, { model })
+  }
+  const plan = await frozenRubric(tenant, task, () => api('rubric', { tenant, task, judge, providers }))
+  return { judge, providers, plan }
+}
 async function launch(baseline = false, tenant = state.tenant || savedTenant()) {
   if (state.ending && !running()) return notice(state.ending)
   if (running()) return show(running().id)
@@ -171,16 +186,24 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     $('baseline').showModal()
     return liveView()
   }
-  if (state.runnerVersion !== 8)
+  if (state.runnerVersion !== 9)
     return notice('End the older browser in Connections and start a new session to run this task.')
   const mode = $('judge').value
-  const judge = mode === 'same' ? model : mode
-  if (judge && !state.connected.includes(judge)) {
-    if (!saved.has(judge))
-      return notice('Add a ' + names[judge] + ' key in Connections or choose another outcome check.')
-    await submit(judge, { model: judge })
+  if (mode) $('judgeHint').textContent = 'Locking the rubric before the agent starts…'
+  let config
+  try {
+    config = await benchmark(tenant, text, mode)
+  } finally {
+    composer.judge($('judge').value)
   }
-  const { id } = await api('start', { task: text, model, judge: mode, scope, baseline, tenant, apiWrites: true })
+  if (
+    text !== $('task').value.trim() ||
+    model !== task.model ||
+    scope !== $('resetScope').value ||
+    mode !== $('judge').value
+  )
+    throw Error('The task changed. Review and run again.')
+  const { id } = await api('start', { task: text, model, ...config, scope, baseline, tenant, apiWrites: true })
   $('baseline').close()
   composer.clearTask()
   await refresh()
@@ -200,7 +223,7 @@ const buttons = {
   async regrade(b) {
     const r = current()
     const { tenant, task, reset } = r
-    const judge = r.evaluation.model
+    const judge = b.value
     if (running()) return notice('Finish the current run first.')
     const edits = r.steps
       .slice(0, reset.taskSteps)
@@ -218,8 +241,6 @@ const buttons = {
     try {
       b.textContent = 'Checking the original tenant…'
       await readDevice()
-      if (!state.connected.includes(judge) && !saved.has(judge))
-        throw Error('Connect the original evaluator in Connections.')
       if (state.workday !== 'Ready') {
         if (savedTenant() !== tenant) throw Error('Connect the original tenant in Connections.')
         if (!state.expires) await provision()
@@ -228,14 +249,15 @@ const buttons = {
         await refresh()
       }
       if (state.tenant !== tenant) throw Error('Switch to the original tenant in Connections.')
-      if (state.runnerVersion !== 8) throw Error('End the older browser in Connections and retry.')
-      if (!state.connected.includes(judge)) await submit(judge, { model: judge })
+      if (state.runnerVersion !== 9) throw Error('End the older browser in Connections and retry.')
+      b.textContent = 'Locking rubric…'
+      const config = await benchmark(tenant, task, judge)
       b.textContent = 'Regrading saved edits…'
       const { evaluation } = await api('regrade', {
         tenant,
         task,
         result: r.result || '',
-        judge,
+        ...config,
         edits,
         resources: reset.resources,
         fingerprint: reset.fingerprint,
