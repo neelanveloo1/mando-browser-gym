@@ -47,6 +47,10 @@ if (process.env.GYM_SESSION_HASH) {
     training = 'Orientation'
   const fetchLocal = globalThis.fetch
   globalThis.fetch = async (url, init) => {
+    if (new URL(url).hostname === 'impl.workday.com') {
+      assert.equal(init.redirect, 'manual')
+      return new Response(null)
+    }
     if (new URL(url).hostname === '127.0.0.1' && new URL(url).pathname === '/checkpoint') return fetchLocal(url, init)
     if (url === 'https://wd2-impl-services1.workday.com/ccx/service/fixture/Human_Resources/v47.1') {
       if (init.body.includes('Get_Training_Types_Request'))

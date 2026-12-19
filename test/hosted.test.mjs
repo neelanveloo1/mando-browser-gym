@@ -82,6 +82,18 @@ test('the runner rejects other sessions and only reports key presence', async (t
       closed++
     },
   }))
+  let maintenance = true
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(new URL(url).origin, 'https://impl.workday.com')
+    assert.equal(options.redirect, 'manual')
+    assert.equal(options.headers, undefined)
+    return new Response(null, {status: 302, headers: {location: maintenance ? '/wday/drs/outage' : '/wday/authgwy/first/upc/login'}})
+  })
+  const outage = await post('/connect', { tenant: 'first' })
+  assert.match(outage.data.error, /maintenance.*No password submitted/)
+  assert.deepEqual(opened, [])
+  assert.equal((await post('/state')).data.workday, 'Connect')
+  maintenance = false
   assert.equal((await post('/connect', { tenant: 'first' })).status, 200)
   assert.equal((await post('/connect', { tenant: 'second' })).status, 400)
   assert.equal((await post('/disconnect')).status, 200)

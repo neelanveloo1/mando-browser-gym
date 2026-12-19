@@ -72,7 +72,8 @@ let ending,
 // The VM keeps active work alive even if its viewer closes. An abandoned
 // idle browser simply expires. No model call or browser action is retried.
 async function renew() {
-  if (expires - Date.now() <= 120000 && (active || opening || Date.now() - lastActivity < 5 * 60000)) {
+  // A focused tab polling after a failed gateway check must not keep an empty VM alive.
+  if (expires - Date.now() <= 120000 && (active || opening || (session && Date.now() - lastActivity < 5 * 60000))) {
     try {
       const r = await fetch(renewURL, {
         method: 'POST',
@@ -114,6 +115,7 @@ async function connect(path, data) {
         return
       }
       await session?.browser.close()
+      session = undefined
       setTenant(chosen)
       session = await openBrowser()
       return

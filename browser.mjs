@@ -123,6 +123,18 @@ export async function openGateway(page) {
 
 export async function openBrowser() {
   requireThat(tenant, 'Enter your GMS tenant in Connections.')
+  // Workday redirects to its outage service before rendering a sign-in form.
+  // Check only the first hop, without cookies. Other responses go to Chrome.
+  const probe = await fetch(login, { redirect: 'manual', signal: AbortSignal.timeout(5000) }).catch(() => null)
+  const target = probe?.headers.get('location')
+  await probe?.body?.cancel().catch(() => {})
+  if (target) {
+    const url = new URL(target, login)
+    requireThat(
+      url.pathname !== '/wday/drs/outage' && url.pathname !== '/maintenance-page',
+      'Workday reports GMS is unavailable for maintenance. No password submitted. Retry when the tenant is back online.',
+    )
+  }
   const local = Boolean(process.send)
   const launchOptions = process.env.GYM_CHROME
     ? { executablePath: process.env.GYM_CHROME }
