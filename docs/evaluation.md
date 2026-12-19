@@ -12,9 +12,20 @@ A business task, an observed configuration, and an administrator's judgment are 
 
 For an offline walkthrough, run `npm run test:e2e`. The test uses the [example specification](example.json), changes a fixture training type, restores the record, reloads the history, downloads the evidence and compares the replayed result. The example is synthetic. Its WID and tenant are placeholders.
 
-For a provisioned test tenant, have an independent Workday administrator specify acceptance criteria, objectives, risk and mutation boundaries before execution. Fill in the exact task, tenant, service-qualified reads, WIDs and paths from that tenant. Use synthetic data. Choose **Gold specification**, choose a file or paste the JSON, review reset mode, then run. Only comparison-supported read operations can be predeclared. Gold mode rejects missing boundaries, an incorrect tenant or prompt, and failed preconditions. These checks do not authorize writes or bypass an approval.
+For a provisioned test tenant, have an independent Workday administrator specify acceptance criteria, objectives, risk and mutation boundaries before execution. Fill in the exact task, tenant, service-qualified reads, WIDs and paths from that tenant. Use synthetic data. Select **Review → Gold specification** and upload a file or paste its JSON. Confirm **Reset after run**. Only comparison-supported read operations can be predeclared. Gold mode rejects missing boundaries, an incorrect tenant or prompt, and failed preconditions. These checks do not authorize writes or bypass an approval.
 
-In the finished run, inspect **What changed**, the agent report, each gold check, and **Run details**. Compare the last task screen and the persisted values. The second snapshot is taken before cleanup. The restoration fingerprint is measured after cleanup. Save your own Pass or Fail decision independently. A gold retry needs the reviewed file again. Use the same version and baseline.
+In the finished run, inspect **What changed**, the agent report, each gold check, and **Run details**. Compare the last task screen and the persisted values. The second snapshot is taken before cleanup. The restoration fingerprint is measured after cleanup. Save your own Pass or Fail decision independently. Supply the same reviewed JSON again for a retry. Use the same version and baseline.
+
+## Compare models
+
+Write down the acceptance criteria before the first attempt. Use **Reuse task** and change only the model. Check the task, rubric ID, tracked collections and starting fingerprint in both replays. Report setup, agent work, reviewer waits and cleanup separately. A provider rejection before the first action is unscored.
+
+For AI review, select one provider or **Independent panel**. The panel uses all saved and connected providers and requires at least two. Each receives the task, configuration evidence, the final screen when available and the anonymized answer. Each call is metered.
+
+- The [evaluator](../evaluate.mjs) selects a rubric author deterministically from the task and available providers. A second context maps criteria to Workday reads. The [browser](../public/history.js) caches the rubric by version, tenant and trimmed prompt.
+- Judges inspect the same captured records in separate read-only contexts. They receive no actor ID, cost or action history. Answer style can reveal authorship. A valid quotation establishes that a value exists. A reviewer must still decide whether it supports the claim.
+- Under `records-v1`, computed checks determine record credit. Votes stay advisory. **Past runs → Judge calibration** compares the latest assessment per judge with saved human grades. Count abstentions separately from false passes and false failures.
+- **Regrade with panel** checks the starting fingerprint and reconstructs supported edits in memory. It never resubmits the writes. Reconstructed results remain unverified.
 
 ## What is frozen
 

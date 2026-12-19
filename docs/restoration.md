@@ -12,6 +12,12 @@ A comparison can verify the configured Get collections visible to its integratio
 
 A schema-compatible Put can still have downstream business effects. Known irreversible operation verbs are rejected in comparison mode. Other unsupported writes require a specific one-use checkpoint and human review. No automated inverse exists for arbitrary browser actions. Workday provides no cross-collection transaction through this adapter. Another user can mutate between reads or between a final check and a write. Delayed effects or unobservable records can escape detection.
 
+## Browser changes
+
+In reset mode the [agent instructions](../agents.mjs) require a fresh `workday.checkpoint({ before, restore })` before each browser edit. The agent records the original screen and describes how to reverse the change. A separate `workday.checkpoint({ read: 'Get_…' })` can capture a corresponding API collection. A snapshot taken after a possible edit establishes only the first observed value.
+
+Browser edits and creations can require a metered cleanup pass by the same model in a fresh conversation. Keep the tab open. Review each proposed input against the original state. If cleanup is blocked, inspect Workday before starting another attempt. Replay controls never undo a write.
+
 ## Interrupted runs
 
 Use migration `site/drizzle/0005_restore_fencing.sql` with the updated hosted worker. Each claimed scope is bound to its runner and attempt. A release, crash or expired session leaves unresolved pins in the database. Ordinary runs are blocked while those pins exist. Only a fresh comparison can reconcile them.

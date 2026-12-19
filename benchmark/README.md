@@ -19,6 +19,27 @@ Keep the JSON report from the previous release and use it as the comparison inpu
 
 Each exported line contains the task and specification, complete baseline, post-run observations, episode integrity, independently assigned verdict, rationale, and a named required failure where applicable. The reference data are checked in as a compact, deterministic program. `run.mjs` pins the two corpus digests, including labels and evidence. `--check` fails on a mismatch, unsupported reward, missed critical check or regression. Every evaluation is also repeated after a JSON round trip and compared in full.
 
+## Inspect one task
+
+In `workforce-1`, the original location must change from Annex B to Assembly East on March 1, 2027. The [catalog](catalog.mjs) defines the request. The [cases](cases.mjs) vary the observed records while the [specification](gold.mjs) stays fixed. Run this from the repository root with Node 24.
+
+```sh
+node --input-type=module <<'JS'
+import { dataset } from './benchmark/data.mjs'
+import { evaluate, freezeSpec } from './core/index.ts'
+
+const cases = [...dataset('dev')].filter(row => row.task === 'workforce-1')
+const [first] = cases
+const plan = freezeSpec(first.spec, first.evidence.before)
+for (const { name, evidence, expected } of cases) {
+  const { verdict, reward } = evaluate(plan, evidence)
+  console.log(name, expected, verdict, reward)
+}
+JS
+```
+
+The columns are case name, expected verdict, computed verdict and reward. Compare `delivered` (PASS, 1) with `lookalike` (FAIL, 0). Both have the requested name and date. Only the first preserves the original Workday ID. Now compare `partial-page` (UNKNOWN) with `reset` (INCONCLUSIVE). Both withhold reward, for different reasons. The first lacks complete evidence and the second lacks a verified reset.
+
 ## Where labels come from
 
 - [catalog.mjs](catalog.mjs) supplies 100 distinct business requests spanning 87 primary read operations across ten domains. [cases.mjs](cases.mjs) cross-checks object and field names against the bundled Workday schema and authors the readbacks. It assigns explicit verdicts to business mistakes and fault families without running the evaluator.
