@@ -154,9 +154,15 @@ async function checkpoint(req,{DB}) {
       WHERE tenant=? AND resource IS NOT NULL AND (task=? OR task IS NULL)`).bind(tenant,task).first()
     return json({ok:true,resources:JSON.parse(row.resources)})
   }
-  if(!valid(series)||!valid(scope)||!valid(fingerprint)||!['compare','verified'].includes(op))return fail('Invalid checkpoint.')
+  if(!valid(series)||!valid(scope)||!valid(fingerprint)||!['compare','verified','discover'].includes(op))return fail('Invalid checkpoint.')
   if(resource!==undefined && (!valid(task) || typeof resource!=='string' ||
     !/^(browser|[\w-]+\.Get_[\w-]+)$/.test(resource)))return fail('Invalid resource.')
+  if(op==='discover'){
+    if(!resource || resource==='browser')return fail('Invalid resource.')
+    await DB.prepare('INSERT OR IGNORE INTO gym_baseline(series,fingerprint,tenant,task,resource) VALUES(?,?,?,?,?)')
+      .bind(series,fingerprint,tenant,task,resource).run()
+    return json({ok:true})
+  }
   if(op==='verified'){
     await DB.prepare('DELETE FROM gym_baseline WHERE series=? AND fingerprint=?').bind(scope,fingerprint).run()
     return json({ok:true})
@@ -195,7 +201,7 @@ async function route(req,env) {
   const hash=await digest(id)
   const session=await env.DB.prepare('SELECT endpoint,expires,runner FROM browser_session WHERE hash=? AND expires>?').bind(hash,Date.now()).first()
   if(!session?.endpoint)return expired()
-  const current=req.headers.get('X-Gym-Replay')==='5'
+  const current=req.headers.get('X-Gym-Replay')==='6'
   if(path==='/start' && !current)return fail('Refresh the gym before starting another run.',409)
   if(path==='/start' && !session.runner)return fail('End this older browser in Connections, then run the task again.',409)
   if(path==='/end'){
@@ -213,7 +219,7 @@ async function route(req,env) {
     catch {return fail('Could not unlock this saved connection. Enter it again.')}
   }
   // Old runners must reject new starts, even if a visitor bypasses the UI version check.
-  const res=await fetch(session.endpoint+(path==='/start'?'/start/5':path),{
+  const res=await fetch(session.endpoint+(path==='/start'?'/start/6':path),{
     method:req.method,redirect:'manual',headers:{Authorization:'Bearer '+id,'Content-Type':'application/json'},
     duplex:'half',body:frame?undefined:connection?.body ?? req.body
   })
@@ -229,7 +235,7 @@ async function route(req,env) {
     if(!current){
       result.supportsReset=false
       result.autoReset=false
-      if(result.runs)result.runs=result.runs.filter(r=>!r.reset)
+      if(result.runs)result.runs=result.runs.filter(r=>!r.reset && !Object.hasOwn(r,'judge'))
     }
   }
   if(res.ok && connection?.token)return json({sealed:connection.token},200,connection.headers)

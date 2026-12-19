@@ -34,7 +34,7 @@ globalThis.fetch = async (url, init) => {
   }
   const hash=new URL(url).hostname.split('.')[0]
   assert(launches.has(hash))
-  if(url.includes('/start'))return Response.json({compatible:url.endsWith('/start/5')})
+  if(url.includes('/start'))return Response.json({compatible:url.endsWith('/start/6')})
   if (url.endsWith('/signin') || url.endsWith('/key')) {
     const value = JSON.parse(init.body)
     assert(!init.headers.Cookie && !value.sealed && !value.remember)
@@ -69,12 +69,12 @@ assert.notEqual(first,second)
 const oldTab=await (await post('/state',first)).json()
 assert.equal((await post('/start',first)).status,409)
 const launch=await worker.fetch(new Request(origin+'/start',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'5'},body:'{}'}),env)
+  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'6'},body:'{}'}),env)
 assert((await launch.json()).compatible)
 assert.deepEqual(oldTab.runs,[{id:'normal'}])
 assert(!oldTab.supportsReset)
 const modern=await (await worker.fetch(new Request(origin+'/state',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'5'},body:'{}'}),env)).json()
+  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'6'},body:'{}'}),env)).json()
 assert.equal(modern.runs[1].reset.status,'verified')
 assert(modern.supportsReset)
 const [one,two]=runners, tenant='a'.repeat(64), series='b'.repeat(64), fingerprint='c'.repeat(64)
@@ -104,6 +104,12 @@ assert.equal(await check(two,'verified',watch),200)
 assert.deepEqual(await list(series),[])
 assert.deepEqual(await list(tenant),[watch.resource])
 const browser={resource:'browser',task:series,series:one,scope:two}
+const late={...watch,series:'7'.repeat(64),task:'8'.repeat(64),resource:'Compensation.Get_Compensation_Grades'}
+assert.equal(await check(two,'discover',late),200)
+assert.deepEqual(await list(late.task),[late.resource])
+assert.deepEqual(await list(series),[])
+assert.equal(await check(two,'compare',{...late,series:'9'.repeat(64),fingerprint:tenant}),200)
+assert.equal(await check(two,'verified',{...late,series:'9'.repeat(64),fingerprint:tenant}),200)
 assert.equal(await check(two,'compare',browser),200)
 assert.deepEqual(await list(series),['browser'])
 assert.equal(await check(two,'verified',browser),200)

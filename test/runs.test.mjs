@@ -110,12 +110,13 @@ test('keep interrupted replays reviewable and exclude pre-action failures', () =
   assert(!needsReview({ ...attempt, review: { verdict: 'fail' } }))
 })
 
-test('split subscription estimates from API usage and skip missing prices', () => {
+test('separate subscriptions and settlements while tracking unpriced tasks and checks', () => {
   const api = { ...attempt, meter: { responses: 2, missing: 1 } }
   const cli = { ...attempt, meter: { ...api.meter, source: 'Codex' } }
   const unknown = { ...attempt, meter: { responses: 1, missing: 1 } }
-  const totals = costsFor([api, cli, unknown, attempt])
-  assert.deepEqual(totals, { attempts: [api, cli, unknown, attempt], api: [api], codex: [cli] })
+  api.evaluation = unknown
+  const totals = costsFor([api, cli, unknown, attempt], (r) => r === attempt)
+  assert.deepEqual(totals, { api: [api, unknown], checks: [unknown], codex: [cli] })
 })
 
 test('only replay fields survive export and browser storage', () => {

@@ -210,46 +210,69 @@ test('every inferred pair resolves back to the same write in the same service', 
   assert.equal(resetPlan('Put_Cost_Center').read, 'Financial_Management.Get_Cost_Centers')
 })
 
-test('discover unrelated record sets lazily, undo in reverse and pin only digests for subsequent models', async () => {
-  const r = { ...request, steps: [], task: 'Reorganize the pilot', reset: { scope: 'auto' } }
-  const rows = new Map([
-    ['Job_Family', item('job', 'Original family')],
-    ['Compensation_Grade', item('grade', 'Original grade')],
-  ])
-  const calls = [],
-    pins = []
-  const checkpoint = async (message) => {
-    if (message.op === 'list') return { resources: [] }
-    pins.push(message)
-  }
-  const workday = async (name, { body }, s, trace, hooks) => {
-    const { type, ref, data } = resetPlan(name)
-    const row = rows.get(type)
-    if (!body) return page(structuredClone(row))
-    await hooks.authorize({ review: false })
-    assert.deepEqual(body[ref], { type: 'WID', id: row.ids.WID })
-    row.data = body[data]
-    calls.push(row.data.Name)
-    return { saved: true, response: { [ref]: { ids: row.ids } } }
-  }
-  const reset = await beginReset(r, workday, checkpoint, signal)
-  assert.equal(pins.length, 0)
-  for (const [type, row] of rows) {
-    const body = { [type + '_Reference']: { type: 'WID', id: row.ids.WID }, [type + '_Data']: { Name: 'New ' + type } }
-    const response = await reset.dispatch('Put_' + type, { body }, signal, [], { authorize: async () => {} })
-    assert(response.saved)
-  }
-  await reset.restore({ signal, record: () => {} })
-  assert.deepEqual(calls, ['New Job_Family', 'New Compensation_Grade', 'Original grade', 'Original family'])
-  assert.equal(r.reset.status, 'verified')
-  assert.deepEqual(
-    pins.map((p) => p.op),
-    ['compare', 'compare', 'verified', 'verified'],
-  )
-  assert(!JSON.stringify(pins).includes('Original'))
-  assert(!JSON.stringify(pins).includes(r.task))
-  assert.deepEqual(r.reset.resources, ['Compensation.Get_Compensation_Grades', 'Human_Resources.Get_Job_Families'])
-})
+for (const late of [true, false])
+  test('multi-area reset with late discovery = ' + late, async () => {
+    const r = { ...request, steps: [], task: 'Reorganize the pilot', reset: { scope: 'auto' } }
+    const rows = new Map([
+      ['Job_Family', item('job', 'Original family')],
+      ['Compensation_Grade', item('grade', 'Original grade')],
+    ])
+    const calls = [],
+      pins = []
+    const checkpoint = async (message) => {
+      if (message.op === 'list') return { resources: [] }
+      pins.push(message)
+    }
+    const workday = async (name, { body }, s, trace, hooks) => {
+      const { type, ref, data } = resetPlan(name)
+      const row = rows.get(type)
+      if (!body) return page(structuredClone(row))
+      await hooks.authorize({ review: false })
+      assert.deepEqual(body[ref], { type: 'WID', id: row.ids.WID })
+      row.data = body[data]
+      if (late && row.data.Name === 'New Job_Family') rows.get('Compensation_Grade').data.Name = 'Indirect edit'
+      calls.push(row.data.Name)
+      return { saved: true, response: { [ref]: { ids: row.ids } } }
+    }
+    const reset = await beginReset(r, workday, checkpoint, signal)
+    assert.equal(pins.length, 0)
+    if (!late) await reset.capture({ read: 'Get_Compensation_Grades' })
+    for (const [type, row] of rows) {
+      const body = {
+        [type + '_Reference']: { type: 'WID', id: row.ids.WID },
+        [type + '_Data']: { Name: 'New ' + type },
+      }
+      const response = await reset.dispatch('Put_' + type, { body }, signal, [], { authorize: async () => {} })
+      assert(response.saved)
+    }
+    const review = []
+    await reset.restore({
+      signal,
+      record: () => {},
+      approve: async (text) => {
+        review.push(text)
+        rows.get('Compensation_Grade').data.Name = 'Original grade'
+      },
+    })
+    assert.deepEqual(calls, [
+      'New Job_Family',
+      'New Compensation_Grade',
+      late ? 'Indirect edit' : 'Original grade',
+      'Original family',
+    ])
+    assert.equal(r.reset.status, late ? 'reviewed' : 'verified')
+    assert.equal(!!r.reset.fingerprint, !late)
+    if (late) assert.match(review[0], /No pre-edit baseline.*Compensation_Grades/)
+    assert.deepEqual(
+      pins.map((p) => p.op),
+      late
+        ? ['compare', 'compare', 'discover', 'verified', 'verified']
+        : ['compare', 'compare', 'verified', 'verified'],
+    )
+    assert(!JSON.stringify(pins).includes('Original'))
+    assert(!JSON.stringify(pins).includes(r.task))
+    assert.deepEqual(r.reset.resources, ['Compensation.Get_Compensation_Grades', 'Human_Resources.Get_Job_Families'])
+  })
 
 test('a save without a proven identity blocks further writes and cannot pass as unchanged', async () => {
   const r = { ...request, steps: [], reset: {} },
@@ -293,6 +316,10 @@ test('an operation without a schema inverse needs its own checkpoint and one rev
   assert((await send()).saved)
   assert((await send()).error)
   assert.equal(writes, 1)
+  assert.equal(reset.consumeCheckpoint(), false)
+  await reset.capture({ before: 'B', restore: 'Restore B' })
+  assert.equal(reset.consumeCheckpoint(), true)
+  assert.equal(reset.consumeCheckpoint(), false)
   const prompts = []
   await reset.restore({
     signal,

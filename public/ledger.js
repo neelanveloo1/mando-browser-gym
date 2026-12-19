@@ -6,6 +6,7 @@ import { $, html, icon, logo, esc } from './dom.js'
 const money = (n) => (n > 0 && n < 0.01 ? '<$0.01' : '$' + n.toFixed(2))
 const settlement = (r) => state.settlements?.find((group) => group.ids.includes(r.id))
 function charge(r) {
+  if (r.evaluation && !isCodex(r)) return totalFor([r, r.evaluation])
   if (priced(r)) return money(r.meter.usd) + (r.meter.missing || r.error ? ' partial' : ' est.')
   if (!r.end) return 'Awaiting usage'
   const group = settlement(r)
@@ -20,28 +21,38 @@ function usage(r) {
 const sum = (runs) => runs.reduce((v, r) => v + r.meter.usd, 0)
 const billed = (groups) => groups.reduce((v, group) => v + group.cents, 0) / 100
 function totalFor(runs) {
-  if (!runs.length) return '—'
-  return money(sum(runs)) + (runs.some((r) => r.meter.missing || r.error) ? ' partial est.' : ' est.')
+  const known = runs.filter(priced)
+  if (!known.length) return runs.length ? 'Unpriced' : '—'
+  const partial = known.length !== runs.length || known.some((r) => r.meter.missing || r.error)
+  return money(sum(known)) + (partial ? ' partial est.' : ' est.')
+}
+function breakdown(r) {
+  const task = r.reset?.taskUsd
+  const parts = []
+  if (r.reset?.assisted && Number.isFinite(task) && priced(r))
+    parts.push('Task ' + money(task), 'Cleanup ' + money(Math.max(0, r.meter.usd - task)))
+  else if (r.evaluation) parts.push('Task ' + (priced(r) ? money(r.meter.usd) : 'unpriced'))
+  if (r.evaluation) parts.push('Outcome check · ' + names[r.evaluation.model] + ' ' + charge(r.evaluation))
+  return parts.join(' · ')
 }
 function costs() {
-  const { attempts: runs, api: tracked, codex } = costsFor(state.runs)
+  const runs = state.runs
+  const { api, codex, checks } = costsFor(runs, settlement)
   const groups = state.settlements || []
-  const checks = runs.map((r) => r.evaluation).filter((v) => v && priced(v))
-  const total = totalFor([...tracked, ...checks])
+  const total = totalFor([...api, ...checks])
   html($('costs'), icon('wallet') + (total === '—' ? 'Costs' : esc(total)))
   $('costs').title = 'Run costs · ' + total
   if (!$('ledger').open) return
   const selected = current()
   const rows = ids().map((id) => {
     const rs = runs.filter((r) => r.model === id && !isCodex(r))
-    const measured = [...tracked, ...checks].filter((r) => r.model === id)
-    const amount = totalFor(measured)
-    return `<div class="bar"><b>${logo(id)} ${names[id]}</b><small>${count(rs.length, 'attempt')}</small><span>${esc(amount)}</span></div>`
+    const judged = checks.filter((r) => r.model === id)
+    const amount = totalFor([...api.filter((r) => r.model === id), ...judged])
+    return `<div class="bar"><b>${logo(id)} ${names[id]}</b><small>${count(rs.length, 'attempt')} · ${count(judged.length, 'check')}</small><span>${esc(amount)}</span></div>`
   })
-  const included = runs.filter((r) => (priced(r) && !isCodex(r)) || settlement(r)).length
-  const missing = runs.length - included - codex.length
+  const missing = api.filter((r) => !priced(r)).length
   const detail = []
-  if (checks.length) detail.push('Includes ' + money(sum(checks)) + ' for outcome checks')
+  if (checks.length) detail.push('Outcome checks · ' + totalFor(checks))
   if (groups.length) detail.push(money(billed(groups)) + ' historical billing (separate)')
   if (missing > 0) detail.push(count(missing, 'attempt') + ' unpriced')
   if (codex.length)
@@ -56,7 +67,7 @@ function costs() {
   html($('totals'), `<div class="costTotal">${esc(total)} <small>${summary}</small></div>` + rows.join(''))
   const charges = runs.map(
     (r) =>
-      `<button aria-current="${r === selected}" name="openRun" value="${r.id}" title="${esc(r.task)}">${logo(r.model)}<span>${label(r)} · ${time(r)}<small>${esc(usage(r) || stat(r))}</small></span><span>${esc(charge(r))}</span></button>`,
+      `<button aria-current="${r === selected}" name="openRun" value="${r.id}" title="${esc(r.task)}">${logo(r.model)}<span>${label(r)} · ${time(r)}<small>${esc(usage(r) || stat(r))}</small><small>${esc(breakdown(r))}</small></span><span>${esc(charge(r))}</span></button>`,
   )
   html($('charges'), charges.join('') || '<p>Start a model run to track usage.</p>')
 }
@@ -73,11 +84,11 @@ function spendAt(r, n) {
   const group = settlement(r)
   const through = r.steps[n - 1]?.spend
   const notes = []
-  if (r.evaluation) notes.push('Outcome check · ' + charge(r.evaluation))
+  if (r.evaluation || r.reset?.assisted) notes.push(breakdown(r))
   if (isCodex(r)) notes.push('Codex · API equivalent')
   if (n > 0 && n < r.frame && Number.isFinite(through)) notes.push(`Through step ${n} · ${money(through)}`)
   if (group?.cents) notes.push(money(group.cents / 100) + ' across ' + count(group.ids.length, 'run'))
-  const title = (priced(r) ? (r.evaluation ? 'Run · ' : 'Total · ') : '') + charge(r)
+  const title = (priced(r) ? 'Total · ' : '') + charge(r)
   const detail = notes.map((line) => `<small>${esc(line)}</small>`).join('')
   html($('runCost'), `${icon('wallet')}<span>${esc(title)}${detail}</span>${icon('chevron-right')}`)
 }

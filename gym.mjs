@@ -32,7 +32,7 @@ export function decide(id, token, stop, decline = false) {
   active.resume(!decline)
 }
 export function start(
-  { task, model, baseline, scope = '', judge },
+  { task, model, baseline, scope = '', judge: mode = '' },
   page,
   key,
   workday,
@@ -44,7 +44,8 @@ export function start(
   requireThat(typeof task === 'string' && task.trim() && task.length <= 2000, 'Enter a task.')
   requireThat(typeof model === 'string' && Object.hasOwn(agents, model) && key, 'Connect the selected provider first.')
   requireThat(page, 'Connect Workday first.')
-  if (judge)
+  const judge = mode === 'same' ? model : mode
+  if (judge !== '')
     requireThat(
       typeof judge === 'string' && Object.hasOwn(agents, judge) && judgeKey,
       'Connect the selected evaluator in Connections first.',
@@ -58,6 +59,7 @@ export function start(
     start: Date.now(),
     task: task.trim(),
     model,
+    judge: mode,
     tenant,
     version: models[model].id,
     baseline: !!baseline,
@@ -190,7 +192,7 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
       return skip('Typing skipped · no text field focused')
     }
     const input = !['screenshot', 'wait', 'scroll', 'move'].includes(a.type)
-    if (comparison && !checkTargets && !comparison.hasCheckpoint() && info.commit)
+    if (comparison && !checkTargets && info.commit && !comparison.consumeCheckpoint())
       return skip('Capture the original setting first with workday.checkpoint({before,restore}) in workday_code.')
     const ask = info.ask || (!!checkTargets && input)
     if (ask) {

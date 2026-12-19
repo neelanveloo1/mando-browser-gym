@@ -53,7 +53,9 @@ Use a disposable **implementation tenant with synthetic data**, a direct Workday
 
 1. [The evaluator](evaluate.mjs) derives criteria from the task alone. The same tenant, exact prompt and judge reuse the criteria for the rest of that hosted session.
 2. Before any reset, a new conversation receives those criteria, the final screen and a separate read-only tool. It can read tracked changes and permitted SOAP Get operations. It has no computer controls, approval hooks, agent report, model identity, action history or agent workspace.
-3. Each decision needs a quote found in independent current-state data. Missing evidence, UI-only outcomes and incomplete coverage need human review. A matching quote confirms its presence. A human must still assess the interpretation. Verification times out after two minutes to protect cleanup. Time and estimated spend are listed separately. Only the human can save a grade.
+3. Checks bind to a Workday resource and, when specified, the target record. A citation must match the exact value at a row and field in an independent read. The gym computes whole-list counts and changes directly. Missing evidence, UI-only outcomes and the judge’s interpretation still need human review. Verification times out after two minutes to protect cleanup. Only a human can save a grade.
+
+Reusing a task keeps the requested evaluator mode. Older replays without a recorded choice default to **Human only**. Selecting another model opens the composer for review. **Run costs** includes the task, assisted cleanup and outcome check. Missing usage makes an estimate partial.
 
 ### Try a configuration change
 
@@ -76,7 +78,7 @@ Select **Reset after run** for any task in a test tenant. Leave the session open
 3. Before a browser edit, the model calls `workday.checkpoint({before, restore})` to capture the original screen and a recovery note. It can add `workday.checkpoint({read: "Get_..."})` for API readback. An API operation without an inferred inverse requires a dedicated checkpoint naming the operation, a browser recovery plan and approval of that specific request. Stop if you cannot verify reversibility.
 4. Browser changes and new records can require a second, metered pass by the same model in a fresh conversation. The reviewer approves cleanup inputs and checks the original and final screens. Decline by stopping the run. Check any remaining changes directly in Workday.
 
-**Verified** covers the tracked API records. **Reviewed** includes a human check of browser state. **Blocked** means the gym could not establish restoration. Resolve differences before comparing models. Closing a session can interrupt cleanup.
+**Verified** covers the tracked API records. Compare the baseline IDs shown in each replay. Each recognized browser save consumes its own checkpoint. If the gym first discovers a collection after a possible edit, it uses the snapshot for undo only. Check it against an independent original before confirming. The next attempt reads that collection before the model starts. **Reviewed** includes manual checks for browser or late-tracked changes. **Blocked** means the gym could not establish restoration. Resolve differences before comparing models. Closing a session can interrupt cleanup.
 
 A browser can save changes without a recognizable submit button. Workday can also trigger workflows, audit entries or side effects outside the visible data. Use separate provisioned test tenants when you need complete isolation. The hosted coordinator stores public operation names and digests. API snapshots live in runner memory. Screens, recovery notes and model tool results can appear in the replay. Local baseline tracking lasts until the local server restarts.
 

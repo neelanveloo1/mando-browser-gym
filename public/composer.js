@@ -89,7 +89,7 @@ export function clearTask() {
 export function reuse(r, who) {
   stopDictation()
   resetScope(r.reset ? 'auto' : '')
-  judge(r.evaluation?.model ?? 'same')
+  judge(r.judge ?? '')
   $('task').value = r.task
   $('task').setSelectionRange(0, 0)
   $('task').scrollTop = 0

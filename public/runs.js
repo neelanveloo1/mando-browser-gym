@@ -22,6 +22,7 @@ export const sameTask = (a, b) =>
   (a.reset?.scope === 'auto' || a.reset?.fingerprint === b.reset?.fingerprint)
 export function coverage(attempts) {
   if (attempts.length < 2 || attempts[0].reset?.scope !== 'auto') return ''
+  if (attempts.some((r) => r.reset.late?.length)) return 'Some baselines were captured after possible edits. Compare manually.'
   const sets = new Set(attempts.map((r) => JSON.stringify(r.reset.resources || [])))
   if (sets.size > 1) return 'Tracked records differ across attempts. Check each run’s coverage.'
   if (attempts.some((r) => !r.reset.fingerprint)) return 'No shared API baseline verified across all attempts.'
@@ -39,9 +40,12 @@ export function timing(r, now = Date.now()) {
 export function workspace(state, known, hash) {
   return known || state.workday === 'Ready' || state.runs.length > 0 || ['#runs', '#new'].includes(hash)
 }
-export function costsFor(attempts) {
-  const measured = attempts.filter(priced)
-  return { attempts, api: measured.filter((r) => !isCodex(r)), codex: measured.filter(isCodex) }
+export function costsFor(attempts, settled = () => false) {
+  return {
+    api: attempts.filter((r) => !isCodex(r) && !settled(r)),
+    codex: attempts.filter((r) => isCodex(r) && priced(r)),
+    checks: attempts.map((r) => r.evaluation).filter(Boolean),
+  }
 }
 // Older tabs can save a script's receipts without its summary counters.
 export function apiTotals(steps) {
@@ -82,6 +86,7 @@ export function snapshot(run) {
       'waitMs',
       'failureKind',
       'model',
+      'judge',
       'version',
       'explore',
       'tenant',
@@ -108,6 +113,7 @@ export function snapshot(run) {
       reset: fields(run.reset, [
         'scope',
         'resources',
+        'late',
         'status',
         'fingerprint',
         'taskSteps',

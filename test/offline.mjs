@@ -74,7 +74,8 @@ if (process.env.GYM_SESSION_HASH) {
       })
     const { messages } = JSON.parse(init.body)
     const first = messages[0].content[0].text
-    if (first.startsWith('Define concise')) return reply({ type: 'text', text: '["Check the current name"]' })
+    if (first.startsWith('Define concise'))
+      return reply({ type: 'text', text: '[{"criterion":"Check the current name","resource":"Get_Training_Types"}]' })
     if (first.startsWith('Independently check')) {
       assert(!JSON.parse(init.body).tools.some((t) => t.type?.startsWith('computer')))
       if (messages.length === 1)
@@ -86,7 +87,9 @@ if (process.env.GYM_SESSION_HASH) {
         })
       return reply({
         type: 'text',
-        text: JSON.stringify([{ verdict: 'pass', reason: 'Observed in live data', quote: 'Onboarding' }]),
+        text: JSON.stringify([
+          { verdict: 'pass', reason: 'Observed in live data', read: 1, path: [0, 'name'], quote: 'Onboarding' },
+        ]),
       })
     }
     const theme = () => page.locator('#current').innerText()

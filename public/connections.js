@@ -2,7 +2,7 @@ import { $, html, notice, busy, enter } from './dom.js'
 import { state, archive, running, api, exitSession, provision, ids } from './store.js'
 import { canSave, savedTenant, saved, remember, readDevice } from './device.js'
 import { names } from './display.js'
-import { task, stopDictation } from './composer.js'
+import { task, stopDictation, renderComposer } from './composer.js'
 import { liveView } from './player.js'
 
 const dialog = $('connections')
@@ -193,9 +193,12 @@ export async function connect({ refresh, show, launch, schedulePoll }, auto = fa
     await refresh()
   }
   if (!dialog.open) return
-  task.model = who
   dialog.close()
-  if (thenRun) return launch(false, target)
+  if (thenRun) {
+    task.model = who
+    renderComposer()
+    return launch(false, target)
+  }
   $('task').focus()
 }
 
@@ -249,6 +252,6 @@ dialog.onclose = () => {
 dialog.onkeydown = (e) => {
   if (e.key === 'Enter' && e.target.matches('input')) {
     e.preventDefault()
-    $('continue').click()
+    $(e.target.id === 'oauthToken' ? 'oauthButton' : 'continue').click()
   }
 }

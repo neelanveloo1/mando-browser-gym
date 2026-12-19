@@ -52,7 +52,7 @@ function restoreRoute(fallback) {
   const id = hash.replace(/^#(?:run\/)?/, '') || fallback
   show(id, true)
 }
-window.addEventListener('popstate', () => state && restoreRoute())
+window.addEventListener('popstate', () => $('loading').hidden && state && restoreRoute())
 
 function show(id, restore = false) {
   leaveTheater()
@@ -158,15 +158,16 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     $('baseline').showModal()
     return liveView()
   }
-  if (state.runnerVersion !== 5)
+  if (state.runnerVersion !== 6)
     return notice('End the older browser in Connections and start a new session to run this task.')
-  const judge = $('judge').value === 'same' ? model : $('judge').value
+  const mode = $('judge').value
+  const judge = mode === 'same' ? model : mode
   if (judge && !state.connected.includes(judge)) {
     if (!saved.has(judge))
       return notice('Add a ' + names[judge] + ' key in Connections or choose another outcome check.')
     await submit(judge, { model: judge })
   }
-  const { id } = await api('start', { task: text, model, judge, scope, baseline, tenant, apiWrites: true })
+  const { id } = await api('start', { task: text, model, judge: mode, scope, baseline, tenant, apiWrites: true })
   $('baseline').close()
   composer.clearTask()
   await refresh()
@@ -179,9 +180,7 @@ function retry(b) {
   composer.reuse(run, b.value || run.model)
   homeScroll = 0
   show('new')
-  if (b.value && run.evaluation && b.id !== 'replaceKey') return
-  if (!running() && b.value && composer.readyToRun() && (state.needsBaseline || run.reset)) return launch()
-  if (!running() && (b.value || b.id === 'replaceKey')) connections(true, b.id === 'replaceKey')
+  if (!running() && b.id === 'replaceKey') connections(true, true)
 }
 
 const buttons = {

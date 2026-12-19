@@ -504,6 +504,6 @@ for (const name of Object.keys(agents)) {
       events.filter((type) => type !== 'screenshot'),
       ['type', 'click'],
     )
-    if (name !== 'openai') assert.match(JSON.stringify(requests[2]), /Typing skipped/)
+    assert.match(JSON.stringify(requests[2]), /Typing skipped/)
   })
 }

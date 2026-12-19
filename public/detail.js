@@ -128,6 +128,7 @@ export function renderDetail(r) {
         : ''
     info.textContent = [
       reset && scope + ' · ' + reset.message,
+      reset?.fingerprint && 'Baseline ' + reset.fingerprint.slice(0, 12),
       coverage(attempts),
       reset?.taskSteps != null && 'Task ended at step ' + reset.taskSteps,
       cost,

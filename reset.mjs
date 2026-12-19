@@ -150,28 +150,37 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     const read = (s) => snapshot(plan, workday, s)
     const before = await read(signal)
     const key = pin(plan.read, before.fingerprint)
-    await compare(key)
-    const state = { plan, read, before, key, receipts: new Map() }
+    // A prior edit could already have changed this collection. Keep undo data local.
+    const late = browser || order.length > 0
+    if (late) {
+      await markBrowser()
+      await checkpoint({ op: 'discover', ...key, series: digest(['watch', key.series]), fingerprint: digest('watch') })
+      ;(reset.late ??= []).push(plan.read)
+    } else await compare(key)
+    const state = { plan, read, before, key, late, receipts: new Map() }
     watched.set(plan.read, state)
     reset.resources = [...watched.keys()].sort()
-    reset.fingerprint = digest(reset.resources.map((name) => [name, watched.get(name).before.fingerprint]))
-    reset.message = 'Starting records captured.'
+    reset.fingerprint = reset.late
+      ? undefined
+      : digest(reset.resources.map((name) => [name, watched.get(name).before.fingerprint]))
+    reset.message = reset.late ? 'Additional records need independent review.' : 'Starting records captured.'
     return state
   }
 
   // Re-open every earlier baseline for this prompt and any interrupted reset, before billing.
   const { resources } = await checkpoint({ op: 'list', task })
   requireThat(Array.isArray(resources), 'The comparison service needs an update.')
+  if (resources.includes('browser')) {
+    await approve(
+      'A previous run needs independent review. Confirm only after checking and restoring all browser and late-tracked changes in Workday.',
+      null,
+      false,
+      'Confirm restored',
+    )
+    await checkpoint({ op: 'verified', ...screenPin })
+  }
   for (const resource of resources) {
-    if (resource === 'browser') {
-      await approve(
-        'A previous run ended without browser verification. Confirm only after checking and restoring those changes in Workday.',
-        null,
-        false,
-        'Confirm restored',
-      )
-      await checkpoint({ op: 'verified', ...screenPin })
-    } else {
+    if (resource !== 'browser') {
       const plan = resetPlan(resource)
       requireThat(plan?.read === resource, 'A saved Workday operation is unavailable. Check the tenant.')
       await watch(plan)
@@ -366,10 +375,19 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
         await remove(targets, check, screens)
       }
     }
+    // Check undo before a reviewer corrects any earlier, indirect effects.
+    for (const state of watched.values()) {
+      if (state.late && (await state.read(signal)).fingerprint !== state.before.fingerprint)
+        throw new GymError('Late-tracked records changed. Check the original tenant state independently.')
+    }
     if (browser) {
       requireThat(!stopped, 'Stopped. Check browser changes in Workday before retrying.')
       await approve(
-        'Check the original and final screens in the replay. Confirm that no browser changes remain in Workday.',
+        (reset.late
+          ? 'No pre-edit baseline for ' +
+            reset.late.join(', ') +
+            '. Check these independently against the original tenant state. '
+          : '') + 'Check the replay and confirm no changes remain in Workday.',
         null,
         false,
         'Confirm restored',
@@ -377,22 +395,25 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     }
     // A model answer, a successful save or an approval cannot substitute for API readback.
     for (const state of watched.values()) {
+      if (state.late) continue
       requireThat(
         (await state.read(signal)).fingerprint === state.before.fingerprint,
         'Workday still differs from the starting records. Restore them before retrying.',
       )
     }
     if (failure) throw failure
-    for (const state of watched.values()) await checkpoint({ op: 'verified', ...state.key })
+    for (const state of watched.values()) if (!state.late) await checkpoint({ op: 'verified', ...state.key })
     if (browser) await checkpoint({ op: 'verified', ...screenPin })
     reset.status = browser ? 'reviewed' : watched.size ? 'verified' : 'unchanged'
-    reset.message = browser
-      ? 'Browser state confirmed by reviewer.' + (watched.size ? ' Tracked records verified.' : '')
-      : !watched.size
-        ? 'No configuration write observed.'
-        : changes.length
-          ? 'Original records restored and verified.'
-          : 'Starting records verified unchanged.'
+    reset.message = reset.late
+      ? 'Manually reviewed. No pre-edit baseline for ' + reset.late.join(', ') + '.'
+      : browser
+        ? 'Browser state confirmed by reviewer.' + (watched.size ? ' Tracked records verified.' : '')
+        : !watched.size
+          ? 'No configuration write observed.'
+          : changes.length
+            ? 'Original records restored and verified.'
+            : 'Starting records verified unchanged.'
   }
   // A fresh observation for the verifier, while the tenant reservation is still held.
   async function changes(signal) {
@@ -406,9 +427,15 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
           b = after.get(id)
         if (!same(a, b)) changed.push({ before: a ?? null, after: b ?? null })
       }
-      sets[name] = { originalCount: before.size, currentCount: after.size, changed }
+      sets[name] = { originalCount: state.late ? null : before.size, currentCount: after.size, changed }
     }
     return sets
   }
-  return { dispatch, restore, capture, changes, markBrowser, hasCheckpoint: () => screens.length > 0 }
+  function consumeCheckpoint() {
+    const screen = screens.at(-1)
+    if (!screen || screen.operation || screen.used) return false
+    screen.used = true
+    return true
+  }
+  return { dispatch, restore, capture, changes, markBrowser, consumeCheckpoint }
 }

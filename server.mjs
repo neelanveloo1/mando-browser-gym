@@ -132,7 +132,7 @@ async function action(path, data) {
       return {
         hosted: !process.send,
         ending,
-        runnerVersion: 5,
+        runnerVersion: 6,
         oauth: !!session?.workday?.hasOAuth(),
         supportsReset: !!checkpointURL && !!runner,
         autoReset: !!checkpointURL && !!runner,
@@ -178,7 +178,7 @@ async function action(path, data) {
       session.workday.oauth(data.token)
       return
     }
-    case '/start/5':
+    case '/start/6':
       // Never silently give an older tab more authority than its controls advertise.
       requireThat(
         !data.practice && !Object.hasOwn(data, 'explore'),
@@ -196,7 +196,7 @@ async function action(path, data) {
           session.workday,
           checkpoint,
           () => freshHome(session),
-          keys.get(data.judge),
+          keys.get(data.judge === 'same' ? data.model : data.judge),
         ),
       }
     case '/decision':

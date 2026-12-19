@@ -131,7 +131,7 @@ function inferenceFailure(e) {
 }
 
 async function openai(env, key) {
-  let act, failure
+  let act, failure, skipped
   // The SDK replaces driver and API exceptions. Retain a safe diagnosis at the source.
   const guard =
     (message, fn) =>
@@ -149,6 +149,10 @@ async function openai(env, key) {
   // The SDK loop returns only its last response. Count every call on this client.
   const create = client.responses.create.bind(client.responses)
   client.responses.create = guard(inferenceFailure, async (body, options) => {
+    if (skipped) {
+      body.input.push({ role: 'user', content: 'Browser action skipped. ' + skipped })
+      skipped = undefined
+    }
     act = batch(env)
     const response = await create(body, options)
     env.usage?.(response.usage)
@@ -163,7 +167,9 @@ async function openai(env, key) {
   })
   const dispatch = guard(
     'Chrome could not complete the action. Check the last step in Workday before retrying.',
-    (action) => act(action),
+    async (action) => {
+      skipped = await act(action)
+    },
   )
   const driver = Object.fromEntries(
     ['click', 'double_click', 'keypress', 'type', 'move', 'scroll', 'drag', 'wait'].map((t) => [t, dispatch]),
