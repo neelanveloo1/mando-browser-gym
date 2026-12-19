@@ -1,6 +1,26 @@
 // Transient Workday form filling. Only the browser runner imports this module.
 // The model driver receives an authenticated page, never the sign-in details.
 import { openGateway, ready, requireThat, GymError, tenant } from './browser.mjs'
+import { createDecipheriv } from 'node:crypto'
+
+// A sealed connection is valid only for the account that completed GMS sign-in.
+// Pass regular provider keys through unchanged.
+export function providerKey(value, model, account, secret) {
+  if (!value?.startsWith('gym1.')) return value
+  try {
+    if (!account || !secret) throw Error()
+    const packet = Buffer.from(value.slice(5), 'base64url')
+    const cipher = createDecipheriv('aes-256-gcm', Buffer.from(secret, 'base64url'), packet.subarray(0, 12))
+    cipher.setAAD(Buffer.from(JSON.stringify([account.tenant, account.user, model])))
+    cipher.setAuthTag(packet.subarray(-16))
+    const plain = Buffer.concat([cipher.update(packet.subarray(12, -16)), cipher.final()])
+    const { key, expires } = JSON.parse(plain.toString())
+    if (!Number.isSafeInteger(expires) || expires <= Date.now() || !/^[!-~]{12,1024}$/.test(key)) throw Error()
+    return key
+  } catch {
+    throw new GymError('Cannot open this connection. Check the signed-in account or replace the expired key.')
+  }
+}
 
 export function loginPage(url) {
   try {

@@ -14,7 +14,7 @@ import {
   requireThat,
   GymError,
 } from './browser.mjs'
-import { loginPage, signIn } from './session.mjs'
+import { loginPage, providerKey, signIn } from './session.mjs'
 import { runs, active, start, decide, root, needsBaseline } from './gym.mjs'
 import { models } from './agents.mjs'
 import { connectWorkday } from './workday.mjs'
@@ -23,6 +23,8 @@ const gate = process.env.GYM_SESSION_HASH
 if (!/^[a-f0-9]{64}$/.test(gate)) throw Error('A hosted browser session is required.')
 delete process.env.GYM_SESSION_HASH
 const keys = new Map()
+const wrapSecret = process.env.GYM_CONNECTION_WRAP
+delete process.env.GYM_CONNECTION_WRAP
 const renewURL = process.env.GYM_RENEW_URL
 const checkpointURL = process.env.GYM_CHECKPOINT_URL || (renewURL && new URL('/checkpoint', renewURL))
 const runner = process.env.GYM_RUNNER
@@ -104,12 +106,16 @@ async function connect(path, data) {
     else {
       requireThat(!(await ready(page)), 'This tenant is already connected.')
       session.workday = undefined
+      session.account = undefined
       requireThat(attempts < 3, 'Start a fresh browser after three sign-in attempts.')
       attempts++
       identityHost = await signIn(page, data)
     }
     await waitForHome(page)
-    if (path === '/signin') session.workday = connectWorkday(page.url(), tenant, data, identityHost)
+    if (path === '/signin') {
+      session.workday = connectWorkday(page.url(), tenant, data, identityHost)
+      if (identityHost && session.workday) session.account = { tenant, user: data.user.trim() }
+    }
   } catch (error) {
     if (error instanceof GymError) throw error
     throw new GymError('Could not open Workday. Check the browser and try again.')
@@ -167,6 +173,7 @@ async function action(path, data) {
       if (!key) keys.delete(model)
       else {
         requireThat(/^[!-~]{12,1024}$/.test(key), 'Enter a valid API key.')
+        providerKey(key, model, session?.account, wrapSecret)
         keys.set(model, key)
       }
       return
@@ -190,7 +197,8 @@ async function action(path, data) {
       requireThat(data.tenant === tenant, 'The connected tenant changed. Check it before running this task.')
       requireThat(data.apiWrites === true, 'Refresh the gym before starting. Agents can now save through Workday APIs.')
       requireThat((await ready(page)) && page === session?.page && !opening, 'Connect Workday first.')
-      const id = start(data, page, keys.get(data.model), session.workday, checkpoint, () => freshHome(session))
+      const key = providerKey(keys.get(data.model), data.model, session.account, wrapSecret)
+      const id = start(data, page, key, session.workday, checkpoint, () => freshHome(session))
       return { id }
     }
     case '/decision':

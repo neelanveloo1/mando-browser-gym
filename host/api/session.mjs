@@ -92,6 +92,7 @@ export default async function session(req, res) {
       args: ['server.mjs'],
       env: {
         GYM_SESSION_HASH: hash,
+        GYM_CONNECTION_WRAP: process.env.GYM_CONNECTION_WRAP || '',
         GYM_RUNNER: req.body.runner || '',
         GYM_RENEW_URL: origin + '/renew',
         GYM_EXPIRES: String(expires),

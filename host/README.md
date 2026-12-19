@@ -35,8 +35,15 @@ Set these values in the production project settings, then [deploy](https://verce
 | `GYM_TEAM_ID` | Hosting team ID from `host/.vercel/project.json` (`orgId`) |
 | `GYM_CREDIT_READER` | Production-only Vercel Secret that can read this team's included USD allocation. See the scope and risk notes below. |
 | `GYM_BROKER` | A fresh random secret generated with a password manager and shared only with the Worker |
+| `GYM_CONNECTION_WRAP` | Optional. A separate random 32-byte key encoded as base64url. Use a production Secret only if provisioning sealed connections. |
 
 The Worker must be able to POST to the resulting HTTPS `/api/session` endpoint without an interactive deployment login. The launcher requires the broker secret and only receives a session digest and a lifecycle operation. An unauthenticated POST should return **403**. Never put the broker secret in client code.
+
+### Sealed connections
+
+Visitors can still enter their own provider keys directly. For a managed handoff, the runner also accepts `gym1.` followed by base64url of a 12-byte random IV, AES-256-GCM ciphertext and 16-byte tag. Encrypt UTF-8 JSON `{key, expires}` with an expiry in Unix milliseconds. Authenticate `JSON.stringify([tenant, user, model])` as additional data using the tenant ID, trimmed login and provider ID. See [the round-trip test](../test/session.test.mjs).
+
+Treat the sealed value as private. The browser can remember it through the existing encrypted device store. The launcher supplies the wrapping secret to each isolated runner, which removes it from the environment before starting Chrome. The runner checks the binding after sign-in and again at task start. Rotating the wrapping secret invalidates old envelopes on new runners. Provider expiry still applies.
 
 ## 3. Configure the Worker
 
