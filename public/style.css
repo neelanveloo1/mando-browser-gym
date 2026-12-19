@@ -135,6 +135,11 @@ textarea::placeholder,input::placeholder{color:#73736c;opacity:1}
 .badge.review,.badge.approval{background:#f3ebde;color:#815d2d}
 .judge{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:10px}
 .judge select{font-size:12px;height:30px;max-width:100%}
+#specFile{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;margin-bottom:12px}
+#gold{min-width:0;max-width:100%;font-size:12px}
+.trace{font-size:13px;margin-top:14px;overflow-wrap:anywhere}
+.trace summary{cursor:pointer;padding:6px 0}
+.trace pre{white-space:pre-wrap;font-size:12px;max-height:22rem;overflow:auto}
 .judge small{font-size:11px}
 #oauthPanel summary,.assessment summary{cursor:pointer;color:var(--muted);font-size:12px;overflow-wrap:anywhere;padding:6px 0}
 #oauthPanel button{margin-top:8px}

@@ -4,6 +4,8 @@ Give Claude, GPT or Gemini a Workday GMS configuration task. Watch the browser a
 
 [Open the hosted gym](https://mando-browser-gym.opalescentmanatee3.chatgpt.site/) · [Run locally](#run-locally) · [Validate an install](#validate-an-install) · [Run against GMS](#run-against-gms) · [Host your own](host/README.md)
 
+[Evaluation guide](docs/evaluation.md) · [Engineering audit](docs/audit.md) · [Synthetic benchmark](benchmark/README.md) · [Recovery](docs/restoration.md)
+
 ## Run locally
 
 Use **Node.js 24** with npm and a desktop Chromium browser. The local app needs no cloud account, database server or `.env` file. The minimum Node version is 22.14 for local development and 22.19 for the optional hosted launcher.
@@ -27,9 +29,12 @@ Open **[http://mando-gym.localhost:4317](http://mando-gym.localhost:4317)** in C
 Run these commands from the repository root. After installation they need no GMS account, provider key or billable sandbox.
 
 ```sh
-npm test
+npm run check
 npm run test:e2e
+npm run mutation
 ```
+
+`npm run check` runs strict TypeScript, formatting and lint checks, the application tests, the synthetic benchmark, and coverage for the deterministic core. `npm run mutation` exercises generated predicate faults in separate processes. Both use offline fixtures.
 
 `npm test` tests all three provider adapters, browser controls, the MCP read and write boundary, cost accounting and replay state. It builds the Worker and runner, then tests the generated app, session cookies, credential reuse and launch limits against the real SQL schema in memory.
 
@@ -55,17 +60,21 @@ For supported Workday writes, the runner pairs a write with a read by schema and
 
 For browser activity, use the checkpoint or starting screen and the last recorded task screen to jump into the replay. Screens show what was visible. Verify persistence and downstream effects independently. Unreadable collections, unsupported APIs and older recordings may have no field comparison. Replay data, including changed values, stays in this browser profile after the session ends. Use synthetic data.
 
+### Gold specification
+
+For a reviewed, executable test on synthetic data, choose **Review → Gold specification** and select a [specification file](docs/example.json). This selects **Reset after run**. The file must match the task and tenant. The actor never receives the file. Open the resulting checks to see expected and observed values. **Download evidence JSON** includes the full tracked snapshots. Keep the file private. Use `npm run replay -- /path/to/evidence.json` to reproduce the result offline. [Review the scope and scoring rules](docs/evaluation.md) before treating any run as training data.
+
 ### Independent outcome checks
 
 **Human only** is the default. You can record, reset, compare and grade runs without paying for judges. Select **Reset after run** independently of grading. For optional automated checks, connect the providers you authorize under **Connections** and choose a single judge or **Independent panel**. The panel sends the task, configuration evidence, final screen when available and anonymized report to all saved and connected providers. It requires at least two keys. Each call is metered.
 
-1. **Freeze the test.** Before the actor starts, [the evaluator](evaluate.mjs) drafts criteria from the task alone. The author rotates deterministically by task across available providers. A separate context maps the goals to permitted Workday reads. The browser commits the rubric to IndexedDB under the exact trimmed task and tenant. A Web Lock serializes competing tabs. Future trials and regrades in that browser profile reuse it across runner restarts and deployments. A different profile or cleared storage starts a separate comparison. The ID detects mismatches, not malicious local edits.
+1. **Freeze the test.** Before the actor starts, [the evaluator](evaluate.mjs) drafts criteria from the task alone. The author rotates deterministically by task across available providers. A separate context maps the goals to permitted Workday reads. The browser commits the rubric to IndexedDB under the rubric schema, exact trimmed task and tenant. A Web Lock serializes competing tabs. Future trials and regrades in that browser profile reuse it across runner restarts and deployments. A different profile or cleared storage starts a separate comparison. The ID detects mismatches, not malicious local edits.
 2. **Read once.** Before cleanup the runner captures the tracked changes and record sets. It takes a supplemental read for each mapped collection outside the tracked baseline. A supplemental read may only cover one page. All judges use the same frozen data in separate read-only code workspaces. No judge receives actor metadata, cost or action history.
 3. **Verify facts.** Code compares full-list counts and, for uniquely named existing records with a captured baseline, exact scalar fields, linked IDs and preservation by Workday ID. Absent or ambiguous evidence is unverified. Subjective findings require a matching field citation. Judges then see the anonymized final answer in fresh conversations to check its claims against those records. Writing style can still suggest authorship.
 4. **Read the evidence.** Under `records-v1`, only computed checks earn credit. Each outcome has equal weight, shared among its checks. Verified by code shows the weight proven true. Record coverage includes both proven and contradicted checks. A computed contradiction blocks success regardless of weight. Judge agreement is advisory. A valid citation proves a field exists, but its relevance can still require human review. “Record checks met” applies only to the frozen criteria. A reviewer must still check omitted requirements and downstream behavior. Older scores included judge votes and remain labeled separately.
 5. **Calibrate.** Save your independent human grade. In **Past runs → Judge calibration**, each visible graded attempt contributes once per judge using its latest assessment. Compare false passes, false failures and abstentions for each actor/judge pair, including same-provider pairs. Small samples and judges sharing an imperfect rubric can produce misleading agreement.
 
-**Regrade with panel** checks an archived answer without resubmitting writes. The runner verifies the original baseline fingerprint, then reconstructs confirmed updates to existing records in memory. This cannot prove later use, downstream side effects or original screen visibility. Browser edits, creations, incomplete receipts or a changed baseline require manual review. Legacy runs acquire a frozen rubric on the first new regrade. Earlier checks, costs and the human verdict remain available.
+**Regrade with panel** checks an archived answer without resubmitting writes. The runner verifies the original baseline fingerprint, then reconstructs confirmed updates to existing records in memory. Reconstructed checks stay unverified. This cannot prove later use, downstream side effects or original screen visibility. Browser edits, creations, incomplete receipts or a changed baseline require manual review. Legacy runs acquire a frozen rubric on the first new regrade. Earlier checks, costs and the human verdict remain available.
 
 ### Consultant walkthrough
 
@@ -88,13 +97,13 @@ Attempts stay grouped by prompt, tenant and reset mode. Check the coverage warni
 Select **Reset after run** for any task in a test tenant. Leave the session open through cleanup. **Reuse task** carries the setting to the next provider. The replay preserves the original answer, final task step and model cost before cleanup.
 
 1. The gym reserves the tenant against other runs in this gym, opens a clean browser context and checks saved baselines for the same task and any unfinished resets. The first run starts from the current tenant, including earlier changes.
-2. For API edits, [schema discovery](workday-schema.mjs) matches a write to a read by service, reference type and data fields. The [runner](reset.mjs) snapshots all visible pages before the first write to that set. It validates the inverse request for an existing record, checks the returned Workday ID and reads the saved state. It restores attributable edits in reverse order and reads the records again. A mismatch, missing ID, incomplete snapshot or uncertain save prevents automatic verification.
+2. For API edits, [schema discovery](workday-schema.mjs) matches a write to a read by service, reference type and data fields. The [runner](reset.mjs) snapshots all visible pages before the first write to that set. It validates the inverse request for an existing record, checks the returned Workday ID and reads the saved state. It restores attributable edits in dependency order and reads the records again. A mismatch, missing ID, incomplete snapshot or uncertain save prevents automatic verification.
 3. Before a browser edit, the model calls `workday.checkpoint({before, restore})` to capture the original screen and a recovery note. It can add `workday.checkpoint({read: "Get_..."})` for API readback. An API operation without an inferred inverse requires a dedicated checkpoint naming the operation, a browser recovery plan and approval of that specific request. Stop if you cannot verify reversibility.
 4. Browser changes and new records can require a second, metered pass by the same model in a fresh conversation. The reviewer approves cleanup inputs and checks the original and final screens. Decline by stopping the run. Check any remaining changes directly in Workday.
 
 **Verified** covers the tracked API records. Compare the baseline IDs shown in each replay. Each recognized browser save consumes its own checkpoint. If the gym first discovers a collection after a possible edit, it uses the snapshot for undo only. Check it against an independent original before confirming. The next attempt reads that collection before the model starts. **Reviewed** includes manual checks for browser or late-tracked changes. **Blocked** means the gym could not establish restoration. Resolve differences before comparing models. Closing a session can interrupt cleanup.
 
-A browser can save changes without a recognizable submit button. Workday can also trigger workflows, audit entries or side effects outside the visible data. Use separate provisioned test tenants when you need complete isolation. The hosted coordinator stores public operation names and digests. API snapshots live in runner memory. Screens, recovery notes and model tool results can appear in the replay. Local baseline tracking lasts until the local server restarts.
+A browser can save changes without a recognizable submit button. Workday can also trigger workflows, audit entries or side effects outside the visible data. Use separate provisioned test tenants when you need complete isolation. The hosted coordinator stores public operation names and digests. Full snapshots stay in runner memory unless you choose Gold specification, which saves them with the replay. Screens, recovery notes and model tool results can appear in the replay. Local baseline tracking lasts until the local server restarts.
 
 ## How the experiment works
 

@@ -130,6 +130,16 @@ function render() {
 
 const flow = { refresh, show, launch, schedulePoll }
 async function benchmark(tenant, task, judge) {
+  if (judge === 'gold') {
+    if (state.goldVersion !== 2) throw Error('Reconnect to a runner with gold specification support.')
+    if (!$('resetScope').value) throw Error('Select Reset after run for verified checks.')
+    const [file] = $('gold').files
+    if (!file) throw Error('Choose a reviewed gold specification.')
+    const gold = JSON.parse(await file.text())
+    if (gold?.tenant !== tenant || gold.task !== task || file !== $('gold').files[0])
+      throw Error('Check the file, task and tenant before running.')
+    return { gold, judge: '' }
+  }
   if (!judge) return { judge: '' }
   await readDevice()
   const providers = judge === 'panel' ? ids().filter((id) => state.connected.includes(id) || saved.has(id)) : [judge]

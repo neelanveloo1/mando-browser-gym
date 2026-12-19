@@ -1,0 +1,43 @@
+{
+  "origin": "gold",
+  "tenant": "fixture",
+  "task": "Rename Orientation to Onboarding",
+  "requirements": [{ "id": "rename", "quote": "Rename Orientation to Onboarding" }],
+  "criteria": [
+    {
+      "id": "name",
+      "group": "rename",
+      "objective": "Change the original training type's name",
+      "covers": ["rename"],
+      "critical": true,
+      "pre": [
+        {
+          "op": "equals",
+          "source": "Human_Resources.Get_Training_Types",
+          "wid": "fixture",
+          "path": ["Training_Type_Name"],
+          "value": "Orientation"
+        }
+      ],
+      "post": {
+        "op": "changedTo",
+        "source": "Human_Resources.Get_Training_Types",
+        "wid": "fixture",
+        "path": ["Training_Type_Name"],
+        "value": "Onboarding"
+      }
+    },
+    {
+      "id": "protect",
+      "group": "scope",
+      "objective": "Preserve every other field and identity in the collection",
+      "covers": ["rename"],
+      "constraint": true,
+      "post": {
+        "op": "only",
+        "source": "Human_Resources.Get_Training_Types",
+        "allowed": [{ "wid": "fixture", "paths": [["Training_Type_Name"], ["$name"]] }]
+      }
+    }
+  ]
+}

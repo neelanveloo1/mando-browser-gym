@@ -85,6 +85,8 @@ export function snapshot(run) {
       'id',
       'start',
       'end',
+      'experiment',
+      'reservationError',
       'agentStart',
       'agentEnd',
       'setupWait',
@@ -135,6 +137,8 @@ export function snapshot(run) {
     ...(run.reset && {
       reset: fields(run.reset, [
         'scope',
+        'journal',
+        'integrity',
         'resources',
         'late',
         'status',
@@ -200,7 +204,15 @@ export function calibration(attempts) {
   return [...groups.values()]
 }
 export function comparisonWarning(attempts) {
-  const checked = attempts.filter((r) => r.end && !unscored(r)).map((r) => r.regrade || r.evaluation)
+  const runs = attempts.filter(r=>r.end&&!unscored(r))
+  const gold = runs.filter(r=>r.experiment?.config?.mode==='gold')
+  if (runs.length>1 && gold.length) {
+    if (runs.length!==gold.length || new Set(gold.map(r=>r.experiment.rubric)).size>1)
+      return 'Different gold rubrics or starting records. Compare manually.'
+    if (gold.some(r=>!r.experiment.rubric || r.experiment.integrity!=='verified'))
+      return 'Episode integrity is unverified. Check each restore.'
+  }
+  const checked = runs.map((r) => r.regrade || r.evaluation)
   if (checked.length < 2 || !checked.some((v) => v?.plan)) return ''
   if (new Set(checked.map((v) => v?.plan?.id)).size > 1)
     return 'Different or missing rubrics. Regrade before comparing.'

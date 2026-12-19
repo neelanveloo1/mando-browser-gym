@@ -40,11 +40,12 @@ function formatReport(text) {
 }
 function assessment(v, title = 'Outcome check') {
   if (!v) return ''
-  const verdict = { pass: 'Satisfied', fail: 'Contradicted', unknown: 'Unverified', partial: 'Partially complete' }
+  const verdict = { pass: 'Satisfied', fail: 'Contradicted', unknown: 'Unverified', partial: 'Partially complete', inconclusive: 'Inconclusive' }
   const percent = (n) => Math.round(100 * n) + '%'
   if (v.plan) {
     const { plan, judges, checks = [] } = v
     const records = v.policy === 'records-v1'
+    const legacy = records && !plan.schema
     const status = records && v.verdict === 'pass' ? 'Record checks met' : verdict[v.verdict]
     const metrics = [
       [records ? 'Verified by code' : 'Confirmed', v.confirmed == null || (records && !v.coverage) ? '—' : percent(v.confirmed)],
@@ -58,6 +59,7 @@ function assessment(v, title = 'Outcome check') {
           .map((id) => names[id])
       : []
     return `<div class="assessment benchmark"><h3>${title} · ${status}</h3>
+     ${legacy ? '<p>Archived rules may have relied on counts alone. Verify the original records manually.</p>' : ''}
     <small>${v.panel ? 'Panel' : 'Single judge'} · ${v.completed || 0} completed · ${esc(charge(v))} · Separate from your grade</small>
     <div class="scores">${metrics.map(([key, n]) => `<div><b>${n}</b><small>${key}</small></div>`).join('')}</div>
     ${missing.length ? `<p>Incomplete panel · ${missing.join(', ')} unavailable. Review manually.</p>` : ''}
@@ -152,6 +154,21 @@ function changes(r) {
     ${screens ? `<div class="pair">${screen(first, first ? 'Checkpoint' : 'Start')}${screen(last, 'Last task screen')}</div>` : ''}
     <small>${r.reset ? 'Captured before cleanup. ' : ''}Verify browser edits and downstream effects separately.</small></div>`
 }
+function trace(r) {
+  if (!r.experiment) return ''
+  const { result, packet, ...meta } = r.experiment
+  const json = v => '<pre>' + esc(JSON.stringify(v,null,2)) + '</pre>'
+  const details = (title, value) => '<details><summary>' + esc(title) + '</summary>' + json(value) + '</details>'
+  return `<div class="trace">
+    ${result ? `<h3>Gold checks · ${esc(result.verdict)}</h3>
+    <small>Tracked records only · ${Math.round(result.coverage*100)}% evidence coverage · Reward ${result.reward ?? 'withheld'}</small>
+    ${esc(result.reason || '')}
+    ${meta.review?.length ? `<small>${esc(meta.review.join(' '))}</small>` : ''}
+    ${result.checks.map(c=>details(c.verdict+' · '+c.objective, {reason:c.reason,expected:c.post,observed:c.actual,points:c.points,available:c.share,dependencies:c.dependsOn})).join('')}` : ''}
+    ${details('Run details · '+ (meta.integrity==='verified'?'Tracked records restored':'Restoration unverified'),{...meta,integrityCheck:r.reset?.integrity,journal:r.reset?.journal})}
+    ${packet ? '<button id="evidence">Download evidence JSON</button><small>Contains test tenant records. Keep private.</small>' : ''}
+  </div>`
+}
 function review(r) {
   const { wrong, note } = drafts.get(r.id) || r.review || {}
   const options = r.steps
@@ -163,7 +180,7 @@ function review(r) {
     .join('')
   const ai = checks(r)
   return `<article><div class="bar"><h2>What changed</h2><button class="link" id="replay">View replay</button></div>
-      <small>${label(r)} · ${stat(r)} · ${esc(charge(r))}</small>${changes(r)}
+      <small>${label(r)} · ${stat(r)} · ${esc(charge(r))}</small>${changes(r)}${trace(r)}
       <h3>${r.error ? 'Run stopped' : 'Agent report'}</h3>${formatReport(r.error || r.result)}
       ${ai ? `<details class="advice"><summary>AI review · Optional</summary><div id="checks">${ai}</div></details>` : ''}</article>
     <section class="review"><div class="bar"><h2 tabindex="-1" id="reviewTitle">Your grade</h2><div id="saveState" role="status"></div></div>
@@ -214,6 +231,14 @@ export async function submitReview(render) {
 }
 
 export const grading = {
+  evidence() {
+    const r = current()
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(r.experiment.packet)], {type:'application/json'}))
+    a.download = 'config-gym-' + r.id + '.json'
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+  },
   watch() {
     grading.replay()
     play()

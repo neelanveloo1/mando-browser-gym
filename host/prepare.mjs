@@ -11,14 +11,15 @@ for (const entry of readdirSync('runner', { withFileTypes: true })) {
     throw Error('Unexpected file in host/runner. Check the staging directory before rebuilding.')
 }
 for (const file of runnerFiles) {
-  if (file !== 'workday.mjs') copyFileSync('../' + file, 'runner/' + file)
+  if (!['workday.mjs','research.mjs'].includes(file)) copyFileSync('../' + file, 'runner/' + file)
 }
 
 // Ship the interpreter with the runner so an existing Chrome snapshot still works.
 await build({
   absWorkingDir: process.cwd(),
-  entryPoints: ['../workday.mjs'],
-  outfile: 'runner/workday.mjs',
+  entryPoints: ['../workday.mjs','../research.mjs'],
+  outdir: 'runner',
+  outExtension: { '.js': '.mjs' },
   bundle: true,
   platform: 'node',
   format: 'esm',

@@ -10,7 +10,16 @@
     "test": "node --test test/*.test.mjs && npm run build && cd site && node scripts/validate-artifact.mjs && node scripts/session-test.mjs",
     "browser": "playwright-core install chromium --no-shell",
     "start": "node site/scripts/build.mjs && node local.mjs",
-    "test:e2e": "node site/scripts/build.mjs && node --test test/local.e2e.mjs"
+    "test:e2e": "node site/scripts/build.mjs && node --test test/local.e2e.mjs",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --check core restoration.ts scripts research.mjs benchmark/*.mjs evaluate.mjs gym.mjs reset.mjs test/adversarial*.test.mjs test/gold.test.mjs test/integrity.test.mjs test/property.test.mjs test/reset-worker.test.mjs test/parser.test.mjs",
+    "lint": "biome lint --diagnostic-level=error core restoration.ts scripts research.mjs benchmark/*.mjs evaluate.mjs gym.mjs reset.mjs test/adversarial*.test.mjs test/gold.test.mjs test/integrity.test.mjs test/property.test.mjs test/reset-worker.test.mjs test/parser.test.mjs workday.mjs server.mjs host/prepare.mjs host/assets.mjs site/worker/index.js public/review.js public/composer.js public/app.js public/runs.js public/history.js public/store.js",
+    "property": "node --test test/property.test.mjs",
+    "coverage": "node --experimental-test-coverage --test-coverage-include='core/*.ts' --test-coverage-branches=95 --test test/*.test.mjs",
+    "mutation": "node scripts/mutation.mjs",
+    "replay": "node scripts/replay.mjs",
+    "benchmark": "node --test benchmark/metrics.test.mjs && node benchmark/run.mjs --check",
+    "check": "npm run typecheck && npm run format && npm run lint && npm test && npm run benchmark && npm run coverage"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.0",
@@ -20,10 +29,15 @@
     "simple-icons": "13.21.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.3.10",
     "@jitl/quickjs-singlefile-cjs-release-sync": "0.32.0",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/node": "24.0.14",
     "esbuild": "0.28.2",
     "fast-xml-parser": "5.12.1",
-    "quickjs-emscripten-core": "0.32.0"
+    "prettier": "3.6.2",
+    "quickjs-emscripten-core": "0.32.0",
+    "typescript": "5.9.3",
+    "zod": "4.6.7"
   }
 }

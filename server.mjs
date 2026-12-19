@@ -157,6 +157,7 @@ async function action(path, data) {
         hosted: !process.send,
         ending,
         runnerVersion: 9,
+        goldVersion: 2,
         oauth: !!session?.workday?.hasOAuth(),
         supportsReset: !!checkpointURL && !!runner,
         autoReset: !!checkpointURL && !!runner,
@@ -170,6 +171,10 @@ async function action(path, data) {
           ? []
           : runs.map((r) => {
               const from = data.frames[r.id]
+              if (r.experiment?.packet && r.experiment.packet.digest === data.packets?.[r.id]) {
+                const {packet,...experiment} = r.experiment
+                r = {...r, experiment:{...experiment,cached:packet.digest}}
+              }
               return Number.isInteger(from) && from > 0 && from <= r.frame
                 ? { ...r, from, steps: r.steps.slice(from) }
                 : r

@@ -171,9 +171,13 @@ const parser = new XMLParser({
   removeNSPrefix: true,
   ignoreAttributes: false,
   parseTagValue: false,
+  trimValues: false,
+  // Preserve exact scalar values, not indentation between XML elements.
+  tagValueProcessor: (_tag, text, _path, _attrs, leaf) => (leaf || text.trim() ? text : ''),
   processEntities: true,
 })
-async function parse(response, spec, snapshot) {
+const validCount = (s) => typeof s === 'string' && /^\d+$/.test(s) && Number.isSafeInteger(Number(s))
+async function parse(response, spec, snapshot, requestedPage) {
   // Reserve space for the decoded objects before parsing either format.
   if (spec.json && (!response.ok || response.status === 202 || response.status === 204))
     return jsonResult(response, spec.write)
@@ -187,12 +191,14 @@ async function parse(response, spec, snapshot) {
   }
   const body = Buffer.concat(chunks).toString('utf8')
   if (spec.json) return jsonResult(response, spec.write, body)
+  if (response.status === 401) return { denied: true, error: 'Web services sign-in unavailable.' }
   if (/<!DOCTYPE|<!ENTITY/i.test(body)) throw Error()
-  const data = parser.parse(body)?.Envelope?.Body
+  // Validate the entire envelope before trusting any rows or write receipt.
+  const data = parser.parse(body, true)?.Envelope?.Body
   const report = data?.[spec.output]
   if (!response.ok || data?.Fault || (spec.output ? report === undefined : data !== '')) {
     const fault = String(data?.Fault?.faultstring || '')
-    const denied = response.status === 401 || /authentication|credential|password|username|login/i.test(fault)
+    const denied = /authentication|credential|password|username|login/i.test(fault)
     const rejected =
       denied ||
       /validation|not authorized|security|permission/i.test(fault) ||
@@ -212,15 +218,18 @@ async function parse(response, spec, snapshot) {
   if (spec.write) return { saved: true, response: project(report) }
   if (individualReview.test(spec.operation)) {
     // Even after consent expose only counts. Free text and participant IDs stay out of replays.
-    const total = Number(report?.Response_Results?.Total_Results)
-    return Number.isSafeInteger(total) ? { total, redacted: true } : { error: 'Individual review details withheld.' }
+    const count = report?.Response_Results?.Total_Results
+    return validCount(count) ? { total: Number(count), redacted: true } : { error: 'Individual review details withheld.' }
   }
   if (!report?.Response_Results) return { response: project(report) }
   const items = Object.values(report.Response_Data || {}).flatMap(list)
-  const { Total_Results, Total_Pages } = report.Response_Results || {}
+  const { Total_Results, Total_Pages, Page, Page_Results } = report.Response_Results
   if (
-    !Number.isSafeInteger(+Total_Results) ||
-    !Number.isSafeInteger(+Total_Pages) ||
+    !validCount(Total_Results) ||
+    !validCount(Total_Pages) ||
+    (Page !== undefined && (!validCount(Page) || Number(Page) !== Number(requestedPage))) ||
+    (Page_Results !== undefined && (!validCount(Page_Results) || Number(Page_Results) !== items.length)) ||
+    (snapshot && items.length > Number(Total_Results)) ||
     (Total_Results > 0 && !items.length)
   )
     return { error: 'Workday returned incomplete pagination data.' }
@@ -230,7 +239,7 @@ async function parse(response, spec, snapshot) {
       const audit = {}
       const data = project(item[snapshot.data], audit)
       if (audit.filtered || !data || !item[snapshot.ref]) throw Error('Incomplete snapshot')
-      return { ...reference(item[snapshot.ref]), data }
+      return { ...reference(item[snapshot.ref], true), data }
     }
     const ref = Object.entries(item).find(([k]) => k.endsWith('_Reference'))?.[1]
     const raw = Object.entries(item).find(([k]) => k.endsWith('_Data'))?.[1] ?? item
@@ -239,12 +248,20 @@ async function parse(response, spec, snapshot) {
   return { records, total: +Total_Results, pages: +Total_Pages }
 }
 
-function reference(ref) {
-  const ids = Object.fromEntries(
-    list(ref?.ID)
-      .filter((x) => x?.['@_type'])
-      .map((x) => [x['@_type'], String(x['#text'])]),
-  )
+function reference(ref, strict = false) {
+  const pairs = []
+  const seen = new Set()
+  for (const item of list(ref?.ID)) {
+    const type = item?.['@_type'],
+      id = item?.['#text']
+    if (!type || typeof id !== 'string' || !id.trim() || seen.has(type)) {
+      if (strict || type === 'WID') throw Error('Ambiguous Workday reference')
+      continue
+    }
+    seen.add(type)
+    pairs.push([type, id])
+  }
+  const ids = Object.fromEntries(pairs)
   return { name: String(ref?.['@_Descriptor'] || ''), ids }
 }
 // Never pass secrets, attachments or embedded personal records into the guest.
@@ -255,7 +272,7 @@ function project(value, audit) {
   if (!value || typeof value !== 'object') return value
   if (value['@_Descriptor'] || value.ID?.['@_type'] || Array.isArray(value.ID)) {
     if (audit && Object.keys(value).some((k) => k !== 'ID' && k !== '@_Descriptor')) audit.filtered = true
-    return reference(value)
+    return reference(value, !!audit)
   }
   return Object.fromEntries(
     Object.entries(value)
@@ -424,7 +441,7 @@ export function connectWorkday(home, tenant, { user, password }, identityHost) {
           body: header + '<s:Body>' + request + '</s:Body></s:Envelope>',
           headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: '""' },
         })
-        result = await parse(response, spec, hooks.snapshot).catch(() => ({
+        result = await parse(response, spec, hooks.snapshot, entry.page).catch(() => ({
           error: 'Could not parse the Workday response.',
           uncertain: write,
         }))

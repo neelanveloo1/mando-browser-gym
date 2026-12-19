@@ -98,7 +98,7 @@ function indexPairs(service, schema) {
     readers.get(type).push(op)
   }
   const singular = (name) => name.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')
-  for (const [put, [, , input]] of Object.entries(schema.operations)) {
+  for (const [put, [, output, input]] of Object.entries(schema.operations)) {
     if (!put.startsWith('Put_')) continue
     const def = fields(schema, input)
     const refs = Object.keys(def).filter((k) => k.endsWith('_Reference') && idTypes(schema, def[k])?.includes('WID'))
@@ -116,7 +116,13 @@ function indexPairs(service, schema) {
       write = service + '.' + put
     const { include = [], request } = describe(read)
     const flags = include.filter((f) => f === 'Include_Reference' || f === 'Include_' + data)
-    const plan = { read, write, ref, type, data, include: flags, paged: !!request.Response_Filter?.fields?.Page }
+    // The Put response may use a different field name for the same object type.
+    const response = fields(schema, output + 'Type')
+    const receipts = Object.keys(response).filter(
+      (k) => k.endsWith('_Reference') && base(response[k]) === base(def[ref]) && !response[k].includes('[]'),
+    )
+    const receipt = receipts.length === 1 ? receipts[0] : ref
+    const plan = { read, write, ref, receipt, type, data, include: flags, paged: !!request.Response_Filter?.fields?.Page }
     byName.set(put, plan)
     byName.set(get, byName.has(get) ? null : plan)
   }

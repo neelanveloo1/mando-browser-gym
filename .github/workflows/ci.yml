@@ -1,0 +1,39 @@
+name: Offline verification
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 5 * * 1'
+permissions:
+  contents: read
+env:
+  GYM_SEED: '283256'
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.10.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            host/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm ci --prefix host --ignore-scripts
+      - run: npm run check
+      - run: GYM_SEED=123456 npm run property
+      - run: ./node_modules/.bin/playwright-core install --with-deps chromium --no-shell
+      - run: npm run test:e2e
+      - run: node benchmark/run.mjs --check --json > benchmark-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-benchmark
+          path: benchmark-report.json
+      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: npm run mutation

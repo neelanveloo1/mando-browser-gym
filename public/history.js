@@ -13,7 +13,7 @@ export const request = (operation) =>
 
 // A separate local store survives runner shutdowns and does not upgrade open replay databases.
 export async function frozenRubric(tenant, task, create) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([tenant, task])))
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([2, tenant, task])))
   const id = Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('')
   return navigator.locks.request('gym-rubric-' + id, async () => {
     const open = indexedDB.open('mando-rubrics', 1)
@@ -132,9 +132,13 @@ async function copy(run) {
         reset: r.reset && {
           ...r.reset,
           status: 'blocked',
+          integrity: undefined,
           message: 'Recording interrupted. Check the tenant before retrying.',
         },
         result: undefined,
+        evaluation: undefined,
+        experiment: undefined,
+        regrade: undefined,
         review: undefined,
       }
       await write((runs, frames) => {

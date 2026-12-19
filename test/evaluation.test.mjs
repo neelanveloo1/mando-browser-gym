@@ -3,6 +3,15 @@ import assert from 'node:assert/strict'
 import { prepare, assess, consensus, validateRubric } from '../evaluate.mjs'
 import { agents } from '../agents.mjs'
 import { snapshot, calibration, comparisonWarning } from '../public/runs.js'
+const full = (records) => ({ records, total: records.length, complete: true })
+const population = (n) =>
+  full(
+    Array.from({ length: n }, (_, i) => ({
+      ids: { WID: String(i) },
+      name: i ? 'Other' : 'Observed value',
+      data: { number: i },
+    })),
+  )
 async function evaluate(run, model, key, screen, workday, comparison, signal, criteria) {
   const judges = { [model]: key }
   const plan = criteria
@@ -81,19 +90,23 @@ test('judge has neither actor history nor writes, and cannot cite generated or b
     backend,
     {
       baseline: () => ({
-        'Human_Resources.Get_Job_Families': {},
-        'Human_Resources.Get_Job_Profiles': {},
+        'Human_Resources.Get_Job_Families': population(3),
+        'Human_Resources.Get_Job_Profiles': population(3),
         'Human_Resources.Get_Organizations': {},
       }),
-      changes: async () => ({
-        'Human_Resources.Get_Job_Families': {
-          originalCount: 3,
-          currentCount: 3,
-          changed: [{ before: { name: 'Previous value' }, after: { name: 'New value' } }],
-        },
-        'Human_Resources.Get_Job_Profiles': { originalCount: 3, currentCount: 2, changed: [] },
-        'Human_Resources.Get_Organizations': { originalCount: null, currentCount: 2, changed: [] },
-      }),
+      changes: async (_, after) => {
+        after['Human_Resources.Get_Job_Families'] = population(3)
+        after['Human_Resources.Get_Job_Profiles'] = population(2)
+        return {
+          'Human_Resources.Get_Job_Families': {
+            originalCount: 3,
+            currentCount: 3,
+            changed: [{ before: { name: 'Previous value' }, after: { name: 'New value' } }],
+          },
+          'Human_Resources.Get_Job_Profiles': { originalCount: 3, currentCount: 2, changed: [] },
+          'Human_Resources.Get_Organizations': { originalCount: null, currentCount: 2, changed: [] },
+        }
+      },
     },
     new AbortController().signal,
   )
@@ -101,9 +114,7 @@ test('judge has neither actor history nor writes, and cannot cite generated or b
     'Human_Resources.Get_Job_Families',
     'Human_Resources.Get_Job_Profiles',
     'Human_Resources.Get_Organizations',
-    'Human_Resources.Get_Job_Families',
     'Human_Resources.Get_Organizations',
-    'Human_Resources.Get_Job_Profiles',
   ])
   const v = snapshot(run).evaluation
   assert.equal(v.verdict, 'fail')
@@ -125,7 +136,11 @@ test('missing criteria or an interrupted evaluator preserve the human review and
 test('targets follow the original record across a name swap, and totals use the full collection', async (t) => {
   const run = { task: 'Activate Engineering and keep exactly two families' }
   const resource = 'Get_Job_Families'
-  const rows = ['Engineering', 'Finance'].map((name) => ({ name, data: { Inactive: name === 'Engineering' } }))
+  const rows = ['Engineering', 'Finance'].map((name) => ({
+    name,
+    ids: { WID: name },
+    data: { Inactive: name === 'Engineering' },
+  }))
   t.mock.method(agents, 'claude', async (env) => {
     await env.code({ code: 'return workday.call("Changes")' })
     const citation = { read: 1, reason: 'active', verdict: 'pass', path: [1, 'data', 'Inactive'], quote: 'false' }
@@ -138,13 +153,17 @@ test('targets follow the original record across a name swap, and totals use the 
     null,
     null,
     {
-      changes: async () => ({
-        [resource]: {
-          originalCount: 2,
-          currentCount: 2,
-          changed: rows.map((before, i) => ({ before, after: { ...before, name: rows[1 - i].name } })),
-        },
-      }),
+      baseline: () => ({ [resource]: full(rows) }),
+      changes: async (_, after) => {
+        after[resource] = full(rows.map((before, i) => ({ ...before, name: rows[1 - i].name })))
+        return {
+          [resource]: {
+            originalCount: 2,
+            currentCount: 2,
+            changed: rows.map((before, i) => ({ before, after: { ...before, name: rows[1 - i].name } })),
+          },
+        }
+      },
     },
     new AbortController().signal,
     [
@@ -274,7 +293,12 @@ test('same weight per outcome regardless of how many times a check was split', (
   for (const k of [1, 7]) {
     const criteria = [{ group: 'one' }, ...Array.from({ length: k }, () => ({ group: 'two' }))]
     const checks = criteria.map((c, i) => ({ verdict: i ? 'pass' : 'fail' }))
-    const v = consensus(criteria, [], checks.map((c) => ({ ...c, fixed: true })), true)
+    const v = consensus(
+      criteria,
+      [],
+      checks.map((c) => ({ ...c, fixed: true })),
+      true,
+    )
     assert.ok(Math.abs(v.confirmed - 0.5) < 1e-9)
     assert.ok(Math.abs(v.coverage - 1) < 1e-9)
     assert.equal(v.agreed, 0)
@@ -341,9 +365,9 @@ test('three matching department-name citations never prove approval, even with a
   const resource = 'Human_Resources.Get_Job_Families'
   const row = { name: 'Engineering', ids: { WID: 'eng' }, data: { approved: false } }
   const comparison = {
-    baseline: () => ({ [resource]: { records: [row] } }),
+    baseline: () => ({ [resource]: full([row]) }),
     changes: async (_, after) => {
-      after[resource] = { records: [row] }
+      after[resource] = full([row])
       return { [resource]: { changed: [], originalCount: 1, currentCount: 1 } }
     },
   }
@@ -388,9 +412,10 @@ test('fixed checks enforce WID, links, preservation and composite counts with no
     { resources: ['R', 'T'], delta: 0 },
   ].map((c, i) => ({ group, resources, criterion: String(i), ...c }))
   const comparison = {
-    baseline: () => ({ R: { records: [before] } }),
+    baseline: () => ({ R: full([before]), S: population(3) }),
     changes: async (s, records) => {
-      records.R = { records: [after] }
+      records.R = full([after])
+      records.S = population(3)
       return { R: { originalCount: 1, currentCount: 1 }, S: { originalCount: 3, currentCount: 3 } }
     },
   }

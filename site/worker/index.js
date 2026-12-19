@@ -130,52 +130,83 @@ async function checkpoint(req,{DB}) {
   const owner=(await DB.prepare('SELECT hash FROM browser_session WHERE runner=? AND expires>?')
     .bind(await digest(key),Date.now()).first())?.hash
   if(!owner)return fail('Invalid runner.',403)
-  const {op,tenant,attempt,exclusive,series,scope,fingerprint,task,resource}=await req.json()
+  const {op,tenant,attempt,exclusive,series,scope,fingerprint,task,resource,pins}=await req.json()
   if(!valid(tenant)||!valid(attempt))return fail('Invalid checkpoint.')
   if(op==='release'){
-    await DB.prepare('DELETE FROM gym_run WHERE owner=? AND attempt=?').bind(owner,attempt).run()
+    await DB.prepare('DELETE FROM gym_run WHERE owner=? AND attempt=? AND tenant=?').bind(owner,attempt,tenant).run()
     return json({ok:true})
   }
   if(op==='acquire'){
     const lock=await DB.prepare(`INSERT OR IGNORE INTO gym_run(owner,tenant,attempt,exclusive)
       SELECT hash,?,?,? FROM browser_session WHERE hash=? AND expires>? AND NOT EXISTS (
         SELECT 1 FROM gym_run r JOIN browser_session s ON s.hash=r.owner
-        WHERE r.tenant=? AND s.expires>? AND (r.exclusive=1 OR ?=1)) RETURNING owner`)
-      .bind(tenant,attempt,+!!exclusive,owner,Date.now(),tenant,Date.now(),+!!exclusive).first()
-    return lock?json({ok:true}):fail('Another run is using this tenant or the session expired. Try again when it finishes.',409)
+        WHERE r.tenant=? AND s.expires>? AND (r.exclusive=1 OR ?=1))
+        AND (?=1 OR NOT EXISTS (SELECT 1 FROM gym_baseline WHERE tenant=? AND task IS NULL AND resource IS NOT NULL))
+        RETURNING owner`)
+      .bind(tenant,attempt,+!!exclusive,owner,Date.now(),tenant,Date.now(),+!!exclusive,+!!exclusive,tenant).first()
+    return lock?json({ok:true}):fail('Tenant busy, pending restoration, or session expired. Resolve any pending restoration in comparison mode.',409)
   }
-  const held=await DB.prepare(`SELECT 1 FROM gym_run JOIN browser_session ON owner=hash
-    WHERE owner=? AND attempt=? AND tenant=? AND exclusive=1 AND expires>?`)
-    .bind(owner,attempt,tenant,Date.now()).first()
-  if(!held)return fail('Reservation expired.',403)
+  // Recheck ownership inside each mutation, including after a slow read or human decision.
+  const held=`SELECT 1 FROM gym_run JOIN browser_session ON owner=hash
+    WHERE owner=? AND attempt=? AND tenant=? AND exclusive=1 AND expires>?`
+  const lock=()=>[owner,attempt,tenant,Date.now()]
+  if(!await DB.prepare(held).bind(...lock()).first())return fail('Reservation expired.',403)
+  if(op==='fence')return json({ok:true})
   if(op==='list' && valid(task)){
     // Only public operation names and opaque digests persist. Include unfinished restores across tasks.
-    const row=await DB.prepare(`SELECT json_group_array(DISTINCT resource) AS resources FROM gym_baseline
+    const row=await DB.prepare(`SELECT json_group_array(DISTINCT resource) AS resources, max(task IS NULL) AS unresolved FROM gym_baseline
       WHERE tenant=? AND resource IS NOT NULL AND (task=? OR task IS NULL)`).bind(tenant,task).first()
-    return json({ok:true,resources:JSON.parse(row.resources)})
+    return json({ok:true,protected:true,unresolved:!!row.unresolved,resources:JSON.parse(row.resources)})
   }
-  if(!valid(series)||!valid(scope)||!valid(fingerprint)||!['compare','verified','discover'].includes(op))return fail('Invalid checkpoint.')
+  const lease=await digest(owner+attempt)
+  const result=row=>row?json({ok:true}):fail('Workday differs from the saved baseline or the reservation expired. Check the tenant before comparing again.',409)
+  if(op==='verifiedAll'){
+    if(!Array.isArray(pins)||!pins.length||!pins.every(p=>valid(p?.scope)&&valid(p.fingerprint)))return fail('Invalid pins.')
+    // Atomic all-or-nothing clearance. A partial verification must retain even the matching pins.
+    const cleared=await DB.prepare(`WITH dirty AS MATERIALIZED (
+        SELECT series,fingerprint,resource,lease FROM gym_baseline
+        WHERE tenant=? AND task IS NULL AND resource IS NOT NULL),
+      matches AS MATERIALIZED (
+        SELECT DISTINCT d.series FROM dirty d JOIN json_each(?) p ON d.series=json_extract(p.value,'$.scope')
+        AND d.fingerprint=json_extract(p.value,'$.fingerprint') AND d.resource=json_extract(p.value,'$.resource')
+        WHERE d.lease=?)
+      DELETE FROM gym_baseline WHERE series IN (SELECT series FROM matches)
+        AND (SELECT count(*) FROM matches)=? AND (SELECT count(*) FROM dirty)=?
+        AND EXISTS (${held}) RETURNING series`)
+      .bind(tenant,JSON.stringify(pins),lease,pins.length,pins.length,...lock()).first()
+    return result(cleared)
+  }
+  if(!valid(series)||!valid(scope)||scope===series||!valid(fingerprint)||!['compare','verified','discover'].includes(op))return fail('Invalid checkpoint.')
   if(resource!==undefined && (!valid(task) || typeof resource!=='string' ||
     !/^(browser|[\w-]+\.Get_[\w-]+)$/.test(resource)))return fail('Invalid resource.')
   if(op==='discover'){
     if(!resource || resource==='browser')return fail('Invalid resource.')
-    await DB.prepare('INSERT OR IGNORE INTO gym_baseline(series,fingerprint,tenant,task,resource) VALUES(?,?,?,?,?)')
-      .bind(series,fingerprint,tenant,task,resource).run()
-    return json({ok:true})
+    const found=await DB.prepare(`INSERT INTO gym_baseline(series,fingerprint,tenant,task,resource)
+      SELECT ?,?,?,?,? WHERE EXISTS (${held}) ON CONFLICT(series) DO UPDATE SET fingerprint=excluded.fingerprint
+      WHERE tenant=excluded.tenant AND task=excluded.task AND resource=excluded.resource AND fingerprint=excluded.fingerprint
+      RETURNING series`).bind(series,fingerprint,tenant,task,resource,...lock()).first()
+    return result(found)
   }
   if(op==='verified'){
-    await DB.prepare('DELETE FROM gym_baseline WHERE series=? AND fingerprint=?').bind(scope,fingerprint).run()
-    return json({ok:true})
+    const cleared=await DB.prepare(`DELETE FROM gym_baseline
+      WHERE series=? AND fingerprint=? AND tenant IS ? AND task IS NULL AND resource IS ? AND lease=?
+      AND EXISTS (${held}) RETURNING series`)
+      .bind(scope,fingerprint,resource?tenant:null,resource??null,lease,...lock()).first()
+    return result(cleared)
   }
-  // A rejected task must never pin a new baseline to a dirty tenant.
-  const conflict=await DB.prepare('SELECT 1 FROM gym_baseline WHERE series IN (?,?) AND fingerprint<>?')
-    .bind(scope,series,fingerprint).first()
-  if(conflict)return fail('Workday differs from the saved baseline. Restore the original records before comparing again.',409)
-  await DB.prepare(`INSERT OR IGNORE INTO gym_baseline(series,fingerprint,tenant,task,resource)
-    VALUES(?,?,?,NULL,?),(?,?,?,?,?)`)
-    .bind(scope,fingerprint,resource?tenant:null,resource??null,series,fingerprint,resource?tenant:null,task??null,
-      resource==='browser'?null:resource??null).run()
-  return json({ok:true})
+  // Validate both rows before pinning either. Older runners supplied only opaque digests.
+  const claimed=await DB.prepare(`WITH pins(series,task,resource,lease) AS (VALUES(?,NULL,?,?),(?,?,?,NULL))
+    INSERT INTO gym_baseline(series,fingerprint,tenant,task,resource,lease)
+      SELECT series,?,?,task,resource,lease FROM pins WHERE EXISTS (${held}) AND NOT EXISTS (
+        SELECT 1 FROM gym_baseline b JOIN pins p ON p.series=b.series WHERE b.fingerprint<>?
+          OR (b.tenant IS NOT NULL AND b.tenant<>?)
+          OR (? IS NOT NULL AND b.tenant IS NOT NULL AND (b.task IS NOT p.task OR b.resource IS NOT p.resource))
+          OR (? IS NULL AND b.series=? AND b.tenant IS NOT NULL))
+    ON CONFLICT(series) DO UPDATE SET lease=excluded.lease,tenant=coalesce(tenant,excluded.tenant),
+      task=coalesce(task,excluded.task),resource=coalesce(resource,excluded.resource) RETURNING series`)
+    .bind(scope,resource??null,lease,series,task??null,resource==='browser'?null:resource??null,
+      fingerprint,resource?tenant:null,...lock(),fingerprint,tenant,resource??null,resource??null,scope).first()
+  return result(claimed)
 }
 
 async function route(req,env) {

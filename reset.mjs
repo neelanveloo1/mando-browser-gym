@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { GymError, requireThat } from './browser.mjs'
 import { requestXML, resetPlan, resolve } from './workday.mjs'
+import { complete, journalEntry, rollbackOrder } from './restoration.ts'
 
 export const digest = (value) =>
   createHash('sha256')
@@ -22,6 +23,13 @@ const conflict = 'Workday changed outside the recorded edits. Check the original
 const manual =
   'Use the browser instead. Capture the original settings with workday.checkpoint({before,restore}) before editing.'
 const label = (row) => row.type.replaceAll('_', ' ') + ' “' + row.name + '” (' + row.id + ')'
+const sortedRows = (rows) => [...rows.keys()].sort().map((id) => rows.get(id))
+const rowDigest = (rows) => digest(sortedRows(rows))
+const irreversible = /^(Approve|Cancel|Delete|Hire|Import|Launch|Publish|Reject|Rescind|Run|Send|Submit|Terminate)_/i
+
+async function confirm(approve, ...args) {
+  requireThat(approve && (await approve(...args)) !== false, 'Review required. Check Workday before retrying.')
+}
 
 // Record identity is a WID within one service and object type. Names are presentation only.
 export async function snapshot(plan, workday, signal) {
@@ -37,6 +45,11 @@ export async function snapshot(plan, workday, signal) {
     pages ??= result.pages
     requireThat(
       !result.error &&
+        !result.redacted &&
+        !result.partial &&
+        !result.stale &&
+        (result.complete === undefined || result.complete === true) &&
+        (result.page === undefined || page === result.page) &&
         Array.isArray(result.records) &&
         Number.isSafeInteger(total) &&
         total >= 0 &&
@@ -50,7 +63,8 @@ export async function snapshot(plan, workday, signal) {
       incomplete,
     )
     for (const row of result.records) {
-      const id = row.ids?.WID
+      requireThat(complete(row) && row?.ids, incomplete)
+      const id = row.ids.WID
       const data = row.data
       requireThat(
         typeof id === 'string' &&
@@ -63,12 +77,12 @@ export async function snapshot(plan, workday, signal) {
         incomplete,
       )
       const name = row.name || data.Name || data[type + '_Name'] || data.ID || id
-      rows.set(id, { type, id, name, ids: row.ids, data })
+      rows.set(id, structuredClone({ type, id, name, ids: row.ids, data }))
     }
     if (page >= pages) break
   }
   requireThat(rows.size === total, incomplete)
-  return { rows, fingerprint: digest([...rows.keys()].sort().map((id) => rows.get(id))) }
+  return { rows, fingerprint: rowDigest(rows) }
 }
 
 function requestData(value, expected) {
@@ -103,7 +117,8 @@ const same = (a, b) => digest(a ?? null) === digest(b ?? null)
 function changedRows(before, after) {
   const changed = []
   for (const id of new Set([...before.keys(), ...after.keys()])) {
-    const a = before.get(id), b = after.get(id)
+    const a = before.get(id),
+      b = after.get(id)
     if (!same(a, b)) changed.push({ before: a ?? null, after: b ?? null })
   }
   return changed
@@ -112,23 +127,33 @@ function changedRows(before, after) {
 // Keep only changed fields in the replay. Full snapshots stay in the runner.
 export function recordChanges(run, source, before, after, late) {
   const rows = changedRows(before.rows, after.rows).map(({ before: a, after: b }) => {
-    const row = b || a, fields = []
+    const row = b || a,
+      fields = []
     function compare(path, x, y) {
       if (x === y) return
       if (x && y && typeof x === 'object' && typeof y === 'object' && Array.isArray(x) === Array.isArray(y)) {
         for (const key of new Set([...Object.keys(x), ...Object.keys(y)]))
-          compare([...path, key], Object.hasOwn(x, key) ? x[key] : undefined, Object.hasOwn(y, key) ? y[key] : undefined)
+          compare(
+            [...path, key],
+            Object.hasOwn(x, key) ? x[key] : undefined,
+            Object.hasOwn(y, key) ? y[key] : undefined,
+          )
       } else fields.push({ path, before: x, after: y })
     }
     compare([], a?.data ?? {}, b?.data ?? {})
     if (a && b) {
       compare(['ids'], a.ids, b.ids)
-      if (!fields.some((f) => f.before === a.name && f.after === b.name))
-        compare(['Display name'], a.name, b.name)
+      if (!fields.some((f) => f.before === a.name && f.after === b.name)) compare(['Display name'], a.name, b.name)
     }
     return { id: row.id, name: row.name, kind: !a ? 'Created' : !b ? 'Removed' : 'Edited', fields }
   })
-  ;(run.diff ??= []).push({ source, late, rows })
+  run.diff ??= []
+  run.diff.push({ source, late, rows })
+}
+
+function receiptWID(plan, response) {
+  const refs = Object.keys(response ?? {}).filter((k) => k.endsWith('_Reference'))
+  if (refs.length === 1 && refs[0] === plan.receipt) return response[plan.receipt]?.ids?.WID
 }
 
 // A successful Put proves neither authorship of other changes nor a safe inverse.
@@ -144,8 +169,17 @@ function matchesEdit(plan, target, patch, row) {
   }
 }
 
-export async function beginReset(r, workday, checkpoint, signal, { approve, observe, stop } = {}) {
+export async function beginReset(
+  r,
+  workday,
+  checkpoint,
+  signal,
+  { approve, observe, stop, resources: declared = [] } = {},
+) {
   const { reset } = r
+  reset.journal = []
+  reset.integrity = { scope: 'tracked', status: 'pending' }
+  const { journal, integrity } = reset
   const tenant = r.tenant.toLowerCase()
   const task = digest([tenant, r.task])
   const watched = new Map(),
@@ -153,7 +187,9 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     order = []
   let uncertain = false,
     browser = false,
-    failure
+    failure,
+    restoring,
+    busy = false
   const pin = (resource, fingerprint) => {
     const scope = digest([tenant, resource])
     return { resource, scope, series: digest([scope, task]), task, fingerprint }
@@ -161,8 +197,23 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
   const screenPin = pin('browser', digest('review'))
   function fail(error) {
     failure = error
+    integrity.status = 'quarantined'
     stop?.(failure)
     throw failure
+  }
+  async function fence() {
+    if (!protectedLease) return
+    try {
+      await checkpoint({ op: 'fence' })
+    } catch {
+      fail(new GymError('Tenant reservation expired. Check Workday before retrying.'))
+    }
+  }
+  async function authorize(hooks, info, state) {
+    if ((await hooks.authorize(info)) === false) return false
+    if (state && (await state.read(signal)).fingerprint !== state.expected) fail(new GymError(conflict))
+    await fence()
+    requireThat(!restoring, 'Comparison closed.')
   }
   async function compare(key) {
     try {
@@ -172,11 +223,12 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     }
   }
   async function markBrowser() {
+    await fence()
     if (browser) return
     await compare(screenPin)
     browser = true
   }
-  async function watch(plan) {
+  async function watch(plan, preflight = false) {
     if (watched.has(plan.read)) return watched.get(plan.read)
     const read = (s) => snapshot(plan, workday, s)
     const before = await read(signal)
@@ -186,39 +238,48 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     if (late) {
       await markBrowser()
       await checkpoint({ op: 'discover', ...key, series: digest(['watch', key.series]), fingerprint: digest('watch') })
-      ;(reset.late ??= []).push(plan.read)
+      reset.late ??= []
+      reset.late.push(plan.read)
     } else await compare(key)
-    const state = { plan, read, before, key, late, receipts: new Map() }
+    if (!preflight && (await read(signal)).fingerprint !== before.fingerprint) fail(new GymError(conflict))
+    const state = { plan, read, before, key, late, receipts: new Map(), expected: before.fingerprint }
     watched.set(plan.read, state)
     reset.resources = [...watched.keys()].sort()
     reset.fingerprint = reset.late ? undefined : fingerprint(watched)
+    if (reset.fingerprint) integrity.before = reset.fingerprint
     reset.message = reset.late ? 'Additional records need independent review.' : 'Starting records captured.'
     return state
   }
 
   // Re-open every earlier baseline for this prompt and any interrupted reset, before billing.
-  const { resources } = await checkpoint({ op: 'list', task })
-  requireThat(Array.isArray(resources), 'The comparison service needs an update.')
-  if (resources.includes('browser')) {
-    await approve(
-      'A previous run needs independent review. Confirm only after checking and restoring all browser and late-tracked changes in Workday.',
+  const { resources, protected: protectedLease, unresolved } = await checkpoint({ op: 'list', task })
+  requireThat(Array.isArray(resources) && Array.isArray(declared), 'The comparison service needs an update.')
+  const recovering = resources.includes('browser')
+  if (recovering || unresolved) {
+    integrity.recovery = 'manual'
+    await confirm(
+      approve,
+      'A previous run needs independent review. Check pending workflows and restore all changes in Workday, including browser and late-tracked edits, before confirming.',
       null,
       false,
       'Confirm restored',
     )
-    await checkpoint({ op: 'verified', ...screenPin })
+    if (recovering) await compare(screenPin)
   }
-  for (const resource of resources) {
+  for (const resource of new Set([...resources, ...declared])) {
     if (resource !== 'browser') {
       const plan = resetPlan(resource)
       requireThat(plan?.read === resource, 'A saved Workday operation is unavailable. Check the tenant.')
-      await watch(plan)
+      await watch(plan, true)
     }
   }
+  for (const { read, before } of watched.values())
+    if ((await read(signal)).fingerprint !== before.fingerprint) fail(new GymError(conflict))
   reset.status = 'running'
   reset.message = watched.size ? 'Starting records matched.' : 'Watching for changes.'
 
   async function capture(options) {
+    requireThat(!restoring && !uncertain, 'Comparison closed.')
     const { read, before, restore, operation } = options || {}
     if (read) {
       const plan = resetPlan(read)
@@ -234,6 +295,8 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     if (![before, restore].every((v) => typeof v === 'string' && v.trim()))
       return { error: 'Provide the original setting and how to restore it.' }
     const spec = resolve(operation)
+    if (spec?.write && irreversible.test(spec.operation))
+      return { error: 'Potentially irreversible operation. No checkpoint can undo it.' }
     if (operation && (!spec?.write || resetPlan(operation)))
       return { error: 'Only name an operation here if it has no automatic restore.' }
     const image = await observe()
@@ -244,11 +307,28 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     return { captured: true, frame: r.frame }
   }
 
-  async function dispatch(name, options, signal, trace, hooks) {
+  async function dispatch(...args) {
+    requireThat(!restoring && !busy, 'Comparison closed or another request is in progress.')
+    busy = true
+    try {
+      return await send(...args)
+    } catch (error) {
+      if (journal.at(-1)?.status === 'pending') {
+        journal.at(-1).status = 'unverified'
+        uncertain = true
+      }
+      throw error
+    } finally {
+      busy = false
+    }
+  }
+  async function send(name, options, signal, trace, hooks) {
     if (failure) throw failure
     if (uncertain) return { error: 'Unverified write. No more requests were dispatched.', uncertain: true }
     const spec = resolve(name)
     if (!spec?.write) return workday(name, options, signal, trace, hooks)
+    if (irreversible.test(spec.operation))
+      return { error: 'Potentially irreversible operation. No checkpoint can undo it.' }
     const plan = resetPlan(name)
     if (!plan) {
       // No inferred inverse. Bind a single reviewed write to a specific browser restoration plan.
@@ -262,8 +342,16 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
             '"}) for manual review. Otherwise stop.',
         }
       screen.used = true
-      const result = await workday(name, options, signal, trace, { ...hooks, review: true })
+      await fence()
+      const entry = journalEntry('forward', operation)
+      journal.push(entry)
+      const result = await workday(name, options, signal, trace, {
+        ...hooks,
+        review: true,
+        authorize: (info) => authorize(hooks, info),
+      })
       if (result.uncertain) uncertain = true
+      entry.status = uncertain ? 'unverified' : result.saved ? 'manual' : 'rejected'
       return result
     }
     let state, prior, target
@@ -272,6 +360,7 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
       const first = !watched.has(plan.read)
       state = await watch(plan)
       prior = first ? state.before : await state.read(signal)
+      if (prior.fingerprint !== state.expected) fail(new GymError(conflict))
       const ref = body?.[plan.ref]
       if (ref) {
         const matches = [...prior.rows.values()].filter(
@@ -286,7 +375,7 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
       } else {
         // A Put without a reference can silently upsert by a business ID.
         requireThat(
-          ['1', 'true'].includes(String(body?.['@Add_Only'])) && spec.schema.types[spec.type]?.['@Add_Only'],
+          [true, 1, '1', 'true'].includes(body?.['@Add_Only']) && spec.schema.types[spec.type]?.['@Add_Only'],
           'Use a target reference for an update or @Add_Only for a new record.',
         )
       }
@@ -295,24 +384,28 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
       signal.throwIfAborted()
       return { error: (e instanceof GymError ? e.message : 'Snapshot unavailable.') + ' ' + manual }
     }
+    const entry = journalEntry('forward', plan.write, prior.fingerprint)
+    entry.source = plan.read
+    if (target) entry.target = digest([plan.read, target.id])
+    journal.push(entry)
     const result = await workday(name, options, signal, trace, {
       ...hooks,
-      async authorize(info) {
-        await hooks.authorize(info)
-        if (target && !same((await state.read(signal)).rows.get(target.id), target)) fail(new GymError(conflict))
-      },
+      authorize: (info) => authorize(hooks, info, state),
     })
     if (result.uncertain) uncertain = true
+    entry.status = result.saved || uncertain ? 'unverified' : 'rejected'
     if (result.saved) {
       uncertain = true
-      const id = result.response?.[plan.ref]?.ids?.WID
-      const row =
-        id &&
-        (await state
-          .read(signal)
-          .then((s) => s.rows.get(id))
-          .catch(() => null))
-      if (!row || (!target && prior.rows.has(id)) || !matchesEdit(plan, target, body[plan.data], row)) {
+      const id = receiptWID(plan, result.response)
+      const observed = id && (await state.read(signal).catch(() => null))
+      const row = observed?.rows.get(id)
+      if (
+        result.uncertain ||
+        !row ||
+        (target ? target.id !== id : prior.rows.has(id)) ||
+        !matchesEdit(plan, target, body[plan.data], row) ||
+        observed.fingerprint !== rowDigest(new Map(prior.rows).set(id, row))
+      ) {
         const error =
           !row || (target && target.id !== id) ? 'Write identity unverified. Do not repeat the save.' : conflict
         if (trace.length) {
@@ -322,35 +415,53 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
         return { error, uncertain: true }
       }
       order.push([state, id])
+      entry.target ??= digest([plan.read, id])
       state.receipts.set(id, row)
+      state.expected = entry.after = observed.fingerprint
+      entry.status = 'verified'
       uncertain = false
     }
     return result
   }
 
-  async function restore({ signal, approve, remove, record, stopped }) {
+  function restore(options) {
+    // All callers share one outcome, including an unknown transport result. Never replay a Put.
+    restoring ??= rollback(options).catch((error) => {
+      const last = journal.at(-1)
+      if (last?.phase === 'restore' && last.status === 'pending') last.status = 'unverified'
+      integrity.status = 'quarantined'
+      throw error
+    })
+    return restoring
+  }
+  async function rollback({ signal, approve, remove, record, stopped }) {
     if (failure) throw failure
-    const changes = (reset.changes = [])
+    requireThat(!busy && !journal.some((entry) => entry.status === 'pending'), 'A request is still unverified.')
+    await fence()
+    reset.changes = []
+    const { changes } = reset
     const edits = [],
       created = []
     for (const state of watched.values()) {
       const { before, receipts } = state
       const after = await state.read(signal)
+      state.current = new Map(after.rows)
       recordChanges(r, state.plan.read, before, after, state.late)
+      if (state.assessed) requireThat(after.fingerprint === state.assessed, conflict)
       for (const row of before.rows.values())
         if (!after.rows.has(row.id)) {
           changes.push('Missing ' + label(row))
           throw new GymError('An original record is missing. Restore it in Workday before retrying.')
         }
+      for (const [id, receipt] of receipts) requireThat(same(after.rows.get(id), receipt), conflict)
       for (const row of after.rows.values()) {
         const original = before.rows.get(row.id)
         if (same(row, original)) continue
         changes.push((original ? 'Edited ' : 'Created ') + label(row))
-        const receipt = receipts.get(row.id)
-        if (receipt) requireThat(same(row, receipt), conflict)
-        else {
+        if (!receipts.has(row.id)) {
           requireThat(!stopped && screens.length, conflict)
-          await approve(
+          await confirm(
+            approve,
             'Check the original screen. Did this run ' +
               (original ? 'edit ' : 'create ') +
               label(row) +
@@ -367,25 +478,45 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
       !uncertain && !r.steps.some((s) => s.uncertain) && !r.error?.startsWith('Unverified API write'),
       'An action is unverified. Check the tenant before retrying.',
     )
-    const reverse = (a, b) => b.index - a.index
-    for (const { state, row, original } of edits.sort(reverse)) {
+    let updates, removals
+    try {
+      updates = rollbackOrder(edits, 'edit')
+      removals = rollbackOrder(created, 'remove')
+    } catch {
+      throw new GymError('Ambiguous or cyclic restoration dependencies. Check Workday before retrying.')
+    }
+    for (const { state, row, original } of updates) {
       const { plan } = state
+      const entry = journalEntry('restore', plan.write, rowDigest(state.current))
+      entry.source = plan.read
+      entry.target = digest([plan.read, row.id])
+      journal.push(entry)
       const result = await workday(plan.write, inverse(plan, original), signal, [], {
         authorize: async ({ review }) => {
           if (review) {
             requireThat(!stopped, 'Stopped. Review the remaining changes in Workday.')
-            await approve('Restore ' + label(original) + ' to its previous values?')
+            await confirm(approve, 'Restore ' + label(original) + ' to its previous values?')
           }
-          requireThat(same((await state.read(signal)).rows.get(row.id), row), conflict)
+          requireThat((await state.read(signal)).fingerprint === entry.before, conflict)
+          await fence()
         },
       })
-      record(plan.write + ' · ' + label(original), !!result.saved)
-      requireThat(result.saved, 'Could not confirm the restore. Check Workday before retrying.')
+      entry.status = 'unverified'
+      const saved = !!result.saved && !result.uncertain && receiptWID(plan, result.response) === original.id
+      record(plan.write + ' · ' + label(original), saved)
+      requireThat(saved, 'Could not confirm the restore. Check Workday before retrying.')
+      entry.after = (await state.read(signal)).fingerprint
+      requireThat(
+        entry.after === rowDigest(state.current.set(row.id, original)),
+        'Workday differs from the expected restoration. Check Workday before retrying.',
+      )
+      entry.status = 'verified'
     }
     if (created.length || screens.length) {
       requireThat(!stopped, 'Stopped. Check remaining changes in Workday.')
-      const targets = created.sort(reverse).map(({ row }) => label(row))
+      const targets = removals.map(({ row }) => label(row))
       const check = async () => {
+        await fence()
         let remaining = !!screens.length
         for (const { state, row } of created) {
           const { rows } = await state.read(signal)
@@ -401,9 +532,12 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
       if (await check()) {
         const notes = screens.map((x) => 'Step ' + x.frame + ' · ' + x.before + ' · ' + x.restore)
         changes.push(...notes)
-        await approve('Allow a metered browser cleanup of only these changes? ' + [...targets, ...notes].join(', '))
+        await confirm(
+          approve,
+          'Allow a metered browser cleanup of only these changes? ' + [...targets, ...notes].join(', '),
+        )
         await markBrowser()
-        await remove(targets, check, screens)
+        await remove(targets, check, [...screens].reverse())
       }
     }
     // Check undo before a reviewer corrects any earlier, indirect effects.
@@ -413,7 +547,8 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     }
     if (browser) {
       requireThat(!stopped, 'Stopped. Check browser changes in Workday before retrying.')
-      await approve(
+      await confirm(
+        approve,
         (reset.late
           ? 'No pre-edit baseline for ' +
             reset.late.join(', ') +
@@ -425,17 +560,27 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
       )
     }
     // A model answer, a successful save or an approval cannot substitute for API readback.
-    for (const state of watched.values()) {
-      if (state.late) continue
-      requireThat(
-        (await state.read(signal)).fingerprint === state.before.fingerprint,
-        'Workday still differs from the starting records. Restore them before retrying.',
-      )
+    const verified = new Map()
+    // Two sweeps bound drift across non-transactional collections. They cannot lock out Workday users.
+    for (let pass = 0; pass < 2; pass++) {
+      for (const [name, state] of watched) {
+        if (state.late) continue
+        const restored = await state.read(signal)
+        verified.set(name, { before: { fingerprint: restored.fingerprint } })
+        requireThat(
+          restored.fingerprint === state.before.fingerprint,
+          'Workday still differs from the starting records. Restore them before retrying.',
+        )
+      }
     }
     if (failure) throw failure
-    for (const state of watched.values()) if (!state.late) await checkpoint({ op: 'verified', ...state.key })
-    if (browser) await checkpoint({ op: 'verified', ...screenPin })
+    const pins = [...watched.values()].filter((state) => !state.late).map((state) => state.key)
+    if (browser || recovering) pins.push(screenPin)
+    if (protectedLease && pins.length) await checkpoint({ op: 'verifiedAll', pins })
+    else for (const key of pins) await checkpoint({ op: 'verified', ...key })
     reset.status = browser ? 'reviewed' : watched.size ? 'verified' : 'unchanged'
+    integrity.status = reset.status === 'unchanged' ? 'unobserved' : reset.status
+    if (!reset.late && verified.size) integrity.after = fingerprint(verified)
     reset.message = reset.late
       ? 'Manually reviewed. No pre-edit baseline for ' + reset.late.join(', ') + '.'
       : browser
@@ -443,8 +588,8 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
         : !watched.size
           ? 'No configuration write observed.'
           : changes.length
-            ? 'Original records restored and verified.'
-            : 'Starting records verified unchanged.'
+            ? 'Tracked records restored and verified.'
+            : 'Tracked records verified unchanged.'
   }
   function consumeCheckpoint() {
     const screen = screens.at(-1)
@@ -452,16 +597,33 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     screen.used = true
     return true
   }
-  return { dispatch, restore, capture, ...observations(watched), markBrowser, consumeCheckpoint }
+  return {
+    dispatch,
+    restore,
+    capture,
+    ...observations(watched),
+    consumeCheckpoint,
+    async markBrowser() {
+      requireThat(!restoring && !uncertain, 'Comparison closed.')
+      await markBrowser()
+    },
+  }
 }
 
 const fingerprint = (watched) =>
   digest([...watched.keys()].sort().map((name) => [name, watched.get(name).before.fingerprint]))
 
-function observations(watched) {
-  function baseline() {
+function observations(watched, reconstructed = false) {
+  function evidence(rows, late) {
+    const result = { records: structuredClone(sortedRows(rows)), total: rows.size }
+    if (!reconstructed && !late) result.complete = true
+    return result
+  }
+  function baseline(onlyNames) {
     return Object.fromEntries(
-      [...watched].filter(([, s]) => !s.late).map(([name, s]) => [name, { records: [...s.before.rows.values()] }]),
+      [...watched]
+        .filter(([name, s]) => !s.late && (!onlyNames || onlyNames.includes(name)))
+        .map(([name, s]) => [name, evidence(s.before.rows)]),
     )
   }
   async function changes(signal, records) {
@@ -469,8 +631,15 @@ function observations(watched) {
     for (const [name, state] of watched) {
       const before = state.before.rows,
         after = (await state.read(signal)).rows
-      if (records) records[name] = { records: [...after.values()], total: after.size }
-      sets[name] = { originalCount: state.late ? null : before.size, currentCount: after.size, changed: changedRows(before, after) }
+      const observed = rowDigest(after)
+      requireThat(!state.assessed || state.assessed === observed, conflict)
+      state.assessed = observed
+      if (records) records[name] = evidence(after, state.late)
+      sets[name] = {
+        originalCount: state.late ? null : before.size,
+        currentCount: after.size,
+        changed: structuredClone(changedRows(before, after)),
+      }
     }
     return sets
   }
@@ -513,5 +682,5 @@ export async function replayEvidence({ resources, fingerprint: expected, edits }
     calls.push({ operation: name, kind: 'read' })
     return { records: [...rows.values()], total: rows.size, reconstructed: true }
   }
-  return { ...observations(watched), reconstructed: true, read }
+  return { ...observations(watched, true), reconstructed: true, read }
 }

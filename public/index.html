@@ -56,9 +56,11 @@
           <textarea id="task" aria-label="Describe your task" rows="3" maxlength="2000" spellcheck="true" placeholder="What should the agent configure in Workday?"></textarea>
           <label class="judge">Review<select id="judge" aria-label="Review mode">
             <option value="">Human only</option>
+            <option value="gold">Gold specification</option>
             <option value="panel">Independent panel</option>
             <option value="openai">OpenAI</option><option value="claude">Claude</option><option value="gemini">Gemini</option>
           </select><small id="judgeHint">You grade the result. AI review is optional.</small></label>
+          <label id="specFile" hidden>Reviewed specification <input type="file" id="gold" accept=".json,application/json"></label>
           <div class="bar bottom">
             <div class="picker"><span class="plain" id="modelChoice" aria-hidden="true"></span><select id="models" aria-label="Model"></select></div>
             <button class="primary" id="run" title="Run task (⌘ or Ctrl + Enter)">Run task <img src="/icons/arrow-up-right.svg" alt=""></button>

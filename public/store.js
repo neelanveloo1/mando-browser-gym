@@ -90,9 +90,15 @@ export async function loadState() {
   const seq = ++serial
   const live = state?.runs.filter((r) => !r.archived && r.frame) || []
   const frames = Object.fromEntries(live.map((r) => [r.id, r.frame]))
-  const next = await api('state', { frames, present: typeof document !== 'undefined' && document.hasFocus() })
+  const packets = Object.fromEntries(live.filter(r=>r.experiment?.packet).map(r=>[r.id,r.experiment.packet.digest]))
+  const next = await api('state', { frames, packets, present: typeof document !== 'undefined' && document.hasFocus() })
   if (seq !== serial) return
   for (const r of next.runs) {
+    if (r.experiment?.cached) {
+      const packet = findRun(r.id)?.experiment?.packet
+      if (packet?.digest === r.experiment.cached) r.experiment.packet = packet
+      delete r.experiment.cached
+    }
     if (r.from) r.steps = findRun(r.id).steps.slice(0, r.from).concat(r.steps)
   }
   if (state?.expires && !next.expires) {

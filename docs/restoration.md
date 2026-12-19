@@ -1,0 +1,25 @@
+# Comparing runs on a shared Workday tenant
+
+A comparison can verify the configured Get collections visible to its integration account. It cannot certify an entire tenant. Prefer a disposable, isolated tenant for tasks that can trigger workflows, integrations, notifications, payroll, or writes outside those collections.
+
+## What counts as restored
+
+1. The hosted coordinator takes an exclusive tenant reservation. It returns earlier collection names for the task and unresolved collections across all tasks. A comparison adds declared sources before execution. Two reads of each baseline must agree.
+2. The runner verifies page coverage, counts, IDs and lossless record data. A snapshot is detached from transport responses. It hashes sorted WIDs and canonical object keys, preserving array order, then hashes the sorted collection names with their digests. A previously pinned collection must reproduce its digest.
+3. A forward Put requires a uniquely resolved target or an explicit scalar add-only flag. For updates, the runner validates the original against the inverse schema before submission. It checks the reservation after consent, checks for drift and requires the returned WID and independent observed collection to match the intended edit. The API journal records the operation, phase, target digest where known, collection digests and status. Browser inputs remain in the step history.
+4. Cleanup checks receipts against the final observed records and any state supplied to grading. It restores referenced originals before dependent edits and orders new records for dependent-first browser removal. This uses explicit WID links only. Cycles and ambiguous identities stop automated cleanup. Each inverse requires a matching response identity and fresh readback. Repeated cleanup calls share a single result, including failed submissions.
+5. Two final sweeps compare tracked collections to the starting digests. The coordinator clears the complete set of current dirty pins in a single conditional statement. The runner labels API-only success **verified** for those records. Browser activity or late discovery needs independent review. A **reviewed** or **unobserved** result lacks automated restoration proof.
+
+A schema-compatible Put can still have downstream business effects. Known irreversible operation verbs are rejected in comparison mode. Other unsupported writes require a specific one-use checkpoint and human review. No automated inverse exists for arbitrary browser actions. Workday provides no cross-collection transaction through this adapter. Another user can mutate between reads or between a final check and a write. Delayed effects or unobservable records can escape detection.
+
+## Interrupted runs
+
+Use migration `site/drizzle/0005_restore_fencing.sql` with the updated hosted worker. Each claimed scope is bound to its runner and attempt. A release, crash or expired session leaves unresolved pins in the database. Ordinary runs are blocked while those pins exist. Only a fresh comparison can reconcile them.
+
+Before confirming recovery, check the prior replay, Workday audit history and pending workflows. Restore or reconcile every effect, including any browser-only changes. If full inspection is impossible, keep the environment quarantined and use a fresh tenant. A reviewer confirmation alone cannot override a mismatched API digest. Retrying a comparison never replays archived writes.
+
+The hosted database retains digests and operation names, not inverse payloads. A lost VM may require manual repair. The local development coordinator uses in-memory SQLite and loses reservations and pins if that coordinator process exits. Use it for isolated testing only.
+
+## Offline verification
+
+Run `node --test test/reset.test.mjs test/reset-worker.test.mjs test/runner.test.mjs`. Tests exercise simulated Workday responses and the actual coordinator with in-memory SQLite. They cover edited and created records, malformed snapshots, approval races, conflicting receipts, evidence drift, dependency ordering, interruption, stale owners, cross-tenant collisions and atomic recovery. No Workday credentials are needed.

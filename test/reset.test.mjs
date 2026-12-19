@@ -96,7 +96,7 @@ test('reset only restores a confirmed WID and verifies readback after a stop', a
   assert.equal(f.approvals.length, 0)
   assert.equal(f.calls.at(-2).Work_Schedule_Calendar_Data.Name, 'Original')
   assert(!JSON.stringify(archive(f.r)).includes('Midnight'))
-  assert.deepEqual(archive(f.r).diff[0].rows[0].fields, [{path: ['Name'], before: 'Original', after: 'Later'}])
+  assert.deepEqual(archive(f.r).diff[0].rows[0].fields, [{ path: ['Name'], before: 'Original', after: 'Later' }])
   assert(!sameTask(f.r, request))
   assert(sameTask(f.r, { ...request, reset: { scope: 'auto', fingerprint: 'other' } }))
   assert(sameTask(f.r, archive(f.r)))
@@ -110,14 +110,17 @@ test('replay differences preserve missing, falsy and nested values, and exclude 
   recordChanges(r, 'Service.Get_Test', a, b, true)
   const [{ rows, late }] = JSON.parse(JSON.stringify(r.diff))
   assert(late)
-  assert.deepEqual(rows.map((row) => row.kind), ['Edited', 'Removed', 'Created'])
+  assert.deepEqual(
+    rows.map((row) => row.kind),
+    ['Edited', 'Removed', 'Created'],
+  )
   assert.deepEqual(rows[0].fields, [
-    {path: ['flags','0'], before: false, after: true},
-    {path: ['old'], before: null},
-    {path: ['added'], after: 0},
+    { path: ['flags', '0'], before: false, after: true },
+    { path: ['old'], before: null },
+    { path: ['added'], after: 0 },
   ])
-  assert.deepEqual(rows[1].fields, [{path: ['Name'], before: 'removed'}])
-  assert.deepEqual(rows[2].fields, [{path: ['Name'], after: 'created'}])
+  assert.deepEqual(rows[1].fields, [{ path: ['Name'], before: 'removed' }])
+  assert.deepEqual(rows[2].fields, [{ path: ['Name'], after: 'created' }])
 })
 
 test('a racing edit between save and readback never becomes the gym’s receipt', async () => {
@@ -371,4 +374,386 @@ test('archived grading reads only the matching baseline and never dispatches a r
   await assert.rejects(replayEvidence({ ...data, fingerprint: 'wrong' }, read, signal), /changed/)
   data.edits[0].wid = 'different'
   await assert.rejects(replayEvidence(data, read, signal), /manual review/)
+})
+
+test('a baseline is detached from API data and rejects incomplete identities and redactions', async () => {
+  const row = item('unique', 'Initial')
+  const read = (payload) => snapshot(resetPlan('Put_Training_Type'), async () => payload, signal)
+  const start = await read(page(row))
+  row.data.Name = 'Changed outside'
+  assert.equal(start.rows.get('unique').data.Name, 'Initial')
+  for (const result of [
+    page(item('   ', 'Missing')),
+    page(item('undefined', 'Missing')),
+    { ...page(row), redacted: true },
+    { ...page(row), page: 2 },
+    page({ ...row, data: { Name: undefined } }),
+    page({ ...row, data: { Related: { ids: {} } } }),
+  ])
+    await assert.rejects(read(result), /complete records/)
+})
+
+test('declared resources are pinned before billing and browser recovery waits for every baseline', async () => {
+  const resource = resetPlan('Put_Job_Family').read
+  const r = { ...request, reset: {}, steps: [] }
+  const read = async () => page(group)
+  const c = await beginReset(r, read, async () => ({ resources: [] }), signal, { resources: [resource] })
+  assert.deepEqual(Object.keys(c.baseline()), [resource])
+  const copy = c.baseline()
+  copy[resource].records.pop()
+  assert.equal(c.baseline()[resource].records.length, 1)
+  const ops = []
+  const checkpoint = async ({ op, resource: name }) => {
+    ops.push(op)
+    if (op === 'list') return { resources: ['browser', resource] }
+    if (op === 'compare' && name === resource) throw Error('mismatch')
+  }
+  await assert.rejects(beginReset({ ...request, reset: {} }, read, checkpoint, signal, { approve: async () => true }))
+  assert(!ops.includes('verified'))
+})
+
+test('a changing collection during baseline acquisition blocks dispatch', async () => {
+  let count = 0
+  await assert.rejects(
+    beginReset(
+      { ...request, reset: {} },
+      async () => page(item('w', String(count++))),
+      async () => ({ resources: [resetPlan('Put_Job_Family').read] }),
+      signal,
+    ),
+    /changed/,
+  )
+})
+
+test('unrelated drift in a watched set blocks a write before submission', async () => {
+  const f = await fixture()
+  f.calendars.push(item('external', 'Someone else'))
+  await assert.rejects(f.change(), /changed/)
+  assert.deepEqual(f.calls, ['compare'])
+})
+
+test('a reviewer decline cannot become permission and irreversible requests cannot use manual cleanup', async () => {
+  const r = { ...request, steps: [], reset: {} }
+  const workday = async (name, options, s, trace, hooks) => {
+    if (name.includes('Get_')) return page(group)
+    if ((await hooks.authorize({ review: true })) === false) return { error: 'declined' }
+    assert.fail('dispatched after decline')
+  }
+  const c = await beginReset(r, workday, async () => ({ resources: [] }), signal, { observe: async () => '' })
+  const answer = await c.dispatch(
+    'Put_Job_Family',
+    {
+      Job_Family_Reference: { type: 'WID', id: 'group' },
+      Job_Family_Data: { Name: 'New' },
+    },
+    signal,
+    [],
+    { authorize: async () => false },
+  )
+  assert.equal(answer.error, 'declined')
+  const refused = await c.capture({ operation: 'Hire_Employee', before: 'old', restore: 'undo' })
+  assert.match(refused.error, /irreversible/)
+})
+
+test('restoration shares one result, journals both operations and seals dispatch', async () => {
+  const f = await fixture()
+  await f.change()
+  f.onSave(() => {
+    f.calendars[0] = original
+  })
+  await Promise.all([f.restore(), f.restore()])
+  await f.restore()
+  assert.equal(f.r.diff.length, 1)
+  assert.deepEqual(
+    f.calls.filter((x) => typeof x === 'string'),
+    ['compare', 'verified'],
+  )
+  const { integrity, journal } = f.r.reset
+  assert.equal(integrity.before, integrity.after)
+  assert.equal(integrity.status, 'verified')
+  assert.deepEqual(
+    journal.map((x) => [x.phase, x.status]),
+    [
+      ['forward', 'verified'],
+      ['restore', 'verified'],
+    ],
+  )
+  assert(!JSON.stringify(journal).includes('Midnight'))
+  await assert.rejects(f.change(), /closed/)
+})
+
+test('a failed inverse is journaled, quarantined and never automatically resubmitted', async () => {
+  const f = await fixture()
+  await f.change()
+  await assert.rejects(f.restore(), /differs/)
+  await assert.rejects(f.restore(), /differs/)
+  assert.equal(f.calls.length, 3)
+  assert.equal(f.r.reset.integrity.status, 'quarantined')
+  assert.equal(f.r.reset.journal.at(-1).status, 'unverified')
+})
+
+test('lost ownership fences the next action even when the process still runs', async () => {
+  const f = { ...request, steps: [], reset: {} }
+  const checkpoint = async ({ op }) => {
+    if (op === 'list') return { resources: [], protected: true }
+    if (op === 'fence') throw Error('lease lost')
+  }
+  const c = await beginReset(f, async () => page(group), checkpoint, signal)
+  await assert.rejects(c.markBrowser(), /reservation/i)
+})
+
+test('rollback restores referenced originals first, removes dependants first and rejects cycles', async () => {
+  const { rollbackOrder } = await import('../restoration.ts')
+  const row = (id, ref) => ({ id, data: ref ? { nested: [{ ids: { WID: ref } }] } : {} })
+  const a = row('a'),
+    b = row('b', 'a'),
+    c = row('c', 'b')
+  const edits = [a, b, c].map((original, index) => ({ original, row: original, index }))
+  assert.deepEqual(rollbackOrder(edits, 'edit'), edits)
+  const created = [c, b, a].map((row, index) => ({ row, index }))
+  assert.deepEqual(rollbackOrder(created, 'remove'), created)
+  a.data = { ref: { ids: { WID: 'c' } } }
+  assert.throws(() => rollbackOrder(edits, 'edit'), /cycle/)
+})
+
+test('reverting a confirmed edit behind the runner is external drift even if it exactly matches baseline', async () => {
+  const f = await fixture()
+  await f.change()
+  f.calendars[0] = structuredClone(original)
+  await assert.rejects(f.restore(), /changed/)
+  assert.equal(f.r.reset.integrity.status, 'quarantined')
+  assert(!f.calls.includes('verified'))
+})
+
+test('cleanup rejects a different result from the state presented to the evaluator', async () => {
+  const row = item('job', 'Original')
+  const run = { ...request, reset: {}, steps: [] }
+  const c = await beginReset(
+    run,
+    async () => page(row),
+    async () => ({ resources: [resetPlan('Put_Job_Family').read] }),
+    signal,
+  )
+  row.data.Name = 'Seen by evaluator'
+  await c.changes(signal)
+  row.data.Name = 'Original'
+  await assert.rejects(c.restore({ signal }), /changed/)
+})
+
+test('a reviewed write awaiting permission at shutdown never dispatches afterward', async () => {
+  const start = Promise.withResolvers(),
+    release = Promise.withResolvers()
+  const row = item('job', 'Original')
+  let submissions = 0
+  const api = async (name, _, s, trace, hooks) => {
+    if (name.includes('Get_')) return page(row)
+    if ((await hooks.authorize({})) === false) return { error: 'denied' }
+    submissions++
+    return { saved: true }
+  }
+  const c = await beginReset({ ...request, reset: {}, steps: [] }, api, async () => ({ resources: [] }), signal)
+  const pending = c.dispatch(
+    'Put_Job_Family',
+    {
+      Job_Family_Reference: { type: 'WID', id: 'job' },
+      Job_Family_Data: { Name: 'new' },
+    },
+    signal,
+    [],
+    {
+      authorize: () => {
+        start.resolve()
+        return release.promise
+      },
+    },
+  )
+  await start.promise
+  await assert.rejects(c.restore({ signal }), /unverified/)
+  release.resolve(true)
+  await pending.catch(() => {})
+  assert.equal(submissions, 0)
+})
+
+test('the assessment baseline contains only complete pre-action records, even after late discovery', async () => {
+  const r = { ...request, steps: [], reset: {} }
+  const source = resetPlan('Put_Job_Family').read
+  const late = resetPlan('Put_Compensation_Grade').read
+  const c = await beginReset(
+    r,
+    async (name) => page(name === source ? group : item('late', 'Later')),
+    async () => ({ resources: [] }),
+    signal,
+    { resources: [source] },
+  )
+  const baseline = c.baseline()
+  assert.equal(baseline[source].complete, true)
+  assert.equal(baseline[source].total, 1)
+  baseline[source].records[0].data.Name = 'Attempted tampering'
+  await c.markBrowser()
+  await c.capture({ read: late })
+  assert.deepEqual(Object.keys(c.baseline()), [source])
+  assert.equal(c.baseline()[source].records[0].data.Name, 'Existing group')
+  const after = {}
+  await c.changes(signal, after)
+  assert.equal(after[source].complete, true)
+  assert.notEqual(after[late].complete, true)
+})
+
+test('preflight independently reopens earlier records after capturing every requested resource', async () => {
+  const first = resetPlan('Put_Job_Family').read
+  const second = resetPlan('Put_Compensation_Grade').read
+  let drift = false
+  const read = async (name) => {
+    if (name === second) drift = true
+    return page(item(name, name === first && drift ? 'Drift' : 'Original'))
+  }
+  await assert.rejects(
+    beginReset({ ...request, reset: {} }, read, async () => ({ resources: [first, second] }), signal),
+    /changed/,
+  )
+})
+
+test('an interrupted comparison cannot automatically dismiss possible delayed side effects', async () => {
+  const service = async () => ({ resources: [resetPlan('Put_Job_Family').read], unresolved: true, protected: true })
+  const read = async () => page(group)
+  await assert.rejects(
+    beginReset({ ...request, reset: {} }, read, service, signal, { approve: async () => false }),
+    /Review required/,
+  )
+})
+
+test('snapshots refuse stale, partial or noncanonical collection shapes', async () => {
+  const sparse = Object.assign(Array(1), { extra: 'hole' })
+  for (const data of [{ ...page(group), stale: true }, { ...page(group), complete: false }, page(item('a', sparse))]) {
+    await assert.rejects(
+      snapshot(resetPlan('Put_Job_Family'), async () => data, signal),
+      /complete records/,
+    )
+  }
+})
+
+test('add-only writes require a scalar flag, never a coerced list', async () => {
+  const read = async (name) => {
+    assert(name.includes('Get_'), 'ambiguous write dispatched')
+    return page(group)
+  }
+  const c = await beginReset({ ...request, reset: {} }, read, async () => ({ resources: [] }), signal)
+  const result = await c.dispatch('Put_Job_Family', { '@Add_Only': [true] }, signal, [], {})
+  assert.match(result.error, /Add_Only/)
+})
+
+test('a change to an already verified resource during final inspection keeps every dirty pin', async () => {
+  const first = resetPlan('Put_Job_Family').read
+  const second = resetPlan('Put_Compensation_Grade').read
+  const pins = []
+  let count = 0
+  const read = async (name) => {
+    if (name === second) count++
+    return page(item(name, name === first && count >= 4 ? 'Drift' : 'Original'))
+  }
+  const c = await beginReset(
+    { ...request, reset: {}, steps: [] },
+    read,
+    async ({ op }) => (op === 'list' ? { resources: [first, second] } : pins.push(op)),
+    signal,
+  )
+  await assert.rejects(c.restore({ signal }), /differs/)
+  assert.deepEqual(pins, ['compare', 'compare'])
+})
+
+test('a thrown write with unknown transport outcome cannot be followed by another request', async () => {
+  let sends = 0
+  const api = async (name, _, signal, calls, hooks) => {
+    if (name.includes('Get_')) return page(group)
+    await hooks.authorize({})
+    sends++
+    throw Error('transport interrupted')
+  }
+  const c = await beginReset({ ...request, reset: {}, steps: [] }, api, async () => ({ resources: [] }), signal)
+  const submit = () =>
+    c.dispatch('Put_Job_Family', { Job_Family_Reference: { type: 'WID', id: 'group' } }, signal, [], {
+      authorize: async () => true,
+    })
+  await assert.rejects(submit(), /transport interrupted/)
+  assert.equal((await submit()).uncertain, true)
+  assert.equal(sends, 1)
+  await assert.rejects(c.restore({ signal }), /unverified/)
+})
+
+test('a closed comparison cannot pin the tenant again via delayed browser input', async () => {
+  const calls = []
+  const c = await beginReset(
+    { ...request, reset: {}, steps: [] },
+    async () => page(group),
+    async ({ op }) => (op === 'list' ? { resources: [] } : calls.push(op)),
+    signal,
+  )
+  await c.restore({ signal })
+  await assert.rejects(c.markBrowser(), /closed/)
+  assert.deepEqual(calls, [])
+})
+
+test('an interrupted inverse remains unverified even when its change landed', async () => {
+  const f = await fixture()
+  await f.change()
+  f.onSave(() => {
+    f.calendars[0] = original
+    throw Error('connection ended before response')
+  })
+  await assert.rejects(f.restore(), /connection ended/)
+  assert.equal(f.r.reset.journal.at(-1).status, 'unverified')
+  assert.equal(f.r.reset.integrity.status, 'quarantined')
+  assert(!f.calls.includes('verified'))
+})
+
+test('Workday can use different reference names in a Put request and its receipt, including on rollback', async () => {
+  const plan = resetPlan('Put_Job_Family_Group')
+  const r = { ...request, reset: {}, steps: [] }
+  const record = item('original', 'Original')
+  const backend = async (op, options) => {
+    if (op === plan.read) return page(structuredClone(record))
+    assert.equal(options.body.Job_Family_Group_Reference.id, 'original')
+    record.data.Name = options.body.Job_Family_Group_Data.Name
+    return { saved: true, response: { Job_Family_Groups_Reference: { ids: { WID: 'original' } } } }
+  }
+  const reset = await beginReset(r, backend, async () => ({ resources: [plan.read] }), signal)
+  const saved = await reset.dispatch(
+    plan.write,
+    {
+      body: { Job_Family_Group_Reference: { type: 'WID', id: 'original' }, Job_Family_Group_Data: { Name: 'Changed' } },
+    },
+    signal,
+    [],
+    {},
+  )
+  assert.equal(saved.saved, true)
+  assert.equal(record.data.Name, 'Changed')
+  await reset.restore({ signal, record: () => {} })
+  assert.equal(record.data.Name, 'Original')
+  assert.equal(r.reset.status, 'verified')
+})
+test('a second Workday receipt reference cannot silently override an ambiguous identity', async () => {
+  const plan = resetPlan('Put_Job_Family_Group')
+  const r = { ...request, reset: {}, steps: [] }
+  const record = item('original', 'Original')
+  const backend = async (op) => {
+    if (op === plan.read) return page(structuredClone(record))
+    record.data.Name = 'Changed'
+    return {
+      saved: true,
+      response: {
+        Job_Family_Group_Reference: { ids: { WID: 'original' } },
+        Job_Family_Groups_Reference: { ids: { WID: 'another' } },
+      },
+    }
+  }
+  const reset = await beginReset(r, backend, async () => ({ resources: [plan.read] }), signal)
+  const result = await reset.dispatch(
+    plan.write,
+    { body: { [plan.ref]: { type: 'WID', id: 'original' }, [plan.data]: { Name: 'Changed' } } },
+    signal,
+    [],
+    {},
+  )
+  assert.equal(result.uncertain, true)
 })

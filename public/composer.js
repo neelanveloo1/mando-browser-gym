@@ -76,6 +76,13 @@ function resetScope(scope) {
 $('resetScope').onchange = (e) => resetScope(e.target.value)
 export function judge(value) {
   $('judge').value = value
+  $('specFile').hidden = value !== 'gold'
+  if (value === 'gold') {
+    resetScope('auto')
+    $('judgeHint').textContent = 'Reset required. Only use test data. Full tracked records will be saved in this browser for offline replay.'
+    return
+  }
+  $('gold').value = ''
   $('judgeHint').textContent = value
     ? 'Metered · shares task, answer, screen and reads with ' +
       (value === 'panel' ? 'all saved and connected model providers.' : 'the selected judge.')
@@ -92,7 +99,7 @@ export function clearTask() {
 export function reuse(r, who) {
   stopDictation()
   resetScope(r.reset ? 'auto' : '')
-  judge(r.judge === 'same' ? '' : (r.judge ?? ''))
+  judge(r.experiment?.config?.mode === 'gold' ? 'gold' : r.judge === 'same' ? '' : (r.judge ?? ''))
   $('task').value = r.task
   $('task').setSelectionRange(0, 0)
   $('task').scrollTop = 0

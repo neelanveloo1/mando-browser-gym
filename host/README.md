@@ -12,7 +12,7 @@ npm ci --prefix host --ignore-scripts
 npm test
 ```
 
-The build stages an explicit [file list](assets.mjs) under `host/runner/` and bundles the MCP and QuickJS dependencies into `runner/workday.mjs`. Keep the checked-in `workday-schema.json.gz` beside that module in the runner. The hosted browser uses it for both reads and writes. Deploy the launcher before updating the UI. Older sessions must be ended before starting a run with the new tools. The public Worker at `site/dist/server/index.js` contains its own UI assets. Both outputs are ignored by Git. Rebuild before deploying either component. Do not deploy the repository root as a static site.
+The build stages an explicit [file list](assets.mjs) under `host/runner/` and bundles the MCP and QuickJS dependencies into `runner/workday.mjs`. It also bundles the schema validator and typed evaluator into `runner/research.mjs`. Use Node 24 for the runner so it loads `restoration.ts` directly. Keep the checked-in `workday-schema.json.gz` beside that module in the runner. The hosted browser uses it for both reads and writes. Deploy the launcher before updating the UI. Older sessions must be ended before starting a run with the new tools. The public Worker at `site/dist/server/index.js` contains its own UI assets. Both outputs are ignored by Git. Rebuild before deploying either component. Do not deploy the repository root as a static site.
 
 ## 2. Create the Chrome image and launcher
 
@@ -40,7 +40,7 @@ The Worker must be able to POST to the resulting HTTPS `/api/session` endpoint w
 
 ## 3. Configure the Worker
 
-Use your own [D1 database and binding](https://developers.cloudflare.com/d1/get-started/). Apply the [SQL migrations](../site/drizzle) once in numeric order. Upgrade existing installations by applying only missing migrations through `0004_dynamic_baselines.sql`. Sites applies new migrations on deployment. Upgrade the launcher and Worker together and start fresh sessions. The private runner needs access to the Worker’s `/checkpoint` and `/renew` routes. Deploy `site/dist/server/index.js` as an ES module Worker with these bindings.
+Use your own [D1 database and binding](https://developers.cloudflare.com/d1/get-started/). Apply the [SQL migrations](../site/drizzle) once in numeric order. Upgrade existing installations by applying only missing migrations through `0005_restore_fencing.sql`. Sites applies new migrations on deployment. Upgrade the launcher and Worker together and start fresh sessions. The private runner needs access to the Worker’s `/checkpoint` and `/renew` routes. Deploy `site/dist/server/index.js` as an ES module Worker with these bindings.
 
 | Binding | Value |
 | --- | --- |
