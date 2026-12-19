@@ -82,12 +82,14 @@ export function judge(value) {
     $('judgeHint').textContent = 'Reset required. Only use test data. Full tracked records will be saved in this browser for offline replay.'
     return
   }
-  $('gold').value = ''
+  $('gold').value = $('goldText').value = ''
   $('judgeHint').textContent = value
     ? 'Metered · shares task, answer, screen and reads with ' +
       (value === 'panel' ? 'all saved and connected model providers.' : 'the selected judge.')
     : 'You grade the result. AI review is optional.'
 }
+$('gold').onchange = () => { $('goldText').value = '' }
+$('goldText').oninput = () => { $('gold').value = '' }
 $('judge').onchange = (e) => judge(e.target.value)
 export function clearTask() {
   stopDictation()

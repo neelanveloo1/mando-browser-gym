@@ -255,6 +255,8 @@ test(
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(gold)),
     })
+    await tab.fill('#goldText', JSON.stringify(gold))
+    assert.equal(await tab.inputValue('#gold'), '')
     await tab.click('#run')
     await tab.getByText('Gold checks · PASS').waitFor()
     await tab.reload()
