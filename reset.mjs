@@ -160,9 +160,7 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     const state = { plan, read, before, key, late, receipts: new Map() }
     watched.set(plan.read, state)
     reset.resources = [...watched.keys()].sort()
-    reset.fingerprint = reset.late
-      ? undefined
-      : digest(reset.resources.map((name) => [name, watched.get(name).before.fingerprint]))
+    reset.fingerprint = reset.late ? undefined : fingerprint(watched)
     reset.message = reset.late ? 'Additional records need independent review.' : 'Starting records captured.'
     return state
   }
@@ -415,7 +413,24 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
             ? 'Original records restored and verified.'
             : 'Starting records verified unchanged.'
   }
-  // A fresh observation for the verifier, while the tenant reservation is still held.
+  function consumeCheckpoint() {
+    const screen = screens.at(-1)
+    if (!screen || screen.operation || screen.used) return false
+    screen.used = true
+    return true
+  }
+  return { dispatch, restore, capture, ...observations(watched), markBrowser, consumeCheckpoint }
+}
+
+const fingerprint = (watched) =>
+  digest([...watched.keys()].sort().map((name) => [name, watched.get(name).before.fingerprint]))
+
+function observations(watched) {
+  function baseline() {
+    return Object.fromEntries(
+      [...watched].filter(([, s]) => !s.late).map(([name, s]) => [name, { records: [...s.before.rows.values()] }]),
+    )
+  }
   async function changes(signal) {
     const sets = {}
     for (const [name, state] of watched) {
@@ -431,11 +446,44 @@ export async function beginReset(r, workday, checkpoint, signal, { approve, obse
     }
     return sets
   }
-  function consumeCheckpoint() {
-    const screen = screens.at(-1)
-    if (!screen || screen.operation || screen.used) return false
-    screen.used = true
-    return true
+  return { baseline, changes }
+}
+
+// Reconstruct only attributable updates. Archived scripts and write operations never execute.
+export async function replayEvidence({ resources, fingerprint: expected, edits }, workday, signal) {
+  const watched = new Map()
+  for (const name of resources) {
+    const plan = resetPlan(name)
+    requireThat(plan?.read === name, 'Unknown saved collection.')
+    const before = await snapshot(plan, workday, signal)
+    const rows = new Map(before.rows)
+    watched.set(name, { before, rows, read: () => ({ rows }) })
   }
-  return { dispatch, restore, capture, changes, markBrowser, consumeCheckpoint }
+  requireThat(
+    watched.size && fingerprint(watched) === expected,
+    'Starting records have changed. Cannot reconstruct this replay.',
+  )
+  requireThat(edits.length, 'No confirmed edits to reconstruct.')
+  for (const { operation, body, wid } of edits) {
+    const plan = resetPlan(operation)
+    const rows = watched.get(plan?.read)?.rows
+    const row = rows?.get(wid)
+    const ref = body?.[plan?.ref]
+    requireThat(
+      row && plan.write === operation && ref?.id && row.ids[ref.type] === ref.id && body[plan.data],
+      'This replay needs manual review. Only verified updates to existing records are supported.',
+    )
+    requestXML(resolve(operation), { body })
+    const data = { ...row.data, ...body[plan.data] }
+    // Do not carry a stale display label forward as evidence after a rename.
+    rows.set(wid, { ...row, name: undefined, data })
+  }
+  function read(name, options, signal, calls) {
+    const plan = resetPlan(name)
+    const rows = watched.get(plan?.read)?.rows
+    if (!rows || resolve(name).operation !== plan.read.split('.').at(-1)) return { error: 'Outside saved coverage.' }
+    calls.push({ operation: name, kind: 'read' })
+    return { records: [...rows.values()], total: rows.size, reconstructed: true }
+  }
+  return { ...observations(watched), reconstructed: true, read }
 }

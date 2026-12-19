@@ -51,9 +51,11 @@ Use a disposable **implementation tenant with synthetic data**, a direct Workday
 
 **Outcome check** defaults to a fresh conversation with the selected provider. You can select a single connected judge across models or choose **Human only** to skip the extra API spend. The judge receives the task, last screen and fresh configuration data. Only use providers authorized for that tenant.
 
-1. [The evaluator](evaluate.mjs) derives criteria from the task alone. The same tenant, exact prompt and judge reuse the criteria for the rest of that hosted session.
-2. Before any reset, a new conversation receives those criteria, the final screen and a separate read-only tool. It can read tracked changes and permitted SOAP Get operations. It has no computer controls, approval hooks, agent report, model identity, action history or agent workspace.
-3. Checks bind to a Workday resource and, when specified, the target record. A citation must match the exact value at a row and field in an independent read. The gym computes whole-list counts and changes directly. Missing evidence, UI-only outcomes and the judge’s interpretation still need human review. Verification times out after two minutes to protect cleanup. Only a human can save a grade.
+1. [The evaluator](evaluate.mjs) defines business outcomes and constraints from the task alone. Examples stay illustrative unless explicitly required. Configuration and downstream use are separate checks.
+2. A fresh conversation inspects available starting records and permitted Workday reads. Each check can accept multiple sources. A matching tenant, task, evaluator and verified baseline reuse the same checks within a session.
+3. Before cleanup the judge receives those checks, the final screen and read-only tools. It receives no actor identity, report or action history. Each decision requires an exact value from an eligible record. The gym computes whole-list counts directly. The UI shows satisfied, contradicted and unverified checks, including partial completion. An ambiguous request can still be misinterpreted. Only a human can save a grade.
+
+**Regrade** on a verified replay uses the original evaluator and incurs a separate model charge. It reads the restored collections, verifies the full baseline fingerprint, then overlays confirmed updates to existing records in memory. It never executes saved scripts or submits writes. A reconstruction cannot prove side effects, later use or the original screen. Browser changes, creations, incomplete receipts and baseline mismatches require manual review. The original assessment and human grade stay in the replay.
 
 Reusing a task keeps the requested evaluator mode. Older replays without a recorded choice default to **Human only**. Selecting another model opens the composer for review. **Run costs** includes the task, assisted cleanup and outcome check. Missing usage makes an estimate partial.
 

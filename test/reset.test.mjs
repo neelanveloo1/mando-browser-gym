@@ -1,7 +1,7 @@
 import { resetPlan, resolve, search } from '../workday-schema.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { snapshot, beginReset } from '../reset.mjs'
+import { snapshot, beginReset, digest, replayEvidence } from '../reset.mjs'
 import { sameTask, snapshot as archive } from '../public/runs.js'
 
 const signal = new AbortController().signal
@@ -331,4 +331,25 @@ test('an operation without a schema inverse needs its own checkpoint and one rev
   })
   assert.equal(prompts.length, 2)
   assert.equal(r.reset.status, 'reviewed')
+})
+
+test('archived grading reads only the matching baseline and never dispatches a recorded write', async () => {
+  const plan = resetPlan('Put_Job_Family')
+  const read = async (name) => {
+    assert.equal(name, plan.read)
+    return page(item('job', 'Original'))
+  }
+  const before = await snapshot(plan, read, signal)
+  const body = { [plan.ref]: { type: 'WID', id: 'job' }, [plan.data]: { Name: 'Updated' } }
+  const data = {
+    resources: [plan.read],
+    fingerprint: digest([[plan.read, before.fingerprint]]),
+    edits: [{ operation: plan.write, body, wid: 'job' }],
+  }
+  const replay = await replayEvidence(data, read, signal)
+  assert.equal(replay.baseline()[plan.read].records[0].data.Name, 'Original')
+  assert.equal((await replay.changes(signal))[plan.read].changed[0].after.data.Name, 'Updated')
+  await assert.rejects(replayEvidence({ ...data, fingerprint: 'wrong' }, read, signal), /changed/)
+  data.edits[0].wid = 'different'
+  await assert.rejects(replayEvidence(data, read, signal), /manual review/)
 })

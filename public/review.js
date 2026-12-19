@@ -1,7 +1,7 @@
 import { $, esc, icon, notice, scrollToElement } from './dom.js'
 import { needsReview } from './runs.js'
 import { current, saveReview, state, archive } from './store.js'
-import { label, stat } from './display.js'
+import { label, stat, names } from './display.js'
 import { checkpoint, charge } from './ledger.js'
 import { frame, pause } from './player.js'
 
@@ -38,9 +38,14 @@ function formatReport(text) {
   }
   return html
 }
-function assessment(v) {
+function assessment(v, title = 'Outcome check') {
   if (!v) return ''
-  const verdict = { pass: 'Supported', fail: 'Contradicted', unknown: 'Needs evidence' }
+  const verdict = { pass: 'Satisfied', fail: 'Contradicted', unknown: 'Unverified', partial: 'Partially complete' }
+  const tally = ['pass', 'fail', 'unknown']
+    .map((k) => [k, (v.checks || []).filter((c) => c.verdict === k).length])
+    .filter(([, n]) => n)
+    .map(([k, n]) => n + ' ' + verdict[k].toLowerCase())
+    .join(' · ')
   const rows = (v.checks || []).map(
     (c) =>
       `<li><b>${esc(c.criterion)}</b> · ${verdict[c.verdict]}<p>${esc(c.reason)}</p>${c.source ? `<small>Check ${Number(c.step)} · ${esc(c.source)} · “${esc(c.quote)}”</small>` : ''}</li>`,
@@ -49,7 +54,24 @@ function assessment(v) {
     (s, i) =>
       `<details><summary>Check ${i + 1} · ${esc(s.calls.join(', ') || 'JavaScript')}</summary><pre>${esc(s.code)}</pre></details>`,
   )
-  return `<div class="assessment"><h3>Outcome check · ${verdict[v.verdict] || 'Incomplete'}</h3><small>${label(v)} · ${esc(charge(v))} · Separate from your grade</small>${v.error ? `<p>${esc(v.error)}</p>` : ''}<ul>${rows.join('')}</ul>${scripts.join('')}</div>`
+  return `<div class="assessment"><h3>${title} · ${verdict[v.verdict] || 'Incomplete'}</h3><small>${tally}</small><small>${label(v)} · ${esc(charge(v))} · Separate from your grade</small>${v.error ? `<p>${esc(v.error)}</p>` : ''}<ul>${rows.join('')}</ul>${scripts.join('')}</div>`
+}
+function checks(r) {
+  const original = assessment(r.evaluation)
+  if (r.regrade)
+    return (
+      assessment(r.regrade, 'Replay regrade') +
+      '<small>Reconstructed from confirmed edits and a matching restored baseline.</small><details><summary>Original check</summary>' +
+      original +
+      '</details>'
+    )
+  if (!r.evaluation || r.reset?.status !== 'verified' || !r.reset.fingerprint || !r.steps.some((s) => s.confirmed))
+    return original
+  return (
+    original +
+    `<button id="regrade">Regrade with ${names[r.evaluation.model]} · metered</button>
+    <small>Reads the original tenant and shares the task and reconstructed records with this evaluator. No edits.</small>`
+  )
 }
 function review(r) {
   const { wrong, note } = drafts.get(r.id) || r.review || {}
@@ -62,7 +84,7 @@ function review(r) {
     .join('')
   return `<article><div class="bar"><h2>${r.error ? 'Run stopped' : 'Agent report'}</h2><button class="link" id="replay">Back to replay ${icon('arrow-up')}</button></div>
       <small>${label(r)} · ${stat(r)}</small>${formatReport(r.error || r.result)}
-      ${assessment(r.evaluation)}<small>Verify the result in Workday before grading.</small></article>
+      <div id="checks">${checks(r)}</div><small>Verify the result in Workday before grading.</small></article>
     <section class="review"><div class="bar"><h2 tabindex="-1" id="reviewTitle">Your review</h2><div id="saveState" role="status"></div></div>
       <div class="row grades"><button id="pass">${icon('check')}Pass</button><button id="fail">${icon('x')}Fail</button></div>
       <div id="failure"><select id="wrong" aria-label="First wrong step"><option value="">First wrong step (optional)</option>${options}</select>
@@ -129,4 +151,4 @@ export const grading = {
   fail: () => editReview('fail'),
 }
 
-export { review, reviewState }
+export { review, reviewState, checks }

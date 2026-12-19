@@ -6,7 +6,7 @@ import { $, html, icon, logo, esc } from './dom.js'
 const money = (n) => (n > 0 && n < 0.01 ? '<$0.01' : '$' + n.toFixed(2))
 const settlement = (r) => state.settlements?.find((group) => group.ids.includes(r.id))
 function charge(r) {
-  if (r.evaluation && !isCodex(r)) return totalFor([r, r.evaluation])
+  if (r.evaluation && !isCodex(r)) return totalFor([r, r.evaluation, r.regrade].filter(Boolean))
   if (priced(r)) return money(r.meter.usd) + (r.meter.missing || r.error ? ' partial' : ' est.')
   if (!r.end) return 'Awaiting usage'
   const group = settlement(r)
@@ -33,6 +33,7 @@ function breakdown(r) {
     parts.push('Task ' + money(task), 'Cleanup ' + money(Math.max(0, r.meter.usd - task)))
   else if (r.evaluation) parts.push('Task ' + (priced(r) ? money(r.meter.usd) : 'unpriced'))
   if (r.evaluation) parts.push('Outcome check · ' + names[r.evaluation.model] + ' ' + charge(r.evaluation))
+  if (r.regrade) parts.push('Regrade ' + charge(r.regrade))
   return parts.join(' · ')
 }
 function costs() {

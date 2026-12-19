@@ -13,13 +13,21 @@ test('judge has neither actor history nor writes, and cannot cite generated or b
   }
   t.mock.method(agents, 'claude', async (env) => {
     assert(!env.act && !env.audit.includes('SECRET ANSWER'))
+    if (env.audit.startsWith('Inspect Workday')) {
+      assert.match(await env.code({ code: 'return workday.call("Changes")' }), /Inspect the baseline/)
+      await env.code({ code: 'return workday.call("Baseline")' })
+      return JSON.stringify(
+        Array.from({ length: 9 }, (_, i) => [
+          i === 5 ? 'Get_Unknown' : i === 6 ? 'Get_Other' : i === 4 ? 'Missing' : 'Get_Job_Families',
+        ]),
+      )
+    }
     if (!env.png) {
-      assert.match(await env.code({ code: 'return workday.call("Changes")' }), /Only schema/)
+      assert.match(await env.code({ code: 'return workday.call("Changes")' }), /No tools/)
       return JSON.stringify(
         ['Name', 'Other', 'Baseline', 'Size', 'Other list', 'No baseline', 'Wrong count', 'Key', 'Wrong row'].map(
           (criterion, i) => ({
             criterion,
-            resource: i === 5 ? 'Get_Unknown' : i === 6 ? 'Get_Other' : 'Get_Job_Families',
             ...(i >= 3 && i <= 6 && { delta: 0 }),
           }),
         ),
@@ -50,6 +58,7 @@ test('judge has neither actor history nor writes, and cannot cite generated or b
     Buffer.alloc(0),
     backend,
     {
+      baseline: () => ({ 'Human_Resources.Get_Job_Families': {}, Get_Other: {}, Get_Unknown: {} }),
       changes: async () => ({
         'Human_Resources.Get_Job_Families': {
           originalCount: 3,
@@ -64,7 +73,7 @@ test('judge has neither actor history nor writes, and cannot cite generated or b
   )
   assert.deepEqual(reads, ['Get_Job_Families'])
   const v = snapshot(run).evaluation
-  assert.equal(v.verdict, 'fail')
+  assert.equal(v.verdict, 'partial')
   assert.deepEqual(
     v.checks.map((c) => c.verdict),
     ['pass', 'unknown', 'unknown', 'pass', 'unknown', 'unknown', 'fail', 'unknown', 'unknown'],
@@ -105,13 +114,58 @@ test('targets follow the original record across a name swap, and totals use the 
     },
     new AbortController().signal,
     [
-      { criterion: 'Engineering active', resource, target: 'Engineering' },
-      { criterion: 'Finance active', resource, target: 'Finance' },
-      { criterion: 'Exactly two', resource, total: 2 },
+      { criterion: 'Engineering active', resources: [resource], target: 'Engineering' },
+      { criterion: 'Finance active', resources: [resource], target: 'Finance' },
+      { criterion: 'Exactly two', resources: [resource], total: 2 },
     ],
   )
   assert.deepEqual(
     run.evaluation.checks.map((c) => c.verdict),
     ['unknown', 'pass', 'pass'],
   )
+})
+
+test('equivalent outcomes through different records receive equal credit, with delivery unverified', async (t) => {
+  const resources = ['A.Get_Options', 'B.Get_Choices']
+  let selection = 0,
+    calls = 0
+  const goal = 'Make the correct option visible and have the next cycle use it.'
+  t.mock.method(agents, 'openai', async (env) => {
+    calls++
+    if (env.audit.startsWith('Define')) {
+      assert(!env.audit.includes('Get_Options'))
+      return JSON.stringify([{ criterion: 'Choice is visible' }, { criterion: 'Future use' }])
+    }
+    if (env.audit.startsWith('Inspect')) {
+      assert.match(await env.code({ code: 'return workday.call("Baseline")' }), /Get_Choices/)
+      return JSON.stringify([resources, []])
+    }
+    await env.code({ code: 'return workday.call("Changes")' })
+    return JSON.stringify([
+      { read: selection + 1, path: [0, 'data', 'Label'], quote: 'Ready', reason: 'Renamed', verdict: 'pass' },
+      { verdict: 'unknown', reason: 'No proof of downstream selection' },
+    ])
+  })
+  const comparison = {
+    baseline: () => Object.fromEntries(resources.map((n) => [n, { records: [] }])),
+    changes: async () =>
+      Object.fromEntries(
+        resources.map((n, i) => [
+          n,
+          { changed: i === selection ? [{ after: { name: 'Record', data: { Label: 'Ready' } } }] : [] },
+        ]),
+      ),
+  }
+  let criteria
+  for (selection of [0, 1]) {
+    const r = { task: goal }
+    await evaluate(r, 'openai', 'fixture', null, null, comparison, new AbortController().signal, criteria)
+    criteria = r.evaluation.criteria
+    assert.equal(r.evaluation.verdict, 'partial')
+    assert.deepEqual(
+      r.evaluation.checks.map((c) => c.verdict),
+      ['pass', 'unknown'],
+    )
+  }
+  assert.equal(calls, 4)
 })

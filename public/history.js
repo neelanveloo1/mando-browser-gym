@@ -40,7 +40,10 @@ export function merge(state) {
   for (const r of saved.values()) {
     const active = live.get(r.id)
     if (!active) state.runs.push({ ...r, archived: true })
-    else if (r.review) active.review = r.review
+    else {
+      if (r.review) active.review = r.review
+      if (r.regrade) active.regrade = r.regrade
+    }
     if (r.billing) groups.set(r.billing.ids[0], r.billing)
   }
   state.settlements = [...groups.values()]
@@ -77,6 +80,7 @@ async function record(r) {
       prior.onsuccess = () => {
         // Another tab may have graded the run while this one was copying frames.
         if ((prior.result?.review?.at || 0) > (r.review?.at || 0)) r.review = prior.result.review
+        if (prior.result?.regrade) r.regrade = prior.result.regrade
         runs.put(r)
       }
     })
@@ -129,9 +133,9 @@ export function capture(r) {
   copying.set(r.id, promise)
   return promise
 }
-export async function grade(r, review) {
+export async function grade(r, review, regrade) {
   await copying.get(r.id)
   const existing = available ? saved.get(r.id) : snapshot(r)
   if (!existing || (available && r.end !== existing.end)) throw Error('Replay is still saving. Try again.')
-  await record({ ...existing, review })
+  await record(regrade ? { ...existing, regrade } : { ...existing, review })
 }

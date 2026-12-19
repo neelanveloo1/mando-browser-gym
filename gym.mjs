@@ -377,7 +377,12 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
     if (session.judge && r.agentEnd && !signal.aborted && (!r.error || r.steps.length)) {
       const previous = runs.find(
         (x) =>
-          x.tenant === r.tenant && x.task === r.task && x.evaluation?.model === session.judge && x.evaluation.criteria,
+          x.tenant === r.tenant &&
+          x.task === r.task &&
+          x.evaluation?.model === session.judge &&
+          x.evaluation.criteria &&
+          r.reset?.fingerprint &&
+          x.reset?.fingerprint === r.reset.fingerprint,
       )
       await evaluate(
         r,

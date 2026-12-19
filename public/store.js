@@ -39,7 +39,7 @@ export async function api(path, data = {}, retryState = true) {
   const res = await fetch('/' + path, {
     method: 'POST',
     body: JSON.stringify(data),
-    headers: { 'Content-Type': 'application/json', 'X-Gym-Replay': '6' },
+    headers: { 'Content-Type': 'application/json', 'X-Gym-Replay': '7' },
   })
   const value = await res.json()
   if (value.expired && path === 'state' && retryState) return api('state', {}, false)
@@ -125,4 +125,10 @@ export async function saveReview(r, draft) {
   await recordings.grade(r, review)
   const run = findRun(r.id)
   if (run) run.review = review
+}
+
+export async function saveRegrade(r, evaluation) {
+  await recordings.grade(r, null, evaluation)
+  const run = findRun(r.id)
+  if (run) run.regrade = evaluation
 }

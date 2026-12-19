@@ -1,6 +1,19 @@
 // Entry point. Keep routing, polling and the transitions between screens here.
 import { $, html, icon, notice, setBusy, busy } from './dom.js'
-import { state, current, findRun, running, ids, api, known, select, loadState, removeRun } from './store.js'
+import {
+  state,
+  current,
+  findRun,
+  running,
+  ids,
+  api,
+  known,
+  select,
+  loadState,
+  removeRun,
+  provision,
+  saveRegrade,
+} from './store.js'
 import { workspace, needsReview } from './runs.js'
 import { badges, status, names, stateText, count } from './display.js'
 import { costs, openLedger } from './ledger.js'
@@ -19,7 +32,7 @@ import {
 } from './connections.js'
 import { renderDetail, expandPrompt } from './detail.js'
 import { playback, jump, leaveTheater, followLive, liveView } from './player.js'
-import { grading, reviewState, discardDraft, submitReview } from './review.js'
+import { grading, reviewState, discardDraft, submitReview, checks } from './review.js'
 
 const { task, stopDictation } = composer
 let focusReturn,
@@ -158,7 +171,7 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     $('baseline').showModal()
     return liveView()
   }
-  if (state.runnerVersion !== 6)
+  if (state.runnerVersion !== 7)
     return notice('End the older browser in Connections and start a new session to run this task.')
   const mode = $('judge').value
   const judge = mode === 'same' ? model : mode
@@ -184,6 +197,55 @@ function retry(b) {
 }
 
 const buttons = {
+  async regrade(b) {
+    const r = current()
+    const { tenant, task, reset } = r
+    const judge = r.evaluation.model
+    if (running() || r.regrade) return notice('Finish the current run first.')
+    const edits = r.steps
+      .slice(0, reset.taskSteps)
+      .filter((s) => s.confirmed)
+      .flatMap((s) => {
+        const writes = JSON.parse(s.output).calls.filter((c) => c.kind === 'write' && c.status === 'confirmed')
+        if (writes.length !== s.confirmed) throw Error('Incomplete saved receipts.')
+        return writes.map((c) => ({
+          operation: c.service + '.' + c.operation,
+          body: c.request.body ?? c.request,
+          wid: Object.values(c.response).find((x) => x?.ids?.WID)?.ids.WID,
+        }))
+      })
+    const title = b.textContent
+    try {
+      b.textContent = 'Checking the original tenant…'
+      await readDevice()
+      if (!state.connected.includes(judge) && !saved.has(judge))
+        throw Error('Connect the original evaluator in Connections.')
+      if (state.workday !== 'Ready') {
+        if (savedTenant() !== tenant) throw Error('Connect the original tenant in Connections.')
+        if (!state.expires) await provision()
+        await api('connect', { tenant })
+        await submit('login', { tenant })
+        await refresh()
+      }
+      if (state.tenant !== tenant) throw Error('Switch to the original tenant in Connections.')
+      if (state.runnerVersion !== 7) throw Error('End the older browser in Connections and retry.')
+      if (!state.connected.includes(judge)) await submit(judge, { model: judge })
+      b.textContent = 'Regrading saved edits…'
+      const { evaluation } = await api('regrade', {
+        tenant,
+        task,
+        judge,
+        edits,
+        resources: reset.resources,
+        fingerprint: reset.fingerprint,
+      })
+      await saveRegrade(r, evaluation)
+      if (current()?.id === r.id) html($('checks'), checks(current()))
+      render()
+    } finally {
+      b.textContent = title
+    }
+  },
   async oauthButton() {
     const token = state.oauth ? '' : $('oauthToken').value.trim()
     if (!state.oauth && !token) return notice('Enter a Workday access token.')
@@ -279,7 +341,7 @@ document.addEventListener('click', async (e) => {
   if (!b) return
   const action = b.name || b.id
   if (!Object.hasOwn(buttons, action)) return
-  const lock = (b.closest('dialog') && action !== 'close') || ['run', 'decision', 'save'].includes(action)
+  const lock = (b.closest('dialog') && action !== 'close') || ['run', 'decision', 'save', 'regrade'].includes(action)
   if (busy && (lock || action === 'settings' || action === 'retry')) return
   if (lock) setBusy(b, true)
   try {

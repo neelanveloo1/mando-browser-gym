@@ -115,8 +115,9 @@ test('separate subscriptions and settlements while tracking unpriced tasks and c
   const cli = { ...attempt, meter: { ...api.meter, source: 'Codex' } }
   const unknown = { ...attempt, meter: { responses: 1, missing: 1 } }
   api.evaluation = unknown
+  api.regrade = { model: 'openai', meter: { responses: 1, missing: 0, usd: 0.07 } }
   const totals = costsFor([api, cli, unknown, attempt], (r) => r === attempt)
-  assert.deepEqual(totals, { api: [api, unknown], checks: [unknown], codex: [cli] })
+  assert.deepEqual(totals, { api: [api, unknown], checks: [unknown, api.regrade], codex: [cli] })
 })
 
 test('only replay fields survive export and browser storage', () => {

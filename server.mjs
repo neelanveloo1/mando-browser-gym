@@ -18,11 +18,14 @@ import { loginPage, signIn } from './session.mjs'
 import { runs, active, start, decide, root, needsBaseline } from './gym.mjs'
 import { models } from './agents.mjs'
 import { connectWorkday } from './workday.mjs'
+import { replayEvidence } from './reset.mjs'
+import { evaluate } from './evaluate.mjs'
 
 const gate = process.env.GYM_SESSION_HASH
 if (!/^[a-f0-9]{64}$/.test(gate)) throw Error('A hosted browser session is required.')
 delete process.env.GYM_SESSION_HASH
 const keys = new Map()
+const rubrics = new Map()
 const renewURL = process.env.GYM_RENEW_URL
 const checkpointURL = process.env.GYM_CHECKPOINT_URL || (renewURL && new URL('/checkpoint', renewURL))
 const runner = process.env.GYM_RUNNER
@@ -132,7 +135,7 @@ async function action(path, data) {
       return {
         hosted: !process.send,
         ending,
-        runnerVersion: 6,
+        runnerVersion: 7,
         oauth: !!session?.workday?.hasOAuth(),
         supportsReset: !!checkpointURL && !!runner,
         autoReset: !!checkpointURL && !!runner,
@@ -178,7 +181,27 @@ async function action(path, data) {
       session.workday.oauth(data.token)
       return
     }
-    case '/start/6':
+    case '/regrade': {
+      const { task, judge, fingerprint } = data
+      requireThat(
+        !opening && !active && data.tenant === tenant && session?.workday && keys.has(judge),
+        'Connect the original tenant and evaluator first.',
+      )
+      requireThat(typeof task === 'string' && task.trim() && task.length <= 2000, 'Missing original task.')
+      opening = true
+      try {
+        const signal = AbortSignal.timeout(120000)
+        const evidence = await replayEvidence(data, session.workday, signal)
+        const id = JSON.stringify([tenant, task, judge, fingerprint])
+        const run = { task }
+        await evaluate(run, judge, keys.get(judge), null, evidence.read, evidence, signal, rubrics.get(id))
+        if (run.evaluation.criteria) rubrics.set(id, run.evaluation.criteria)
+        return { evaluation: run.evaluation }
+      } finally {
+        opening = false
+      }
+    }
+    case '/start/7':
       // Never silently give an older tab more authority than its controls advertise.
       requireThat(
         !data.practice && !Object.hasOwn(data, 'explore'),

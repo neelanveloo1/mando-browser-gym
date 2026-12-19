@@ -11,7 +11,7 @@ const fail = (error,status=400)=>json({error},status)
 const cookie = (id,age,name='gym')=>({'Set-Cookie':'__Host-'+name+'='+id+'; Path=/; Secure; SameSite=Strict; HttpOnly; Max-Age='+age})
 const encode = b=>Array.from(new Uint8Array(b), x=>x.toString(16).padStart(2,'0')).join('')
 const digest = async id=>encode(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('Bearer '+id)))
-const methods=new Set(['/state','/start','/key','/connect','/signin','/decision','/home','/oauth','/disconnect','/end','/forget'])
+const methods=new Set(['/state','/start','/regrade','/key','/connect','/signin','/decision','/home','/oauth','/disconnect','/end','/forget'])
 const expired = () => json({expired:true,error:'Session ended. Start a fresh browser to continue.'},410,cookie('',0))
 const platformMax = 24 * 3600000
 const unavailable = 'Could not verify included hosting credits. Saved runs are still available.'
@@ -201,8 +201,8 @@ async function route(req,env) {
   const hash=await digest(id)
   const session=await env.DB.prepare('SELECT endpoint,expires,runner FROM browser_session WHERE hash=? AND expires>?').bind(hash,Date.now()).first()
   if(!session?.endpoint)return expired()
-  const current=req.headers.get('X-Gym-Replay')==='6'
-  if(path==='/start' && !current)return fail('Refresh the gym before starting another run.',409)
+  const current=req.headers.get('X-Gym-Replay')==='7'
+  if((path==='/start'||path==='/regrade') && !current)return fail('Refresh the gym before starting another run.',409)
   if(path==='/start' && !session.runner)return fail('End this older browser in Connections, then run the task again.',409)
   if(path==='/end'){
     // Keep a retry path until the launcher confirms that the browser has stopped.
@@ -219,7 +219,7 @@ async function route(req,env) {
     catch {return fail('Could not unlock this saved connection. Enter it again.')}
   }
   // Old runners must reject new starts, even if a visitor bypasses the UI version check.
-  const res=await fetch(session.endpoint+(path==='/start'?'/start/6':path),{
+  const res=await fetch(session.endpoint+(path==='/start'?'/start/7':path),{
     method:req.method,redirect:'manual',headers:{Authorization:'Bearer '+id,'Content-Type':'application/json'},
     duplex:'half',body:frame?undefined:connection?.body ?? req.body
   })

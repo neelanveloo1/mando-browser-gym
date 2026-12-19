@@ -75,7 +75,17 @@ if (process.env.GYM_SESSION_HASH) {
     const { messages } = JSON.parse(init.body)
     const first = messages[0].content[0].text
     if (first.startsWith('Define concise'))
-      return reply({ type: 'text', text: '[{"criterion":"Check the current name","resource":"Get_Training_Types"}]' })
+      return reply({ type: 'text', text: '[{"criterion":"Check the current name"}]' })
+    if (first.startsWith('Inspect Workday')) {
+      if (messages.length === 1)
+        return reply({
+          type: 'tool_use',
+          name: 'workday_code',
+          id: 'before',
+          input: { code: 'return workday.call("Baseline")' },
+        })
+      return reply({ type: 'text', text: '[["Get_Training_Types"]]' })
+    }
     if (first.startsWith('Independently check')) {
       assert(!JSON.parse(init.body).tools.some((t) => t.type?.startsWith('computer')))
       if (messages.length === 1)
@@ -88,7 +98,13 @@ if (process.env.GYM_SESSION_HASH) {
       return reply({
         type: 'text',
         text: JSON.stringify([
-          { verdict: 'pass', reason: 'Observed in live data', read: 1, path: [0, 'name'], quote: 'Onboarding' },
+          {
+            verdict: 'pass',
+            reason: 'Observed in data',
+            read: 1,
+            path: [0, 'data', 'Training_Type_Name'],
+            quote: 'Onboarding',
+          },
         ]),
       })
     }
