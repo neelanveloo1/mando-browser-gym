@@ -13,7 +13,7 @@ test('judge has neither actor history nor writes, and cannot cite generated or b
   }
   t.mock.method(agents, 'claude', async (env) => {
     assert(!env.act && !env.audit.includes('SECRET ANSWER'))
-    if (!env.png) return '["Name","Other","Baseline"]'
+    if (!env.png) return '["Name","Other","Baseline","Size","Old size","Invented size"]'
     for (const name of ['Put_Job_Family', 'REST.PATCH a/v1/b', 'RaaS.Report']) {
       assert.match(await env.code({ code: 'return workday.call("' + name + '")' }), /Only nonsensitive/)
     }
@@ -21,7 +21,14 @@ test('judge has neither actor history nor writes, and cannot cite generated or b
       code: 'await workday.call("Changes");await workday.call("Get_Job_Families");return "Invented value"',
     })
     return JSON.stringify(
-      ['Observed value', 'Invented value', 'Previous value'].map((quote) => ({
+      [
+        'Observed value',
+        'Invented value',
+        'Previous value',
+        '"originalCount":3,"currentCount":3',
+        '"originalCount":3',
+        '"originalCount":3,"currentCount":4',
+      ].map((quote) => ({
         reason: 'check',
         verdict: 'pass',
         quote,
@@ -34,7 +41,11 @@ test('judge has neither actor history nor writes, and cannot cite generated or b
     'key',
     Buffer.alloc(0),
     backend,
-    { changes: async () => ({ example: { changed: [{ before: 'Previous value', after: 'New value' }] } }) },
+    {
+      changes: async () => ({
+        example: { originalCount: 3, currentCount: 3, changed: [{ before: 'Previous value', after: 'New value' }] },
+      }),
+    },
     new AbortController().signal,
   )
   assert.deepEqual(reads, ['Get_Job_Families'])
@@ -42,7 +53,7 @@ test('judge has neither actor history nor writes, and cannot cite generated or b
   assert.equal(v.verdict, 'unknown')
   assert.deepEqual(
     v.checks.map((c) => c.verdict),
-    ['pass', 'unknown', 'unknown'],
+    ['pass', 'unknown', 'unknown', 'pass', 'unknown', 'unknown'],
   )
   assert.equal(run.review, undefined)
 })
