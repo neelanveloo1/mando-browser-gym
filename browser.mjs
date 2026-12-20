@@ -255,12 +255,12 @@ export async function describe(page, a) {
     // the search menu or the full results page, with the same OK as an edit.
     const modal =
       '[role=dialog],dialog,[aria-modal=true],[data-automation-id="reportPrompts"],[data-automation-id="modal"]'
-    // Workday can render a report's option list outside the dialog. Only use
-    // that context for picking a filter, never for an unrelated OK button.
     const browsing =
       /^(Submenu |Related Actions |Discard Changes\?)/i.test(label) ||
       raw.closest('[data-automation-id="relatedActions"],[data-automation-id="instanceLink"]') ||
       e.matches('[aria-expanded][aria-controls]')
+    // Workday can render a report's option list outside the dialog. Only use
+    // that context for picking a filter, never for an unrelated OK button.
     const picker =
       raw.closest(
         '[role=listbox],[role=option],[role=menu],[role=menuitemradio],[role=radio],input[type=radio],[data-automation-id*="prompt" i]',
@@ -279,11 +279,21 @@ export async function describe(page, a) {
         ? Array.from(document.querySelectorAll(modal + ',form')).findLast(isPrompt) || owner
         : owner
     const [title, ...fields] = dialog?.innerText.trim().split(/\s*\n\s*/) || []
+    const edit = /\b(edit|create|maintain|update|modify|delete|submit|save|change|add|remove)\b/i
+    const details =
+      !edit.test(label) &&
+      ((!dialog && /\bDetails$/i.test(label)) ||
+        (label === 'Done' &&
+          /\bDetails$/i.test(title) &&
+          !edit.test(title) &&
+          !dialog.querySelector(
+            'input:not([type=hidden],[disabled],[readonly]),textarea,select,[contenteditable=true]',
+          )))
     const report =
       dialog?.getAttribute('data-automation-id') === 'reportPrompts' ||
       (title &&
         isPrompt(dialog) &&
-        !/\b(edit|create|maintain|update|modify|delete|submit|save)\b/i.test(title) &&
+        !edit.test(title) &&
         (/^View\s/i.test(title) ||
           document.body.innerText.includes('\n' + title + '\nReport\n') ||
           (/^View As Of\b/i.test(fields[0]) && fields.some((f) => f.replace(/\s*\*$/, '') === title))))
@@ -292,11 +302,12 @@ export async function describe(page, a) {
       /^(search|clear search)\b/i.test(label)
     const result =
       !dialog &&
-      (e.closest('[role=tab],[data-automation-id*="search" i]') ||
+      (/\bSearch Results Layout$/i.test(label) ||
+        e.closest('[role=tab],[data-automation-id*="search" i],header [role=link],header a[href]') ||
         e.parentElement?.parentElement?.innerText?.split('\n').some((line) => line.trim() === 'Report'))
     return {
       report: !!(owner && owner === dialog && report),
-      navigation: !!(report || browsing || search || result),
+      navigation: !!(report || details || (browsing && !edit.test(label)) || search || result),
       toggle:
         !(report && picker) &&
         e.matches('input[type=checkbox],input[type=radio],[role=switch],[role=checkbox],[aria-pressed]'),

@@ -105,6 +105,15 @@ test(
     assert.equal((await describe(page, enter)).commit, true)
     await page.getByText('Discard Changes?').focus()
     assert.equal((await describe(page, enter)).navigation, true)
+    await page.setContent(`<h1 tabindex="0">Federated Search Results Layout</h1>
+      <button>Team Details</button><button>Edit Details</button>
+      <div role="dialog"><h2>Team Details</h2><button>Done</button></div>`)
+    for (const label of ['Federated Search Results Layout', 'Team Details', 'Edit Details', 'Done']) {
+      await page.getByText(label, { exact: true }).first().focus()
+      assert.equal((await describe(page, enter)).navigation, label !== 'Edit Details', label)
+    }
+    await page.locator('h2').evaluate((el) => el.insertAdjacentHTML('afterend', '<input>'))
+    assert.equal((await describe(page, enter)).navigation, false)
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('response', (res) => {
