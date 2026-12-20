@@ -176,6 +176,7 @@ for (const reset of [false, true])
         for (const req of requests) {
           assert(req.tools.some((t) => t.type?.startsWith('computer')))
           assert.equal(choice(req), undefined)
+          if (name === 'claude') assert.deepEqual(req.cache_control, { type: 'ephemeral' })
           assert(req.tools.some((t) => t.name === 'workday_code'))
         }
         for (const i of [1, 3]) assert(JSON.stringify(requests[i]).includes('98765'))
@@ -503,3 +504,26 @@ for (const name of Object.keys(agents)) {
     assert.match(JSON.stringify(requests[2]), /Typing skipped/)
   })
 }
+
+test('Gemini acknowledges only the specific code call a reviewer approved', async (t) => {
+  const checked = query('gemini', 'checked')
+  checked.steps[0].safety_decision = { decision: 'require_confirmation' }
+  const sequence = [checked, query('gemini', 'ordinary'), replies.gemini[1]]
+  const requests = [],
+    events = []
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    requests.push(JSON.parse(init.body))
+    return Response.json(sequence.shift())
+  })
+  const env = mockDriver()
+  env.approve = () => events.push('approve')
+  env.code = () => {
+    events.push('run')
+    return '{"value":42}'
+  }
+  assert.equal(await agents.gemini(env, 'fixture'), 'Done')
+  assert.deepEqual(events, ['approve', 'run', 'run'])
+  const output = (i) => JSON.parse(requests[i].input[0].result[0].text)
+  assert.deepEqual(output(1), { value: 42, safety_acknowledgement: true })
+  assert.deepEqual(output(2), { value: 42 })
+})

@@ -14,7 +14,7 @@ import {
   same,
   snapshot,
 } from './records.mjs'
-import { confirm, planUndo, restoreEdits, restoreScreens } from './rollback.mjs'
+import { confirm, planUndo, restoreEdits, restoreScreens } from './rollback.ts'
 export { digest, recordChanges, snapshot } from './records.mjs'
 
 const manual =
@@ -37,11 +37,12 @@ export async function beginReset(
   const watched = new Map(),
     screens = [],
     order = []
-  let uncertain = false,
-    browser = false,
+  // Browser coverage and integrity are independent of whether a request is in flight.
+  let browser = false,
     failure,
-    restoring,
-    busy = false
+    restoring
+  let phase = 'ready'
+  const uncertain = () => journal.at(-1)?.status === 'unverified'
   const pin = (resource, fingerprint) => {
     const scope = digest([tenant, resource])
     return { resource, scope, series: digest([scope, task]), task, fingerprint }
@@ -65,7 +66,7 @@ export async function beginReset(
     if ((await hooks.authorize(info)) === false) return false
     if (state && (await state.read(signal)).fingerprint !== state.expected) fail(new GymError(conflict))
     await fence()
-    requireThat(!restoring, 'Comparison closed.')
+    requireThat(phase === 'dispatching', 'Comparison closed.')
   }
   async function compare(key) {
     try {
@@ -112,9 +113,7 @@ export async function beginReset(
     await confirm(
       approve,
       'A previous run needs independent review. Check pending workflows and restore all changes in Workday, including browser and late-tracked edits, before confirming.',
-      null,
-      false,
-      'Confirm restored',
+      { confirm: 'Confirm restored' },
     )
     if (recovering) await compare(screenPin)
   }
@@ -131,7 +130,7 @@ export async function beginReset(
   reset.message = watched.size ? 'Starting records matched.' : 'Watching for changes.'
 
   async function capture(options) {
-    requireThat(!restoring && !uncertain, 'Comparison closed.')
+    requireThat(phase === 'ready' && !uncertain(), 'Comparison closed.')
     const { read, before, restore, operation } = options || {}
     if (read) {
       const plan = resetPlan(read)
@@ -160,23 +159,20 @@ export async function beginReset(
   }
 
   async function dispatch(...args) {
-    requireThat(!restoring && !busy, 'Comparison closed or another request is in progress.')
-    busy = true
+    requireThat(phase === 'ready', 'Comparison closed or another request is in progress.')
+    phase = 'dispatching'
     try {
       return await send(...args)
     } catch (error) {
-      if (journal.at(-1)?.status === 'pending') {
-        journal.at(-1).status = 'unverified'
-        uncertain = true
-      }
+      if (journal.at(-1)?.status === 'pending') journal.at(-1).status = 'unverified'
       throw error
     } finally {
-      busy = false
+      if (phase === 'dispatching') phase = 'ready'
     }
   }
   async function send(name, options, signal, trace, hooks) {
     if (failure) throw failure
-    if (uncertain) return { error: 'Unverified write. No more requests were dispatched.', uncertain: true }
+    if (uncertain()) return { error: 'Unverified write. No more requests were dispatched.', uncertain: true }
     const spec = resolve(name)
     if (!spec?.write) return workday(name, options, signal, trace, hooks)
     if (irreversible.test(spec.operation))
@@ -202,8 +198,7 @@ export async function beginReset(
         review: true,
         authorize: (info) => authorize(hooks, info),
       })
-      if (result.uncertain) uncertain = true
-      entry.status = uncertain ? 'unverified' : result.saved ? 'manual' : 'rejected'
+      entry.status = result.uncertain ? 'unverified' : result.saved ? 'manual' : 'rejected'
       return result
     }
     let state, prior, target
@@ -244,10 +239,8 @@ export async function beginReset(
       ...hooks,
       authorize: (info) => authorize(hooks, info, state),
     })
-    if (result.uncertain) uncertain = true
-    entry.status = result.saved || uncertain ? 'unverified' : 'rejected'
+    entry.status = result.saved || result.uncertain ? 'unverified' : 'rejected'
     if (result.saved) {
-      uncertain = true
       const id = receiptWID(plan, result.response)
       const observed = id && (await state.read(signal).catch(() => null))
       const row = observed?.rows.get(id)
@@ -271,14 +264,16 @@ export async function beginReset(
       state.receipts.set(id, row)
       state.expected = entry.after = observed.fingerprint
       entry.status = 'verified'
-      uncertain = false
     }
     return result
   }
 
   function restore(options) {
     // All callers share one outcome, including an unknown transport result. Never replay a Put.
-    restoring ??= rollback(options).catch((error) => {
+    if (restoring) return restoring
+    const busy = phase === 'dispatching'
+    phase = 'closed'
+    restoring = rollback(options, busy).catch((error) => {
       const last = journal.at(-1)
       if (last?.phase === 'restore' && last.status === 'pending') last.status = 'unverified'
       integrity.status = 'quarantined'
@@ -286,7 +281,7 @@ export async function beginReset(
     })
     return restoring
   }
-  async function rollback(options) {
+  async function rollback(options, busy) {
     const { signal, approve, stopped } = options
     if (failure) throw failure
     requireThat(!busy && !journal.some((entry) => entry.status === 'pending'), 'A request is still unverified.')
@@ -294,7 +289,7 @@ export async function beginReset(
     const { updates, removals } = await planUndo(r, watched, screens, order, options)
     const { changes } = reset
     requireThat(
-      !uncertain && !r.steps.some((s) => s.uncertain) && !r.error?.startsWith('Unverified API write'),
+      !uncertain() && !r.steps.some((s) => s.uncertain) && !r.error?.startsWith('Unverified API write'),
       'An action is unverified. Check the tenant before retrying.',
     )
     await restoreEdits(updates, journal, workday, fence, options)
@@ -313,9 +308,7 @@ export async function beginReset(
             reset.late.join(', ') +
             '. Check these independently against the original tenant state. '
           : '') + 'Check the replay and confirm no changes remain in Workday.',
-        null,
-        false,
-        'Confirm restored',
+        { confirm: 'Confirm restored' },
       )
     }
     // A model answer, a successful save or an approval cannot substitute for API readback.
@@ -362,7 +355,7 @@ export async function beginReset(
     capture,
     consumeCheckpoint,
     async markBrowser() {
-      requireThat(!restoring && !uncertain, 'Comparison closed.')
+      requireThat(phase === 'ready' && !uncertain(), 'Comparison closed.')
       await markBrowser()
     },
   }

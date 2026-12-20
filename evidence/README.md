@@ -1,6 +1,6 @@
 # Workday GMS run archive
 
-Six completed attempts on a Workday implementation tenant on 19 December 2026. The four handoff exports contain timed browser actions and API operation names. The two earlier exports contain write journals. All six were checked against the private originals before publication.
+Six completed attempts on a Workday implementation tenant on 19 December 2026. The four handoff exports contain timed browser actions and API operation names. The two earlier exports contain write journals. All six were checked against the private originals before publication. Codex handled the handoff approvals. The checks establish consistency within these operator records.
 
 ## Check the records
 
@@ -21,7 +21,9 @@ The original bytes are identified by `exportSHA256`. With authorized access to a
 | [GPT-6.3 Astra](handoff-openai.json) | 4 | 7 | 54.9 s | $0.2573 | Matched |
 | [GPT-6.3 Astra, release repeat](repeat-openai.json) | 4 | 4 | 44.6 s | $0.2324 | Matched |
 
-All four exports have identical task and instruction hashes. Each recorded one confirmed `Put_Job_Family`. The private diffs showed only `Name` changed. The Job Families collection went from `0bf4e94992c0…` to `43fc671ddc4e…` and back. The journal verifies that collection. The overall status is **reviewed** because browser actions also needed confirmation. Codex acted as the operator for those prompts. The browser handoff still needs a human to judge it.
+**Cost caveat.** The Claude adapter did not request prompt caching. Its nine responses reported 75,154 fresh input tokens and zero cache reads. The first GPT run reported 118,552 cached tokens and Gemini reported 590,525. The dollar amounts describe the adapters used that day. The current Claude adapter requests automatic caching. Its savings need a new run.
+
+All four exports have identical task and instruction hashes. Each recorded one confirmed `Put_Job_Family`. The private diffs showed only `Name` changed. The Job Families collection went from `0bf4e94992c0…` to `43fc671ddc4e…` and back. The journal verifies that collection. The overall status is **reviewed** because browser actions also needed confirmation. The browser handoff still needs a human to judge it.
 
 Gemini recorded a script error, recovered, and requested approval for its write. Earlier OpenAI and Gemini attempts stopped before acting with HTTP 401 and 402 respectively. The table includes completed attempts only. The first GPT run followed a credential deployment. The repeat used this release’s split reset and managed-key issuer. Earlier exports lack exact build IDs. No ranking or success rate can be inferred from these samples.
 

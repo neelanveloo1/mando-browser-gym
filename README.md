@@ -4,9 +4,11 @@ Watch Claude, GPT or Gemini configure a real Workday implementation tenant. Each
 
 [Open CONFIG Gym](https://mando-browser-gym.opalescentmanatee3.chatgpt.site/) · [Agent loop](docs/agents.md) · [Reset guarantees](docs/restoration.md) · [CI](https://github.com/neelanveloo1/mando-browser-gym/actions/workflows/ci.yml)
 
-## Evidence from Workday GMS
+## Recorded runs
 
-[Six redacted runs](evidence/README.md) cover two tasks. [Claude](evidence/handoff-claude.json), [GPT](evidence/handoff-openai.json) and [Gemini](evidence/handoff-gemini.json) each renamed a pilot job family through Workday APIs and used the browser for the handoff. The tracked records returned to their starting fingerprints. The [second task](evidence/README.md#2-job-family-and-work-schedule) also changed a work schedule.
+[Six redacted GMS runs](evidence/README.md) cover two tasks. Codex handled the approval prompts. The files let you check the operator’s records for consistency. They carry no independent attestation from Workday or the providers.
+
+[Claude](evidence/handoff-claude.json), [GPT](evidence/handoff-openai.json) and [Gemini](evidence/handoff-gemini.json) each renamed a pilot job family through Workday APIs and used the browser for the handoff. The tracked records returned to their starting fingerprints. The [second task](evidence/README.md#2-job-family-and-work-schedule) also changed a work schedule. The [historical costs](evidence/README.md#1-job-family-and-browser-handoff) predate Claude prompt caching in the Gym.
 
 Run `node evidence/check.mjs` in a clone with Node 24.10+. It checks the archived transitions and recomputes costs for the mixed-tool runs without credentials. [CI](.github/workflows/ci.yml) checks those records offline and uses simulated services for regression tests. A live run needs your own tenant.
 

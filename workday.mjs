@@ -1,8 +1,4 @@
 import { getHeapStatistics } from 'node:v8'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { XMLParser } from 'fast-xml-parser'
 import variant from '@jitl/quickjs-singlefile-cjs-release-sync'
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
@@ -52,7 +48,7 @@ function savedResult(steps, step, offset) {
 
 // A fresh QuickJS guest per script. Only JSON crosses the boundary.
 let runtime
-async function compute(code, call, signal, oauth) {
+async function compute(code, call, signal, oauth, diagnostics) {
   runtime ??= newQuickJSWASMModuleFromVariant(variant)
   const vm = (await runtime).newContext()
   const queue = []
@@ -157,10 +153,14 @@ async function compute(code, call, signal, oauth) {
     for (const { promise } of queue) promise.dispose()
     if (task?.alive) task.dispose()
     try {
+      // In quickjs-emscripten 0.32, WASM heap growth during executePendingJobs can
+      // register a second context. Release it before the owner frees the runtime.
+      for (const context of vm.runtime.contextMap.values()) if (context !== vm) context.dispose()
       vm.dispose()
     } catch {
       // Teardown can abort the WASM module after a result is already serialized.
       // Keep that result and its receipts. Never replay a script to recover it.
+      diagnostics.warning = 'Sandbox teardown failed. Runtime discarded. Script was not retried.'
       runtime = undefined
     }
   }
@@ -416,7 +416,9 @@ export function connectWorkday(home, tenant, { user, password }, identityHost) {
         /(?:oauth|security|accounts?|permissions?|integrations?|notifications?|messages?|interviewfeedback|employeereviews)/i.test(
           operation,
         )) ||
-      restricted.test(request) ||
+      // SOAP fields and reference types are in tags. Text nodes can be ordinary
+      // names like "Secretarial Pool". WQL and report selectors are data too.
+      restricted.test(extra ? request : request.replace(/>[^<]+</g, '><')) ||
       /^(Launch_Integration|Put_Integration|Put_Workday_Account|Put_Security|Send_|Import_File)/i.test(operation)
     )
       return { error: 'Credential, security, file and external delivery operations are unavailable.' }
@@ -474,8 +476,10 @@ export function connectWorkday(home, tenant, { user, password }, identityHost) {
   return dispatch
 }
 
-// One linked MCP pair per run. Neither the endpoint nor credentials are exposed to providers.
-export async function openWorkday(dispatch, signal, hooks = {}) {
+// One workspace per run. Only the host can dispatch authenticated requests.
+export function openWorkday(dispatch, parent, hooks = {}) {
+  const lifetime = new AbortController()
+  const signal = AbortSignal.any([parent, lifetime.signal])
   const notes = new Map()
   let bytes = 0
   function workspace(op, key, value) {
@@ -491,14 +495,11 @@ export async function openWorkday(dispatch, signal, hooks = {}) {
     else notes.delete(key)
     return { ok: true }
   }
-  const server = new Server({ name: 'workday', version: '1.0.0' }, { capabilities: { tools: {} } })
-  const client = new Client({ name: 'gym', version: '1.0.0' })
-  const [local, remote] = InMemoryTransport.createLinkedPair()
-  const { name, description, parameters: inputSchema } = tool
-
   async function query({ code } = {}) {
+    signal.throwIfAborted()
     if (typeof code !== 'string' || !code.trim()) return { error: 'Expected JavaScript.' }
     const calls = []
+    const diagnostics = {}
     const result = await compute(
       code,
       async ([name, options, offset, value]) => {
@@ -512,26 +513,15 @@ export async function openWorkday(dispatch, signal, hooks = {}) {
       },
       signal,
       hooks.oauth,
+      diagnostics,
     )
-    return { ...result, calls }
+    return { ...result, ...diagnostics, calls }
   }
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name, description, inputSchema }] }))
-  server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    if (params.name !== name) throw Error('Unknown tool')
-    const result = await query(params.arguments)
-    return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: !!result.error }
-  })
-  await server.connect(remote)
-  await client.connect(local)
   return {
-    async call(args) {
-      // A single script may paginate for longer than MCP's one-minute default.
-      const result = await client.callTool({ name, arguments: args }, undefined, { signal, timeout: 24 * 60 * 60_000 })
-      return JSON.parse(result.content[0].text)
-    },
-    close: () => {
+    call: query,
+    close() {
+      lifetime.abort()
       notes.clear()
-      return client.close()
     },
   }
 }

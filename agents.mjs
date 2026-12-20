@@ -337,7 +337,8 @@ async function gemini(env, key) {
         }
       }
       if (call.name === tool.name) {
-        const text = await env.code(a)
+        const output = await env.code(a)
+        const text = result.safety_acknowledgement ? JSON.stringify({ ...JSON.parse(output), ...result }) : output
         body.input.push({
           type: 'function_result',
           name: call.name,
@@ -417,6 +418,7 @@ async function claude(env, key) {
   const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
   const body = {
     model: models.claude.id,
+    cache_control: { type: 'ephemeral' },
     // Messages requires an explicit maximum. Use Opus 5.5's output ceiling.
     max_tokens: 128000,
     // Opus binds its history to the same tool definitions on every turn.

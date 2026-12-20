@@ -5,7 +5,7 @@
 ```text
                          ┌─ Playwright ─────────── Chromium ──┐
 Model ⇄ session runner ──┤                                    ├─ Workday GMS
-                         └─ MCP ── QuickJS ── Workday client ─┘
+                         └─ QuickJS ──────── Workday client ─┘
 ```
 
 | Question | Entry point |
@@ -19,13 +19,15 @@ Model ⇄ session runner ──┤                                    ├─ Wor
 
 OpenAI receives replayed inputs, Claude receives the message history and Gemini continues the previous interaction. Each adapter translates the provider's computer actions for the same 1280 × 800 browser. Context windows, native tool formats and provider safety checks differ. The actor starts without prior attempts or human grades. Gemini receives the page URL and an image after browser actions. Claude requests screenshots through its computer toolset. The OpenAI SDK calls the screenshot driver.
 
+Claude requests [automatic prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#automatic-caching). The meter uses each response’s actual usage, including cache writes and reads. A cache hit depends on the provider and the shared prefix.
+
 Each `workday_code` call starts a fresh JavaScript context. Use `workday.save(key, value)`, `workday.load(key)`, `workday.keys()` and `workday.forget(key)` to share JSON data within an attempt. Await each call. The runner discards this workspace when the task ends.
 
 A tool result over 12,000 characters returns a preview. Read the saved result with `(await workday.result(step)).value` or page through its JSON text with `await workday.result(step, offset)` until `nextOffset` is null. Neither repeats the Workday request.
 
 ## Inspect an operation
 
-The [MCP tool](../workday.mjs) accepts an async JavaScript function body. These examples run inside the tool. This script inspects the bundled schema without contacting Workday.
+The [workday_code tool](../workday.mjs) accepts an async JavaScript function body. These examples run inside the tool. This script inspects the bundled schema without contacting Workday.
 
 ```js
 return {
@@ -51,6 +53,8 @@ Reads support `refs` (an array of `{ type, id }`), `criteria`, `asOf` and `inclu
 
 `workday.call(operation, { body })` submits request fields through the authenticated host. For an update, supply the original reference and preserve unrelated fields. The runner records write attempts and receipts separately. An uncertain write stops the run. Inspect the tenant before retrying. [Restoration](restoration.md) explains how comparison mode validates and reverses supported edits.
 
+A provider may require confirmation before the Gym runs a tool. The Gym applies its own checks to every provider. For example, a SOAP request to Payroll requires review even when it only reads configuration. Each pause is recorded separately. Agent time excludes approval waits.
+
 QuickJS has a 64 MiB memory limit and a 200 ms execution watchdog excluding network waits. The host holds credentials, encodes SOAP and enforces tenant routing. Guest scripts have no direct network, file or browser access. Workday Web Services and browser permissions can differ. Sensitive requests and writes outside `Put_*` require approval. The [host filters](../workday.mjs) restrict credentials, file transfers and external delivery. Screens and custom fields can still contain sensitive data.
 
 | Additional connection | Tool | Requirements |
@@ -70,7 +74,7 @@ Select **Download trace JSON** on a completed run. The [export allowlist](../pub
 | `format`, `id`, `model`, `version` | Export schema, attempt ID, provider and requested model ID |
 | `task`, `instructions` | User request and full task instructions sent by the adapter |
 | `steps` | Ordered browser inputs, observations, scripts, outcomes and cleanup actions. Code steps store the JavaScript and serialized tool result |
-| `approvals` | Decision, phase, time and replay frame for each prompt requiring a human |
+| `approvals` | Decision, phase, time, wait in milliseconds, replay frame and source for each prompt. New traces distinguish provider safety checks (`provider`) from Gym policy (`gym-api`, `gym-browser`, `reset`) |
 | `metrics` | Task-only browser actions, script calls, API reads, write attempts and transitions between browser and code. Automatic frame updates, blocked inputs and cleanup are excluded. Timing is in milliseconds |
 | `meter` | Provider-reported usage and estimated USD including any assisted cleanup. Each priced response in `usage` gives its phase, token counts and USD rates per million in the order fresh input, output, cache read, short write, long write. Missing usage leaves an incomplete estimate |
 | `diff`, `partialDiff` | Observed field changes before cleanup and gaps in readback. A late baseline is the first observed state |

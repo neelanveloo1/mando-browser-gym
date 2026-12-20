@@ -243,6 +243,7 @@ export async function describe(page, a) {
       e.getAttribute('aria-label') ||
       e.getAttribute('placeholder') ||
       e.labels?.[0]?.innerText ||
+      (e.matches('input[type=submit],input[type=button]') && e.value) ||
       e.innerText ||
       e.title ||
       ''
@@ -250,7 +251,12 @@ export async function describe(page, a) {
       .trim()
       .replace(/\s+/g, ' ')
       .slice(0, 72)
+    // A report prompt can use the same OK button as an edit. Only exempt
+    // explicit report controls in the current dialog, never the page behind it.
+    const dialog = e.closest('[role=dialog],dialog,form,[data-automation-id="reportPrompts"]')
+    const report = dialog?.getAttribute('data-automation-id') === 'reportPrompts'
     return {
+      report,
       label,
       editable: e.matches(
         'textarea,input:not([type=button],[type=submit],[type=checkbox],[type=radio],[type=file]),[contenteditable=true]',
@@ -310,7 +316,9 @@ export async function describe(page, a) {
   const activating = type.endsWith('click') || (type === 'keypress' && /^Press (Enter|Space)$/.test(action))
   const ask =
     activating && /\b(delete|remove|rescind|terminate|send|approve|reject|sign|pay|publish|deactivate)\b/i.test(label)
-  const commit = ask || (activating && /^(save|submit|apply|confirm|update)\b/i.test(label))
+  const commit =
+    ask ||
+    (activating && (/^(save|submit|apply|confirm|update)\b/i.test(label) || (!info.report && /^ok$/i.test(label))))
   return { action, ask, commit, where, focus: [info.role, info.label] }
 }
 export async function perform(page, a, signal) {

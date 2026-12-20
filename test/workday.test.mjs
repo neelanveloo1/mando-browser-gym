@@ -14,11 +14,29 @@ const report = `<s:Envelope><s:Body><w:Get_Organizations_Response>
 </w:Get_Organizations_Response></s:Body></s:Envelope>`
 
 async function fixture(t, read = connectWorkday(home, 'fixture', auth), hooks) {
-  const mcp = await openWorkday(read, new AbortController().signal, hooks)
-  t.after(() => mcp.close())
-  return (code) => mcp.call({ code })
+  const workspace = openWorkday(read, new AbortController().signal, hooks)
+  t.after(() => workspace.close())
+  return (code) => workspace.call({ code })
 }
 const code = 'return (await workday.call("Get_Organizations")).records'
+test('six nested pages grow the WASM heap without leaving contexts behind', async (t) => {
+  // Test disposal independently of the execution watchdog on slower CI machines.
+  t.mock.timers.enable({ apis: ['Date'] })
+  const nested = Array.from({ length: 48 }, (_, id) => ({ ref: { ids: { WID: 'id' + id }, name: 'Team' } }))
+  const records = Array.from({ length: 999 }, (_, i) => ({ data: { i, nested } }))
+  const read = t.mock.fn(async () => ({ records }))
+  const run = await fixture(t, read)
+  const result = await run(`
+    let count = 0
+    for (let page = 1; page <= 6; page++) {
+      const {records} = await workday.call('Get_Organizations', {page, count: 999})
+      count += records.filter(r => r.data.i % 3 === 0 && r.data.nested.length === 48).length
+    }
+    return count`)
+  assert.equal(result.value, 1998)
+  assert.equal(result.warning, undefined)
+  assert.equal(read.mock.callCount(), 6)
+})
 test('workspace spans scripts in one run only, with value semantics and independent deletion', async (t) => {
   const a = await fixture(t),
     b = await fixture(t)
@@ -364,6 +382,7 @@ test('a teardown fault preserves a completed write and replaces the runtime with
   const result = await run('return await ' + save)
   assert.equal(result.value.saved, true)
   assert.equal(result.calls[0].status, 'confirmed')
+  assert.match(result.warning, /teardown failed/)
   assert.equal((await run('return 42')).value, 42)
   assert.equal(fetch.mock.callCount(), 1)
   const [first, next] = contexts.mock.calls
@@ -393,4 +412,34 @@ test('scripts can reduce a large multilingual Workday page inside the sandbox', 
     'const rows = (await workday.call("Get_Organizations")).records; return rows.reduce((n,r) => n+r.data.label.length,0)',
   )
   assert.equal(result.value, 1_600_000, result.error)
+})
+
+test('SOAP names may contain "secret" while sensitive selectors remain blocked', async (t) => {
+  const fetch = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(receipt.replaceAll('Work_Schedule_Calendar_Group', 'Job_Family')),
+  )
+  const wd = connectWorkday(home, 'fixture', auth)
+  wd.oauth('fixture')
+  const run = await fixture(t, wd, { authorize: async () => true })
+  const result = await run('return workday.call("Put_Job_Family",{body:{Job_Family_Data:{Name:"Secretarial Pool"}}})')
+  assert.equal(result.value.saved, true)
+  assert.match(fetch.mock.calls[0].arguments[1].body, /<w:Name>Secretarial Pool</)
+  for (const code of [
+    'workday.call("Get_External_Student_Transcripts",{include:["Include_External_Credential_Data"]})',
+    'workday.wql("SELECT password FROM accounts")',
+    'workday.report("owner","Access_Tokens")',
+    'workday.rest("common/v1/types",{method:"PATCH",body:{nested:{access_token:"fake"}}})',
+  ])
+    assert.match((await run('return ' + code)).error, /Credential/)
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('closing a workspace revokes its dispatch function', async (t) => {
+  const dispatch = t.mock.fn()
+  const workspace = openWorkday(dispatch, new AbortController().signal)
+  workspace.close()
+  await assert.rejects(workspace.call({ code }), { name: 'AbortError' })
+  assert.equal(dispatch.mock.callCount(), 0)
 })

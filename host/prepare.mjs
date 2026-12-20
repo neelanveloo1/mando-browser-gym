@@ -7,7 +7,7 @@ import { build } from 'esbuild'
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
 mkdirSync('runner', { recursive: true })
 // Discard retired bundles when upgrading an existing checkout.
-for (const name of ['evaluate.mjs', 'research.mjs']) rmSync('runner/' + name, { force: true })
+for (const name of ['evaluate.mjs', 'research.mjs', 'rollback.mjs']) rmSync('runner/' + name, { force: true })
 for (const entry of readdirSync('runner', { withFileTypes: true })) {
   if (!entry.isFile() || !runnerFiles.includes(entry.name))
     throw Error('Unexpected file in host/runner. Check the staging directory before rebuilding.')

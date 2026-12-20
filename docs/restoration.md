@@ -2,7 +2,7 @@
 
 A comparison can verify the configured Get collections visible to its integration account. It cannot certify an entire tenant. Prefer a disposable, isolated tenant for tasks that can trigger workflows, integrations, notifications, payroll, or writes outside those collections.
 
-[Snapshot and diff](../records.mjs) · [Write tracking and final checks](../reset.mjs) · [Undo](../rollback.mjs) · [Dependency ordering](../restoration.ts)
+[Snapshot and diff](../records.mjs) · [Write tracking and final checks](../reset.mjs) · [Undo](../rollback.ts) · [Dependency ordering](../restoration.ts)
 
 ## What counts as restored
 
@@ -17,6 +17,8 @@ A schema-compatible Put can still have downstream business effects. Known irreve
 ## Browser changes
 
 In reset mode the [agent instructions](../agents.mjs) require a fresh `workday.checkpoint({ before, restore })` before each browser edit. The agent records the original screen and describes how to reverse the change. A separate `workday.checkpoint({ read: 'Get_…' })` can capture a corresponding API collection. A snapshot taken after a possible edit establishes only the first observed value.
+
+The runner checks common commit labels, including **OK**, when clicking or activating the focused control by keyboard. An explicitly marked report prompt can also use **OK** to open a report. Unrecognized OK buttons require a checkpoint. Labels are a heuristic. Custom actions, translations and implicit saves can escape detection.
 
 Browser edits and creations can require a metered cleanup pass by the same model in a fresh conversation. Keep the tab open. Review each proposed input against the original state. If cleanup is blocked, inspect Workday before starting another attempt. Replay controls never undo a write.
 

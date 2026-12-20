@@ -4,7 +4,7 @@
 
 ## 1. Build from a fresh clone
 
-Use Node 24, npm, an authenticated Vercel CLI and your own infrastructure. Start in the repository root.
+Use Node 24.10+, npm, an authenticated Vercel CLI and your own infrastructure. Start in the repository root.
 
 ```sh
 npm ci --ignore-scripts
@@ -12,7 +12,7 @@ npm ci --prefix host --ignore-scripts
 npm test
 ```
 
-The build stages an explicit [file list](assets.mjs) under `host/runner/` and bundles the MCP and QuickJS dependencies into `runner/workday.mjs`. Use Node 24 for the runner so it loads `restoration.ts` directly. Keep the checked-in `workday-schema.json.gz` beside that module in the runner. The hosted browser uses it for both reads and writes. Deploy the launcher before updating the UI. Older sessions must be ended before starting a run with the new tools. The public Worker at `site/dist/server/index.js` contains its own UI assets. Both outputs are ignored by Git. Rebuild before deploying either component. Do not deploy the repository root as a static site.
+The build stages an explicit [file list](assets.mjs) under `host/runner/` and bundles QuickJS and the Workday client into `runner/workday.mjs`. Use Node 24.10+ for native TypeScript support. Keep the checked-in `workday-schema.json.gz` beside that module in the runner. The hosted browser uses it for both reads and writes. Deploy the launcher before updating the UI. Older sessions must be ended before starting a run with the new tools. The public Worker at `site/dist/server/index.js` contains its own UI assets. Both outputs are ignored by Git. Rebuild before deploying either component. Do not deploy the repository root as a static site.
 
 ## 2. Create the Chrome image and launcher
 

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chromium } from 'playwright-core'
+import { describe } from '../browser.mjs'
 
 test(
   'local gym opens a session, queries Workday, changes a setting, meters and saves a graded replay',
@@ -28,6 +29,18 @@ test(
     const context = await browser.newContext({ reducedMotion: 'reduce' })
     context.setDefaultTimeout(12000)
     const page = await context.newPage()
+    // Workday reuses the OK label for configuration and report prompts.
+    await page.setContent(`<form data-automation-id="reportPrompts"><input type="submit" value="OK"></form>
+      <div role="dialog"><h2>Edit job family</h2><button data-automation-id="wd-CommandButton_uic_okButton"><span>OK</span></button></div>`)
+    const button = page.locator('button')
+    const { x, y } = await button.boundingBox()
+    const click = { type: 'click', x: Math.ceil(x + 10), y: Math.ceil(y + 8) }
+    assert.equal((await describe(page, click)).commit, true)
+    await button.focus()
+    const enter = { type: 'keypress', keys: ['Enter'] }
+    assert.equal((await describe(page, enter)).commit, true)
+    await page.locator('input').focus()
+    assert.equal((await describe(page, enter)).commit, false)
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('response', (res) => {

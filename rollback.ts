@@ -1,23 +1,60 @@
 // Reconcile receipts before issuing any inverse. The caller owns final verification.
 import { GymError, requireThat } from './browser.mjs'
-import { journalEntry, rollbackOrder } from './restoration.ts'
+import { journalEntry, rollbackOrder, type JournalEntry } from './restoration.ts'
 import { conflict, digest, inverse, receiptWID, recordChanges, rowDigest, same } from './records.mjs'
-const label = (row) => row.type.replaceAll('_', ' ') + ' “' + row.name + '” (' + row.id + ')'
 
-export async function confirm(approve, ...args) {
-  requireThat(approve && (await approve(...args)) !== false, 'Review required. Check Workday before retrying.')
+type Row = { id: string; type: string; name: string; data: Record<string, unknown> }
+type Rows = Map<string, Row>
+type Snapshot = { rows: Rows; fingerprint: string }
+type Collection = {
+  plan: { read: string; write: string; ref: string; data: string; receipt: string }
+  before: Snapshot
+  read(signal: AbortSignal): Promise<Snapshot>
+  receipts: Rows
+  late: boolean
+}
+type Change = { state: Collection; row: Row; index: number }
+type Edit = Change & { original: Row; current: Rows }
+type Screen = { frame: number; before: string; restore: string; image: Buffer }
+type Check = () => Promise<void>
+type Review = (action: string, options?: { confirm: string }) => Promise<boolean>
+type Cleanup = {
+  signal: AbortSignal
+  stopped: boolean
+  approve: Review
+  record(action: string, saved: boolean): void
+  remove(targets: string[], check: () => Promise<boolean>, screens: Screen[]): Promise<void>
+}
+type Write = (
+  operation: string,
+  request: ReturnType<typeof inverse>,
+  signal: AbortSignal,
+  trace: unknown[],
+  hooks: { authorize(info: { review: boolean }): Promise<void> },
+) => Promise<{ saved?: boolean; uncertain?: boolean; response?: unknown }>
+
+const label = (row: Row) => row.type.replaceAll('_', ' ') + ' “' + row.name + '” (' + row.id + ')'
+
+export async function confirm(approve: Review, action: string, options?: { confirm: string }) {
+  requireThat(approve && (await approve(action, options)) !== false, 'Review required. Check Workday before retrying.')
 }
 
-export async function planUndo(r, watched, screens, order, { signal, approve, stopped }) {
+export async function planUndo(
+  r: { reset: { changes?: string[] } },
+  watched: Map<string, Collection>,
+  screens: Screen[],
+  order: [Collection, string][],
+  { signal, approve, stopped }: Cleanup,
+) {
   const { reset } = r
   reset.changes = []
   const { changes } = reset
-  const edits = [],
-    created = []
+  const edits: Edit[] = [],
+    created: Change[] = []
   for (const state of watched.values()) {
     const { before, receipts } = state
     const after = await state.read(signal)
-    state.current = new Map(after.rows)
+    const current = new Map(after.rows)
     recordChanges(r, state.plan.read, before, after, state.late)
     for (const row of before.rows.values())
       if (!after.rows.has(row.id)) {
@@ -42,7 +79,8 @@ export async function planUndo(r, watched, screens, order, { signal, approve, st
         if (original) continue
       }
       const index = order.findLastIndex(([owner, id]) => owner === state && id === row.id)
-      ;(original ? edits : created).push({ state, row, original, index })
+      if (original) edits.push({ state, row, original, index, current })
+      else created.push({ state, row, index })
     }
   }
 
@@ -53,10 +91,16 @@ export async function planUndo(r, watched, screens, order, { signal, approve, st
   }
 }
 
-export async function restoreEdits(updates, journal, workday, fence, { signal, approve, stopped, record }) {
-  for (const { state, row, original } of updates) {
+export async function restoreEdits(
+  updates: Edit[],
+  journal: JournalEntry[],
+  workday: Write,
+  fence: Check,
+  { signal, approve, stopped, record }: Cleanup,
+) {
+  for (const { state, row, original, current } of updates) {
     const { plan } = state
-    const entry = journalEntry('restore', plan.write, rowDigest(state.current))
+    const entry = journalEntry('restore', plan.write, rowDigest(current))
     entry.source = plan.read
     entry.target = digest([plan.read, row.id])
     journal.push(entry)
@@ -76,7 +120,7 @@ export async function restoreEdits(updates, journal, workday, fence, { signal, a
     requireThat(saved, 'Could not confirm the restore. Check Workday before retrying.')
     entry.after = (await state.read(signal)).fingerprint
     requireThat(
-      entry.after === rowDigest(state.current.set(row.id, original)),
+      entry.after === rowDigest(current.set(row.id, original)),
       'Workday differs from the expected restoration. Check Workday before retrying.',
     )
     entry.status = 'verified'
@@ -84,12 +128,12 @@ export async function restoreEdits(updates, journal, workday, fence, { signal, a
 }
 
 export async function restoreScreens(
-  removals,
-  screens,
-  changes,
-  fence,
-  markBrowser,
-  { signal, approve, stopped, remove },
+  removals: Change[],
+  screens: Screen[],
+  changes: string[],
+  fence: Check,
+  markBrowser: Check,
+  { signal, approve, stopped, remove }: Cleanup,
 ) {
   if (removals.length || screens.length) {
     requireThat(!stopped, 'Stopped. Check remaining changes in Workday.')

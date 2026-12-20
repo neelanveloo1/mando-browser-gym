@@ -54,15 +54,29 @@ export function start({ task, model, baseline, scope = '' }, page, key, workday,
   runs.unshift(r)
 
   active = { r, control: new AbortController() }
-  run(r, page, key, active, workday, checkpoint, freshHome).catch(() => {
-    active = null
-    console.error('Unable to save the run. Check disk space and permissions.')
-  })
+  run(r, page, key, active, workday, checkpoint, freshHome)
+    .catch((error) => {
+      r.failureKind = 'runner'
+      r.error = runnerError(error)
+      if (r.reset) r.reset.status = 'blocked'
+    })
+    .finally(() => {
+      r.end = Date.now()
+      active = null
+    })
   return r.id
+}
+// Raw browser and transport errors can contain tenant values or credentials.
+function runnerError(error) {
+  if (error instanceof GymError) return error.message
+  if (['ENOSPC', 'EACCES', 'EPERM', 'EROFS', 'EDQUOT'].includes(error?.code))
+    return 'Could not write the replay (' + error.code + '). Check local storage and permissions.'
+  const kind = error instanceof TypeError ? 'TypeError' : error instanceof RangeError ? 'RangeError' : 'runner error'
+  return 'Could not finish the run (' + kind + '). Check the last recorded step.'
 }
 async function run(r, page, key, session, workday, checkpoint, freshHome) {
   let signal = session.control.signal
-  let screen, mcp, calls, comparison, env, locked, checkTargets
+  let screen, workspace, calls, comparison, env, locked, checkTargets
   const cleaned = new Error('Cleanup complete')
   const reservation = { tenant: digest(r.tenant.toLowerCase()), attempt: digest(r.id) }
   const guard = (data) => checkpoint({ ...reservation, ...data })
@@ -75,13 +89,10 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
     async authorize({ service, operation, options, review, write }) {
       if (
         review &&
-        !(await approve(
-          service + '.' + operation + ' · ' + JSON.stringify(options),
-          null,
-          false,
-          null,
-          write === false,
-        ))
+        !(await approve(service + '.' + operation + ' · ' + JSON.stringify(options), {
+          source: 'gym-api',
+          canSkip: write === false,
+        }))
       )
         return false
       signal.throwIfAborted()
@@ -132,12 +143,13 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
     return screen
   }
   // Bind each approval to both the requested action and the screen the reviewer saw.
-  async function approve(action, where, refreshed = false, confirm, canSkip = false) {
+  async function approve(action, options = {}) {
+    const { where, refreshed = false, confirm, canSkip = false, source = 'reset' } = options
     signal.throwIfAborted()
     const before = await observe()
     signal.throwIfAborted()
     const since = Date.now()
-    r.pending = { action, where, refreshed, confirm, canSkip, since, token: randomUUID() }
+    r.pending = { action, source, where, refreshed, confirm, canSkip, since, token: randomUUID() }
     let allowed
     try {
       allowed = await new Promise((resolve, reject) => {
@@ -149,20 +161,23 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
         signal.addEventListener('abort', cancel, { once: true })
       })
     } finally {
+      const waitMs = Date.now() - since
       r.approvals.push({
         at: since,
+        waitMs,
+        source,
         frame: r.frame,
         phase: r.agentEnd ? 'cleanup' : r.agentStart ? 'task' : 'setup',
         decision: allowed == null ? 'stopped' : allowed ? 'approved' : 'declined',
       })
-      r.waitMs = (r.waitMs || 0) + Date.now() - since
+      r.waitMs = (r.waitMs || 0) + waitMs
       delete session.resume
       delete r.pending
     }
     if (!allowed) return false
     // Discard the original approval if a Workday widget repainted in the meantime.
     if (!before.equals(await observe())) {
-      return approve(action, where, true, confirm, canSkip)
+      return approve(action, { ...options, refreshed: true })
     }
     return true
   }
@@ -202,7 +217,7 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
       return skip('Capture the original setting first with workday.checkpoint({before,restore}) in workday_code.')
     const ask = info.ask || (!!checkTargets && input)
     if (ask) {
-      await approve(info.action, info.where)
+      await approve(info.action, { where: info.where, source: 'gym-browser' })
       if (checkTargets && !(await checkTargets())) throw cleaned
       requireThat(JSON.stringify(info) === JSON.stringify(await target()), 'Target changed during review.')
     }
@@ -281,7 +296,7 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
       },
     })
   }
-  try {
+  async function setup() {
     if (checkpoint) {
       await guard({ op: 'acquire', exclusive: !!r.reset })
       locked = true
@@ -296,65 +311,68 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
       hooks.checkpoint = comparison.capture
     }
     await observe()
+  }
+  async function executeCode(args) {
+    signal.throwIfAborted()
+    requireThat(await ready(page), 'Session ended or left the selected tenant.')
+    signal.throwIfAborted()
+    const code = typeof args?.code === 'string' ? args.code : ''
+    r.querying = { action: 'Running JavaScript', code }
+    workspace ??= openWorkday(comparison?.dispatch || workday, signal, hooks)
+    calls = []
+    let result
+    try {
+      result = await workspace.call({ code })
+    } finally {
+      delete r.querying
+      // Preserve the request even when a stop, disconnect or script error follows a save.
+      if (result || calls.length) {
+        const writes = calls.filter((c) => c.kind === 'write')
+        const label = calls.map((c) => c.operation).join(', ') || 'JavaScript'
+        for (const write of writes) if (write.status === 'pending') write.status = 'unverified'
+        const statuses = new Set(writes.map((c) => c.status))
+        const uncertain = statuses.has('unverified')
+        const prefix = uncertain
+          ? 'Unverified write'
+          : statuses.size > 1
+            ? 'Mixed write results'
+            : statuses.has('confirmed')
+              ? 'Write confirmed'
+              : writes.length
+                ? 'Write rejected'
+                : result?.error
+                  ? 'Failed'
+                  : ''
+        append(r, {
+          type: 'code',
+          at: Date.now(),
+          action: prefix ? prefix + ' · ' + label : label,
+          apiCalls: calls.length,
+          apiWrites: writes.length,
+          confirmed: writes.filter((w) => w.status === 'confirmed').length,
+          rejected: writes.filter((w) => w.status === 'rejected').length,
+          code,
+          output: JSON.stringify(result || { error: 'Script interrupted', calls }),
+        })
+        frame(screen, r.steps.length)
+        if (uncertain) session.control.abort(unverified)
+      }
+    }
+    signal.throwIfAborted()
+    requireThat(await ready(page), 'Session ended or left the selected tenant.')
+    return modelResult(r.steps)
+  }
+  async function runAgent() {
     env = {
       reset: !!comparison,
-      code: async (args) => {
-        signal.throwIfAborted()
-        requireThat(await ready(page), 'Session ended or left the selected tenant.')
-        signal.throwIfAborted()
-        const code = typeof args?.code === 'string' ? args.code : ''
-        r.querying = { action: 'Running JavaScript', code }
-        mcp ??= await openWorkday(comparison?.dispatch || workday, signal, hooks)
-        calls = []
-        let result
-        try {
-          result = await mcp.call({ code })
-        } finally {
-          delete r.querying
-          // Preserve the request even when a stop, disconnect or script error follows a save.
-          if (result || calls.length) {
-            const writes = calls.filter((c) => c.kind === 'write')
-            const label = calls.map((c) => c.operation).join(', ') || 'JavaScript'
-            for (const write of writes) if (write.status === 'pending') write.status = 'unverified'
-            const statuses = new Set(writes.map((c) => c.status))
-            const uncertain = statuses.has('unverified')
-            const prefix = uncertain
-              ? 'Unverified write'
-              : statuses.size > 1
-                ? 'Mixed write results'
-                : statuses.has('confirmed')
-                  ? 'Write confirmed'
-                  : writes.length
-                    ? 'Write rejected'
-                    : result?.error
-                      ? 'Failed'
-                      : ''
-            append(r, {
-              type: 'code',
-              at: Date.now(),
-              action: prefix ? prefix + ' · ' + label : label,
-              apiCalls: calls.length,
-              apiWrites: writes.length,
-              confirmed: writes.filter((w) => w.status === 'confirmed').length,
-              rejected: writes.filter((w) => w.status === 'rejected').length,
-              code,
-              output: JSON.stringify(result || { error: 'Script interrupted', calls }),
-            })
-            frame(screen, r.steps.length)
-            if (uncertain) session.control.abort(unverified)
-          }
-        }
-        signal.throwIfAborted()
-        requireThat(await ready(page), 'Session ended or left the selected tenant.')
-        return modelResult(r.steps)
-      },
+      code: executeCode,
       usage: (usage) => recordUsage(r, usage),
       task: r.task,
       signal,
       act,
       skip,
       observe,
-      approve,
+      approve: (action) => approve(action, { source: 'provider' }),
       png: () => screen,
       url: () => page.url().split(/[?#]/)[0],
     }
@@ -364,16 +382,46 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
     r.result = await agents[r.model](env, key)
     requireThat(r.result, 'The model returned no final answer.')
     await observe()
+  }
+  async function collectChanges() {
+    for (const { plan, before, late } of tracked.values()) {
+      if (!before) continue
+      const after = await snapshot(plan, workday, signal).catch(() => null)
+      if (after) recordChanges(r, plan.read, before, after, late)
+      else r.partialDiff = true
+    }
+  }
+  async function finish() {
+    workspace?.close()
+    delete r.querying
+    delete r.pending
+    delete session.resume
+    if (!r.reset) return collectChanges()
+    try {
+      requireThat(comparison, r.error || 'Reset unavailable.')
+      await cleanup()
+    } catch (e) {
+      r.reset.status = 'blocked'
+      r.reset.message =
+        e instanceof GymError && !signal.aborted ? e.message : 'Reset unverified. Check Workday before retrying.'
+    }
+    delete r.pending
+    delete session.resume
+  }
+  try {
+    await setup()
+    await runAgent()
   } catch (e) {
-    if (!signal.aborted) r.failureKind = e.provider || e.status ? 'provider' : 'runner'
+    if (!signal.aborted) r.failureKind = e?.provider || e?.status ? 'provider' : 'runner'
     if (signal.reason === unverified || calls?.some((c) => c.status === 'unverified')) r.error = unverified
     else if (signal.reason instanceof GymError) r.error = signal.reason.message
     else if (signal.aborted) r.error = 'Stopped by reviewer.'
     else if (r.steps.at(-1)?.uncertain)
       r.error = 'Could not verify the last action in Chrome. It may have taken effect. Check Workday before retrying.'
     else if (e instanceof GymError) r.error = e.message
-    else if (e.status) r.error = providerError(e.status)
-    else if (e.name === 'TimeoutError') r.error = 'Request timed out. Check the browser before retrying.'
+    else if (e?.status) r.error = providerError(e.status)
+    else if (e?.code || e instanceof TypeError || e instanceof RangeError) r.error = runnerError(e)
+    else if (e?.name === 'TimeoutError') r.error = 'Request timed out. Check the browser before retrying.'
     else if (screen) r.error = 'The browser or provider stopped responding. Check the last recorded step.'
     else r.error = 'Could not start the browser. Check Chrome and your sign-in.'
   } finally {
@@ -381,33 +429,13 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
       r.agentEnd = Date.now()
       r.agentWait = (r.waitMs || 0) - r.setupWait
     }
-    await mcp?.close().catch(() => {})
-    delete r.querying
-    delete r.pending
-    delete session.resume
-    for (const { plan, before, late } of tracked.values()) {
-      if (!before) continue
-      const after = await snapshot(plan, workday, signal).catch(() => null)
-      if (after) recordChanges(r, plan.read, before, after, late)
-      else r.partialDiff = true
+    try {
+      await finish()
+    } finally {
+      if (locked)
+        await guard({ op: 'release' }).catch(() => {
+          r.reservationError = 'Release failed. End this browser session before the next comparison.'
+        })
     }
-    if (r.reset) {
-      try {
-        requireThat(comparison, r.error || 'Reset unavailable.')
-        await cleanup()
-      } catch (e) {
-        r.reset.status = 'blocked'
-        r.reset.message =
-          e instanceof GymError && !signal.aborted ? e.message : 'Reset unverified. Check Workday before retrying.'
-      }
-      delete r.pending
-      delete session.resume
-    }
-    if (locked)
-      await guard({ op: 'release' }).catch(() => {
-        r.reservationError = 'Release failed. End this browser session before the next comparison.'
-      })
-    r.end = Date.now()
-    active = null
   }
 }

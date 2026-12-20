@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { agents } from '../agents.mjs'
+import { connectWorkday } from '../workday.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'mando-gym-test-'))
 process.env.GYM_DATA = dir
@@ -61,6 +62,14 @@ test('missed input is inert, a changed frame requires fresh consent, and Back ex
   await until(() => r.end)
   assert.equal(count, 1)
   assert.equal(clicks, 1)
+  assert.deepEqual(
+    r.approvals.map((a) => a.source),
+    ['gym-browser', 'gym-browser'],
+  )
+  assert.equal(
+    r.approvals.reduce((sum, a) => sum + a.waitMs, 0),
+    r.waitMs,
+  )
   assert.equal(r.result, 'done')
   assert.equal(r.steps.at(-1).type, 'history')
   assert(gym.needsBaseline())
@@ -333,4 +342,64 @@ test('a provider failure still restores a confirmed edit without prompting anoth
   assert.equal(name, 'Morning')
   assert.equal(spy.mock.callCount(), 1)
   assert.match(run.steps.at(-1).action, /Reset · Submitted/)
+})
+
+test(
+  'reset skips uncheckpointed OK and distinguishes provider and API review in the replay',
+  { timeout: 5000 },
+  async (t) => {
+    const page = { ...comparisonPage, evaluate: (_, point) => (point === undefined ? true : { label: 'OK' }) }
+    t.mock.method(agents, 'openai', async (env) => {
+      const blocked = await env.act({ type: 'click', x: 20, y: 10 })
+      assert.match(blocked.error, /checkpoint/)
+      await env.approve('Provider check')
+      await env.code({ code: 'return workday.call("Payroll.Get_Period_Schedules")' })
+      return 'Done'
+    })
+    const read = connectWorkday(page.url(), 'example_dpt1', { user: 'fixture', password: 'fixture' })
+    const request = t.mock.method(
+      globalThis,
+      'fetch',
+      async () =>
+        new Response(
+          '<Envelope><Body><Get_Period_Schedules_Response><Response_Results><Total_Results>0</Total_Results><Total_Pages>0</Total_Pages></Response_Results></Get_Period_Schedules_Response></Body></Envelope>',
+        ),
+    )
+    const id = gym.start(
+      scoped,
+      page,
+      'fixture',
+      read,
+      async () => ({ resources: [] }),
+      async () => page,
+    )
+    const [run] = gym.runs
+    while (gym.active) {
+      if (run.pending) gym.decide(id, run.pending.token)
+      await wait(5, undefined, { signal: t.signal })
+    }
+    assert.equal(run.result, 'Done')
+    assert.equal(request.mock.callCount(), 1)
+    assert.equal(JSON.parse(run.steps[1].output).calls[0].approved, true)
+    assert.equal(run.steps[0].type, 'blocked')
+    assert.deepEqual(
+      run.approvals.map((a) => a.source),
+      ['provider', 'gym-api'],
+    )
+  },
+)
+
+test('a runner exception records its class, closes the run and releases the reservation without leaking details', async (t) => {
+  const ops = []
+  t.mock.method(agents, 'openai', async () => {
+    throw new TypeError('sensitive value')
+  })
+  gym.start({ ...scoped, scope: '' }, comparisonPage, 'fixture', null, async ({ op }) => ops.push(op))
+  while (gym.active) await wait(5, undefined, { signal: t.signal })
+  const [run] = gym.runs
+  assert.ok(run.end)
+  assert.equal(run.failureKind, 'runner')
+  assert.match(run.error, /TypeError/)
+  assert.doesNotMatch(JSON.stringify(run), /sensitive value/)
+  assert.deepEqual(ops, ['acquire', 'release'])
 })
