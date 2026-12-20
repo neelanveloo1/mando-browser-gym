@@ -256,14 +256,15 @@ export async function describe(page, a) {
     const modal =
       '[role=dialog],dialog,[aria-modal=true],[data-automation-id="reportPrompts"],[data-automation-id="modal"]'
     const disclosure = raw.closest(
-      'summary,[aria-expanded],[data-automation-id*="sectionHeader" i],[data-automation-id*="accordionHeader" i]',
+      'summary,[aria-expanded],h1,h2,h3,h4,[role=heading],[data-automation-id$="Header" i],[data-automation-id$="Title" i]',
     )
     const browsing =
       /^(Submenu |Related Actions |Discard Changes\?)/i.test(label) ||
       raw.closest('[data-automation-id="relatedActions"],[data-automation-id="instanceLink"]') ||
       (disclosure &&
         !e.matches('input,textarea,select,[contenteditable=true]') &&
-        (disclosure === e || disclosure.innerText.trim() === label))
+        (disclosure === e || disclosure.innerText.trim() === label) &&
+        !disclosure.querySelector('input,select,textarea,[role=switch]'))
     // Workday can render a report's option list outside the dialog. Only use
     // that context for picking a filter, never for an unrelated OK button.
     const picker =
