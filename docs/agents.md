@@ -72,6 +72,7 @@ Select **Download trace JSON** on a completed run. The [export allowlist](../pub
 | Field | Meaning |
 | --- | --- |
 | `format`, `id`, `model`, `version` | Export schema, attempt ID, provider and requested model ID |
+| `runnerSHA256`, `oauth`, `reset.preflight` | Digest of runner files at launch, whether OAuth was connected, and API collections checked before the agent started. Older exports omit these fields |
 | `task`, `instructions` | User request and full task instructions sent by the adapter |
 | `steps` | Ordered browser inputs, observations, scripts, outcomes and cleanup actions. Code steps store the JavaScript and serialized tool result |
 | `approvals` | Decision, phase, time, wait in milliseconds, replay frame and source for each prompt. New traces distinguish provider safety checks (`provider`) from Gym policy (`gym-api`, `gym-browser`, `reset`) |

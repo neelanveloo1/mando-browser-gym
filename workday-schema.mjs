@@ -129,6 +129,8 @@ function indexPairs(service, schema) {
       receipt,
       type,
       data,
+      // Some services use this same name for a list of reporting options.
+      effectiveDated: /^date\??$/.test(fields(schema, def[data]).Effective_Date),
       include: flags,
       paged: !!request.Response_Filter?.fields?.Page,
     }

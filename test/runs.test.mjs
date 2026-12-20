@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { compare } from '../evidence/compare.mjs'
 import assert from 'node:assert/strict'
 import {
   apiTotals,
@@ -61,7 +62,7 @@ test('compare the same prompt with changing record coverage, write outcomes and 
   const b = { ...a, reset: { ...a.reset, resources: ['x', 'y'], fingerprint: '2' } }
   assert(sameTask(a, b))
   const blocked = { ...a, end: 1, error: 'Provider rejected key', steps: [] }
-  assert.equal(coverage([blocked, b]), '')
+  assert.match(coverage([blocked, b]), /stopped run/)
   assert.match(coverage([a, b]), /Tracked records differ/)
   b.reset.resources = ['x']
   assert.match(coverage([a, b]), /Starting records differ/)
@@ -166,4 +167,49 @@ test('trace metrics isolate actor actions from passive frames, skipped inputs an
     switches: 2,
     timingMs: undefined,
   })
+})
+
+test('comparison warnings follow run conditions regardless of task, model or tool choice', () => {
+  const fingerprint = '0'.repeat(64)
+  const run = {
+    approvals: [],
+    task: 'New task',
+    tenant: 'test',
+    model: 'claude',
+    steps: [],
+    instructions: 'shared',
+    runnerSHA256: 'a'.repeat(64),
+    oauth: false,
+    end: 1,
+    reset: {
+      scope: 'auto',
+      preflight: [],
+      resources: ['data'],
+      fingerprint,
+      status: 'verified',
+      integrity: { scope: 'tracked', status: 'verified', before: fingerprint, after: fingerprint },
+    },
+  }
+  const other = snapshot({ ...run, model: 'gemini', steps: [{ type: 'click' }] })
+  assert.equal(coverage([run, other]), '')
+  const files = [run, other].map((r, i) => ({ ...r, format: 'config-gym/1', id: 'run' + i, version: r.model }))
+  assert.equal(compare(run.runnerSHA256, files), '')
+  const broken = structuredClone(files)
+  broken[0].reset.integrity.after = 'f'.repeat(64)
+  assert.throws(() => compare(run.runnerSHA256, broken), /inconsistent/)
+  assert.match(compare(run.runnerSHA256, [files[0], { ...files[1], error: 'failure' }]), /stopped/)
+  assert.throws(() => compare('b'.repeat(64), files), /runner build/)
+  assert.throws(() => compare(run.runnerSHA256, [files[0], files[0]]), /Duplicate/)
+  assert.throws(() => compare(run.runnerSHA256, [files[0], { ...files[1], task: 'other' }]), /Task/)
+  for (const [change, pattern] of [
+    [{ runnerSHA256: 'b'.repeat(64) }, /runner builds/],
+    [{ runnerSHA256: undefined }, /missing runner/],
+    [{ instructions: 'different' }, /instructions/],
+    [{ oauth: true }, /REST/],
+    [{ approvals: [{ phase: 'setup' }] }, /approvals/],
+    [{ reset: { ...run.reset, preflight: ['data'] } }, /before the agents/],
+    [{ reset: { ...run.reset, status: 'blocked' } }, /Verify the reset/],
+  ])
+    assert.match(coverage([run, { ...other, ...change }]), pattern)
+  assert.match(coverage([{}, {}]), /build unknown/)
 })

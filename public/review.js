@@ -84,7 +84,7 @@ function review(r) {
   return `<article><div class="bar"><h2>What changed</h2><button class="link" id="replay">View replay</button></div>
       <small>${label(r)} · ${stat(r)} · ${esc(charge(r))}</small>${changes(r)}<div class="trace"><details><summary>Run details</summary>
       <p>${count(stats.browserActions, 'browser action')} · ${count(stats.scripts, 'script')} · ${stats.switches} tool ${stats.switches === 1 ? 'switch' : 'switches'}</p>
-      <pre>${esc(JSON.stringify({ model: r.version, instructions: r.instructions, approvals: r.approvals, usage: r.meter, restoration: r.reset?.integrity }, null, 2))}</pre></details>
+      <pre>${esc(JSON.stringify({ model: r.version, runnerSHA256: r.runnerSHA256, oauth: r.oauth, preflight: r.reset?.preflight, instructions: r.instructions, approvals: r.approvals, usage: r.meter, restoration: r.reset?.integrity }, null, 2))}</pre></details>
       <button id="downloadTrace">Download trace JSON</button><small>This file includes the task, code, and tenant data. Keep it private.</small></div>
       <h3>${r.error ? 'Run stopped' : 'Agent report'}</h3>${formatReport(r.error || r.result)}
     </article><section class="review"><div class="bar"><h2 tabindex="-1" id="reviewTitle">Your grade</h2><div id="saveState" role="status"></div></div>

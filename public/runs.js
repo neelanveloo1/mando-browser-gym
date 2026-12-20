@@ -20,19 +20,33 @@ export const sameTask = (a, b) =>
   a.tenant === b.tenant &&
   a.reset?.scope === b.reset?.scope &&
   (a.reset?.scope === 'auto' || a.reset?.fingerprint === b.reset?.fingerprint)
+// Keep all attempts visible, including failed launches. Nothing here grades a task.
 export function coverage(attempts) {
-  attempts = attempts.filter((r) => !unscored(r))
-  if (attempts.length < 2 || attempts[0].reset?.scope !== 'auto') return ''
-  if (attempts.some((r) => r.reset.late?.length))
-    return 'Tracking started after a possible edit. Check the original settings in Workday.'
-  const sets = new Set(attempts.map((r) => JSON.stringify(r.reset.resources || [])))
-  if (sets.size > 1) return 'Tracked records differ across runs. Check which records each run included.'
-  if (attempts.some((r) => !r.reset.fingerprint))
-    return 'The gym couldn’t verify that every run started with the same records.'
-  if (new Set(attempts.map((r) => r.reset.fingerprint)).size > 1) return 'Starting records differ across runs.'
-  return attempts.some((r) => r.end && (r.reset.status !== 'verified' || r.reservationError))
-    ? 'Verify the reset in Workday before comparing runs.'
-    : ''
+  if (attempts.length < 2) return ''
+  const notes = []
+  const differs = (field) => new Set(attempts.map(field)).size > 1
+  if (differs((r) => r.runnerSHA256)) notes.push('Different or missing runner builds. Review these runs separately.')
+  else if (attempts.some((r) => !r.runnerSHA256))
+    notes.push('Runner build unknown. Treat these runs as historical examples.')
+  if (differs((r) => r.instructions) || attempts.some((r) => !r.instructions))
+    notes.push('Agent instructions differ or are missing.')
+  if (differs((r) => r.oauth)) notes.push('Workday REST and WQL access may differ.')
+  if (attempts.some((r) => r.error)) notes.push('Includes a stopped run.')
+  if (attempts.some((r) => r.approvals?.length)) notes.push('Check manual approvals in Run details.')
+  if (attempts[0].reset?.scope !== 'auto') notes.push('Changes were kept. Check the starting state for each run.')
+  else {
+    if (differs((r) => JSON.stringify(r.reset?.preflight)))
+      notes.push('The gym checked different records before the agents started.')
+    if (attempts.some((r) => r.reset?.late?.length))
+      notes.push('Tracking started after a possible edit. Check the original settings in Workday.')
+    if (differs((r) => JSON.stringify(r.reset?.resources))) notes.push('Tracked records differ across runs.')
+    else if (attempts.some((r) => !r.reset?.fingerprint))
+      notes.push('The gym couldn’t verify that every run started with the same records.')
+    else if (differs((r) => r.reset.fingerprint)) notes.push('Starting records differ across runs.')
+    if (attempts.some((r) => r.end && (r.reset?.status !== 'verified' || r.reservationError)))
+      notes.push('Verify the reset in Workday before comparing runs.')
+  }
+  return notes.join(' ')
 }
 export function timing(r, now = Date.now()) {
   if (!r.agentStart) return
@@ -126,6 +140,8 @@ export function snapshot(run) {
       'failureKind',
       'model',
       'version',
+      'runnerSHA256',
+      'oauth',
       'explore',
       'tenant',
       'task',
@@ -143,6 +159,7 @@ export function snapshot(run) {
         'journal',
         'integrity',
         'resources',
+        'preflight',
         'late',
         'status',
         'fingerprint',

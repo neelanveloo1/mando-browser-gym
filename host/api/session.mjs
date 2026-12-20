@@ -2,8 +2,7 @@
 import { ticket } from './connection.mjs'
 import { Sandbox } from '@vercel/sandbox'
 import { checkCredits, slice, maxDuration } from '../credits.mjs'
-import { readFileSync } from 'node:fs'
-import { runnerFiles } from '../assets.mjs'
+import { runnerSource } from '../assets.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 const port = 4242
 const allow = [
@@ -75,8 +74,8 @@ export default async function session(req, res) {
       region: 'iad1',
     })
     phase = 'source'
-    const dir = process.cwd() + '/runner'
-    await box.writeFiles(runnerFiles.map((path) => ({ path, content: readFileSync(dir + '/' + path) })))
+    const { files, sha256 } = runnerSource(process.cwd() + '/runner')
+    await box.writeFiles(files)
     phase = 'browser'
     const check = await box.runCommand({
       cmd: 'node',
@@ -94,6 +93,7 @@ export default async function session(req, res) {
       args: ['server.mjs'],
       env: {
         GYM_SESSION_HASH: hash,
+        GYM_RUNNER_SHA256: sha256,
         ...(issuer && {
           GYM_CONNECTION_URL: 'https://' + issuer + '/api/connection',
           GYM_CONNECTION_TICKET: ticket(hash, process.env.GYM_BROKER),

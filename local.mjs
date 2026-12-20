@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { runnerSource } from './host/assets.mjs'
 import worker from './site/dist/server/index.js'
 import { DB } from './site/scripts/database.mjs'
 
@@ -30,6 +31,7 @@ async function launch(hash, end, runner) {
       LOCALAPPDATA,
       SystemRoot,
       GYM_SESSION_HASH: hash,
+      GYM_RUNNER_SHA256: runnerSource(import.meta.dirname, true).sha256,
       GYM_RUNNER: runner,
       GYM_CHECKPOINT_URL: 'http://127.0.0.1:' + server.address().port + '/checkpoint',
       GYM_DATA: dir,

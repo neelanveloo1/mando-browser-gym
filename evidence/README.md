@@ -1,14 +1,16 @@
-# Workday GMS run archive
+# Workday GMS development runs
 
 On December 19–20, 2026 (UTC), nine runs finished and two stopped on a Workday implementation tenant. We checked all 11 redacted runs against their original exports. These selected runs don’t establish a success rate or a provider ranking.
 
 ## Pilot coverage
 
+**Development only.** We changed the harness in response to failures on this task. Two of five runs required manual cleanup. The nested update fix landed at 03:56 UTC and the effective date fix at 04:02 UTC. The last two runs started at 04:03 and 04:05 UTC. These are regression examples on a known task. They cannot establish performance on unseen configurations or support a head-to-head comparison.
+
 **Task, paraphrased**
 
 > Rename the job family we’re using for the pilot. Starting the first Monday in April, update the work schedule so we have coverage until 6:00 PM. Keep the same workdays and paid hours. Schedule a 45-minute lunch break with equal paid time before and after lunch. Don’t change any worker assignments or eligibility rules. Leave the updated work schedule open in Workday so I can review it.
 
-All five runs used the same task and instructions. The tracked records matched at the start of each run. The exports don’t include build IDs, so we matched each run to a release using deployment history. Start times are for December 20 in UTC.
+All five runs used the same task and instructions. The recorded starting fingerprints match for the two tracked collections. They do not cover effective-dated history or the rest of the tenant. The exports don’t include build IDs, so we matched each run to a release using deployment history. Start times are for December 20 in UTC.
 
 | Start | Trace | Revision | API calls | Agent time | Model USD | Reset outcome |
 | --- | --- | --- | ---: | ---: | ---: | --- |
@@ -32,6 +34,8 @@ All five runs used the same task and instructions. The tracked records matched a
 Both traces end at the unverified request. They contain no final fingerprint. Their costs cover the recorded attempts only. Manual recovery and API-only replays are follow-up observations outside the archived agent runs.
 
 ## Check the records
+
+The archive checker knows these specific tasks, fields, and expected write sequences so it can validate the redactions. The agent runner never imports it. To compare new exports from **any** task, use the [independent test procedure](../docs/restoration.md#test-on-unseen-tasks).
 
 From the repository root, run `node evidence/check.mjs` with Node 24.10 or later. No install, network, credentials or model calls. The [checker](check.mjs) verifies the public file hashes, matches completed writes to inverses on the same targets and reconstructs collection fingerprints. It checks the separate historical readbacks and verifies that stopped runs end with an unresolved write. For timed traces it recomputes tool counts, agent time and cost from recorded usage. [Mutation tests](../test/evidence.test.mjs) exercise the failure cases.
 

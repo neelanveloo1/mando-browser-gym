@@ -112,13 +112,20 @@ export function renderDetail(r) {
     if (r) mount(r)
   }
   if (!r) return liveView()
-  const attempts = state.runs.filter((t) => sameTask(r, t))
+  const history = state.runs.filter((t) => sameTask(r, t))
+  const attempts = history.filter((t) => t.runnerSHA256 === r.runnerSHA256)
   const info = $('resetStatus'),
     reset = r.reset
-  const warning = coverage(attempts)
+  const warning = [
+    coverage(attempts),
+    history.length !== attempts.length && 'Runs from other or unknown builds are separate. Find them in Past runs.',
+  ]
+    .filter(Boolean)
+    .join(' ')
   info.hidden = !reset && !r.reservationError && !warning
   info.dataset.status = reset?.status || ''
-  $('meta').textContent = namespace(r) + '   /   ' + time(r)
+  $('meta').textContent =
+    namespace(r) + '   /   ' + time(r) + (r.runnerSHA256 ? ' · Build ' + r.runnerSHA256.slice(0, 10) : '')
   if (!info.hidden) {
     const scope =
       reset?.resources?.map((name) => name.split('.').at(-1).replace(/^Get_/, '').replaceAll('_', ' ')).join(', ') ||

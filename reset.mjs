@@ -129,6 +129,7 @@ export async function beginReset(
   }
   for (const { read, before } of watched.values())
     if ((await read(signal)).fingerprint !== before.fingerprint) fail(new GymError(conflict))
+  reset.preflight = reset.resources || []
   reset.status = 'running'
   reset.message = watched.size ? 'Starting records matched.' : 'Watching for changes.'
 
@@ -221,12 +222,13 @@ export async function beginReset(
         target = matches[0]
         // A current snapshot cannot undo a different effective-dated version.
         const date = body[plan.data]?.Effective_Date
-        if (date != null && target.data.Effective_Date && date !== target.data.Effective_Date)
+        if (plan.effectiveDated && date != null && date !== target.data.Effective_Date)
           return {
-            error:
-              'No write sent. Reset covers only the version read for ' +
-              target.data.Effective_Date +
-              '. A different effective date needs its own baseline.',
+            error: target.data.Effective_Date
+              ? 'No write sent. Reset covers only the version read for ' +
+                target.data.Effective_Date +
+                '. A different effective date needs its own baseline.'
+              : 'No write sent. Workday did not return the effective date of the original record.',
           }
         if (!same(target, state.receipts.get(target.id) || state.before.rows.get(target.id)))
           fail(new GymError(conflict))

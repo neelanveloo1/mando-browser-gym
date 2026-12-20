@@ -1,4 +1,4 @@
-import { resetPlan, resolve, search } from '../workday-schema.mjs'
+import { describe, resetPlan, resolve, search } from '../workday-schema.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { snapshot, beginReset, digest, recordChanges } from '../reset.mjs'
@@ -103,43 +103,81 @@ test('reset only restores a confirmed WID and verifies readback after a stop', a
   assert(sameTask(f.r, archive(f.r)))
 })
 
-test('a current baseline cannot authorize a different effective-dated version', async () => {
-  const r = { ...request, reset: {}, steps: [] }
-  const job = item('pilot', 'Original')
-  job.data.Effective_Date = '2026-12-19'
-  const read = async (op) => {
-    assert.equal(op, 'Human_Resources.Get_Job_Families')
-    return page(job)
+// Discover cases from the checked-in Workday schema, independently of any recorded task.
+function* pairs() {
+  for (const name of search().filter((n) => n.startsWith('Put_'))) {
+    for (const service of resolve(name).choices) {
+      const plan = resetPlan(service + '.' + name)
+      if (plan) {
+        assert.equal(plan.write, service + '.' + name)
+        yield plan
+      }
+    }
   }
-  const session = await beginReset(r, read, async () => ({ resources: [] }), signal)
-  const result = await session.dispatch(
-    'Put_Job_Family',
-    {
-      body: {
-        Job_Family_Reference: { type: 'WID', id: 'pilot' },
-        Job_Family_Data: { Name: 'Later', Effective_Date: '2026-12-20' },
-      },
-    },
-    signal,
-    [],
-    {},
-  )
-  assert.match(result.error, /No write sent.*2026-12-19/)
-  assert.deepEqual(r.reset.journal, [])
+}
+
+test('effective dates are checked before dispatch across Workday services', async (t) => {
+  const services = new Set()
+  let count = 0
+  for (const plan of pairs()) {
+    const field = describe(plan.write, plan.data).request.Effective_Date
+    const dated = field === 'date' || field === 'date?'
+    assert.equal(plan.effectiveDated, dated, plan.write)
+    if (!dated) continue
+    count++
+    services.add(resolve(plan.write).service)
+    for (const known of [true, false]) {
+      const r = { ...request, task: 'Update the record', reset: {}, steps: [] }
+      const row = { ids: { WID: 'id' }, data: known ? { Effective_Date: '2026-01-01' } : { ID: 'original' } }
+      let submitted = false
+      const read = async (op) => {
+        if (op === plan.write) {
+          submitted = true
+          return { error: 'Test stopped before saving' }
+        }
+        assert.equal(op, plan.read)
+        return page(row)
+      }
+      const session = await beginReset(r, read, async () => ({ resources: [] }), signal)
+      const body = { [plan.ref]: { type: 'WID', id: 'id' }, [plan.data]: { Effective_Date: '2026-02-01' } }
+      const result = await session.dispatch(plan.write, { body }, signal, [], {})
+      assert.match(result.error, known ? /No write sent.*2026-01-01/ : /No write sent.*did not return/, plan.write)
+      assert.deepEqual(r.reset.journal, [])
+      assert(!submitted)
+      if (known) {
+        body[plan.data].Effective_Date = row.data.Effective_Date
+        await session.dispatch(plan.write, { body }, signal, [], {})
+        assert(submitted, plan.write)
+      }
+    }
+  }
+  assert(services.size > 1)
+  t.diagnostic(count + ' effective-dated operations across ' + services.size + ' services')
 })
 
-test('a partial Put can preserve nested settings but cannot claim unrelated changes', () => {
-  const plan = resetPlan('Put_Work_Schedule_Calendar')
-  const prior = structuredClone(original)
-  prior.data.Worker_Edit_Options_Data = { Enable_Worker_Editing_Options: false, Allow_Meals: false }
-  const patch = { Name: 'New', Worker_Edit_Options_Data: { Enable_Worker_Editing_Options: false } }
-  const current = structuredClone(prior)
-  current.data.Name = 'New'
-  assert.equal(matchesEdit(plan, prior, patch, current), true)
-  current.data.Worker_Edit_Options_Data.Allow_Meals = true
-  assert.equal(matchesEdit(plan, prior, patch, current), false)
-  current.data.Worker_Edit_Options_Data = patch.Worker_Edit_Options_Data
-  assert.equal(matchesEdit(plan, prior, patch, current), true)
+test('partial updates can preserve nested fields but cannot claim unrelated changes', (t) => {
+  const services = new Set()
+  let count = 0
+  for (const plan of pairs()) {
+    const data = describe(plan.write, plan.data).request
+    for (const [key, def] of Object.entries(data)) {
+      if (!def.fields || def.type.includes('[]')) continue
+      const [edit, other] = Object.keys(def.fields).filter((k) => /^boolean\??$/.test(def.fields[k]))
+      if (!other) continue
+      count++
+      services.add(resolve(plan.write).service)
+      const row = (fields) => ({ ids: { WID: 'id' }, data: { [key]: fields } })
+      const prior = row({ [edit]: false, [other]: false })
+      const patch = { [key]: { [edit]: true } }
+      const matches = (fields) => matchesEdit(plan, prior, patch, row(fields))
+      assert(matches({ [edit]: true, [other]: false }), plan.write)
+      assert(matches({ [edit]: true }), plan.write)
+      assert(!matches({ [edit]: true, [other]: true }), plan.write)
+      assert(!matches({ [edit]: false, [other]: false }), plan.write)
+    }
+  }
+  assert(services.size > 1)
+  t.diagnostic(count + ' nested structures across ' + services.size + ' services')
 })
 
 test('replay differences preserve missing, falsy and nested values, and exclude unchanged fields', () => {
@@ -258,15 +296,11 @@ test('a new calendar requires provenance, reviewer permission, a stable target a
 
 test('every inferred pair resolves back to the same write in the same service', () => {
   const services = new Set()
-  for (const name of search().filter((n) => n.startsWith('Put_'))) {
-    for (const service of resolve(name).choices) {
-      const plan = resetPlan(service + '.' + name)
-      if (!plan) continue
-      assert.equal(plan.write, service + '.' + name)
-      assert.equal(resetPlan(plan.read), plan)
-      assert.equal(resolve(plan.read).service, service)
-      services.add(service)
-    }
+  for (const plan of pairs()) {
+    assert.equal(resetPlan(plan.read), plan)
+    const service = resolve(plan.write).service
+    assert.equal(resolve(plan.read).service, service)
+    services.add(service)
   }
   assert(services.size > 1)
   assert.equal(resetPlan('Put_Cost_Center').read, 'Financial_Management.Get_Cost_Centers')

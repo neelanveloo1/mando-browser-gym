@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chromium } from 'playwright-core'
 import { describe } from '../browser.mjs'
+import { runnerSource } from '../host/assets.mjs'
 
 test(
   'local gym opens a session, queries Workday, changes a setting, meters and saves a graded replay',
@@ -285,6 +286,11 @@ test(
     await tab.click('#downloadTrace')
     const packet = JSON.parse(await readFile(await (await download).path(), 'utf8'))
     assert.equal(packet.format, 'config-gym/1')
+    assert.equal(packet.runnerSHA256, runnerSource(process.cwd(), true).sha256)
+    assert.equal(packet.oauth, false)
+    assert.deepEqual(packet.reset.preflight, packet.reset.resources)
+    assert.match(await tab.innerText('#meta'), new RegExp(packet.runnerSHA256.slice(0, 10), 'i'))
+    assert.match(await tab.innerText('#resetStatus'), /before the agents started/)
     assert.equal(packet.review.verdict, 'pass')
     assert.equal(packet.reset.status, 'verified')
     assert.equal(packet.metrics.writes, 1)

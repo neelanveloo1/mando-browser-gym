@@ -16,7 +16,7 @@ A schema-compatible Put can still have downstream business effects. Known irreve
 
 For a partial update the runner compares the full readback with the submitted values. It accepts omitted nested fields only when they are absent from the replaced structure or match the original snapshot. Lists and references are compared as whole values. Any other difference blocks the reset.
 
-When a record exposes an `Effective_Date`, the runner rejects an update to a different effective date before sending it. Restoring the current version would leave the other version in place. This check does not cover every possible form of effective dating or inspect the full event history.
+When the schema defines `Effective_Date` as a date, the runner accepts an explicit update date only if the original record shows that same date. A field with the same name that contains a list of reporting options follows the normal list rules. Restoring the current version would leave the other version in place. This check does not cover every possible form of effective dating or inspect the full event history.
 
 ## Browser changes
 
@@ -35,6 +35,16 @@ Use migration `site/drizzle/0005_restore_fencing.sql` with the updated hosted wo
 Before confirming the reset, review the previous run, check the audit history in Workday, and look for pending business process events. Resolve any remaining changes, including edits made in the browser. If full inspection is impossible, keep the environment quarantined and use a fresh tenant. A reviewer confirmation alone cannot override a mismatched API digest. Retrying a comparison never replays archived writes.
 
 The hosted database retains digests and operation names, not inverse payloads. A lost VM may require manual repair. The local development coordinator uses in-memory SQLite and loses reservations and pins if that coordinator process exits. Use it for isolated testing only.
+
+## Test on unseen tasks
+
+1. **Freeze the runner first.** Record the Git commit, model versions, and runner hash in a dated test plan. Run `node evidence/compare.mjs local` for local sessions or `npm run build` followed by `node evidence/compare.mjs hosted` for the staged hosted runner. Keep the original hash throughout the test.
+2. **Have a Workday admin select new tasks** across unrelated functional areas after the freeze. Keep them out of development. Record the exact requests, expected business outcomes, allowed changes, approval rules, number of attempts, and stopping conditions before the first run. Grade the result independently of the path the model chooses.
+3. **Run each model under the same conditions.** Rotate model order across tasks. Match tenant data, user permissions, OAuth access, starting screen, and reset mode. Earlier runs can teach the gym which records to check before the next agent starts. The agent never sees this list. Check `reset.preflight` and verify the relevant records independently before and after every attempt. Use a fresh isolated tenant copy if restoration is uncertain.
+4. **Keep every attempt**, including failed starts, approvals, and manual recovery. If a result leads to a code or prompt change, move that task into the development set. Freeze again and use a new task for independent testing. Rewording the same task does not make it unseen.
+5. **Compare private exports** for one task at a time with `node evidence/compare.mjs "$PINNED_HASH" /private/task/*.json`. The command returns a nonzero status for mismatched builds, duplicate runs, different tasks or tenants, and conditions that need review. Review warnings without dropping failed runs. Have an admin check the result against the original requirements before showing them the provider or cost.
+
+The hash covers the runner files, schema, and dependency manifest. Hosted and local packaging differ. It cannot attest to the browser image, coordinator, account permissions, task selection, or provider internals. The command checks recorded conditions only. It never grades business correctness or contacts Workday.
 
 ## Offline verification
 

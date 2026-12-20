@@ -46,6 +46,8 @@ export function start({ task, model, baseline, scope = '' }, page, key, workday,
     model,
     tenant,
     version: models[model].id,
+    runnerSHA256: process.env.GYM_RUNNER_SHA256,
+    oauth: !!workday?.hasOAuth?.(),
     baseline: !!baseline,
     steps: [],
     approvals: [],
@@ -84,7 +86,7 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
   // Keep-changes runs can observe paired API writes without requiring an inverse.
   const tracked = new Map()
   const hooks = {
-    oauth: workday?.hasOAuth?.(),
+    oauth: r.oauth,
     steps: r.steps,
     async authorize({ service, operation, options, review, write }) {
       if (
