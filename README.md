@@ -1,4 +1,4 @@
-# Mando CONFIG Gym for Workday GMS
+# CONFIG Gym for Workday GMS
 
 Give Claude, GPT, or Gemini a configuration task in a Workday implementation tenant. Watch the agent switch between the browser and Workday APIs, inspect the changes, and grade the run.
 
