@@ -1,0 +1,86 @@
+{
+  "exportSHA256": "d566314d011982e9666cf1f665c40dcb67901ade9bfc4b735e024c96ff51518c",
+  "model": "claude-opus-5-5",
+  "taskSHA256": "60b0418e55fb9d10349a6a8c299bc1679259ad02df37f1a11ea204fe626e74d7",
+  "estimatedUSD": 0.1345092,
+  "baseline": "7d97296e8ee9e2b49cb7860466479a3fe2dafe977c6629bb6cffc97205e0bb77",
+  "status": "quarantined",
+  "journal": [
+    {
+      "phase": "forward",
+      "source": "Human_Resources.Get_Job_Families",
+      "operation": "Human_Resources.Put_Job_Family",
+      "target": "0e0eb1fc2c68a239ef44b8428d4c310d0205a7969949e397d63cf41bad2bca04",
+      "status": "unverified",
+      "before": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29"
+    }
+  ],
+  "instructionsSHA256": "d7536379615b38f07e9c5066062c4f663eb96427e82240a68e589ccc94123a34",
+  "start": 1797739198219,
+  "end": 1797739226111,
+  "agentStart": 1797739205838,
+  "agentEnd": 1797739225342,
+  "agentWait": 0,
+  "setupWait": 0,
+  "waitMs": 0,
+  "usage": {
+    "responses": 5,
+    "missing": 0,
+    "tokens": [
+      12,
+      1901,
+      45506,
+      17468,
+      0
+    ],
+    "rates": [
+      4,
+      20,
+      0.2,
+      5,
+      8
+    ]
+  },
+  "approvals": [],
+  "steps": [
+    {
+      "type": "code",
+      "at": 1797739208320,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797739211306,
+      "operations": [
+        "Get_Job_Families",
+        "Get_Job_Family_Groups",
+        "Get_Work_Schedule_Calendars"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797739215932,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797739218159,
+      "operations": [
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797739225340,
+      "operations": [
+        "Put_Job_Family"
+      ],
+      "error": true,
+      "unverified": 1
+    }
+  ]
+}

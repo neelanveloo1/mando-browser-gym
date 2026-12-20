@@ -82,6 +82,11 @@ export function apiTotals(steps) {
   return { calls, writes, confirmed, rejected, unverified: writes - confirmed - rejected }
 }
 
+export const clickCount = (r) =>
+  r.steps
+    .slice(0, r.reset?.taskSteps)
+    .reduce((n, s) => n + ({ click: 1, double_click: 2, triple_click: 3 }[s.type] || 0), 0)
+
 // Count dispatched tools before cleanup. Passive screen updates and skipped inputs are not actions.
 export function traceStats(run) {
   const steps = run.steps.slice(0, run.reset?.taskSteps)

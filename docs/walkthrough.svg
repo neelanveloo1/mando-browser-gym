@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 240" width="960" height="240" role="img" aria-labelledby="title desc">
+  <title id="title">A Claude Opus 5.5 run on Workday GMS</title>
+  <desc id="desc">The task was to rename a job family and shift coverage. Six code steps, including a retry, preceded 30 browser steps. The runner reversed two writes and verified the tracked records. A human grades the handoff.</desc>
+  <rect width="960" height="240" rx="16" fill="#f7f7f4"/>
+  <g font-family="Arial, sans-serif" fill="#1e201e">
+    <g font-size="16" font-weight="bold">
+      <text x="32" y="38">Claude Opus 5.5  ·  Workday GMS</text>
+      <text x="928" y="38" text-anchor="end">84.6 s agent time   ·   $0.3145</text>
+    </g>
+    <g transform="translate(32 60)" fill="none" stroke-width="14" stroke-dasharray="19.6 4">
+      <path d="M0 0h141.6" stroke="#936336"/>
+      <path d="M141.6 0h708" stroke="#353936"/>
+      <path d="M849.6 0h47.2" stroke="#23765d"/>
+    </g>
+    <g font-family="monospace" font-size="14" font-weight="bold" letter-spacing="1">
+      <text x="32" y="102" fill="#845527">01–06  CODE</text>
+      <text x="344" y="102">07–36  BROWSER</text>
+      <text x="656" y="102" fill="#17654d">37–38  RESET</text>
+    </g>
+    <path d="M320 89v121M632 89v121" stroke="#d6d8d1"/>
+    <g font-size="21" font-weight="bold">
+      <text x="32" y="136">Update the pilot</text>
+      <text x="344" y="136">Find the revised rota</text>
+      <text x="656" y="136">Review the changes</text>
+    </g>
+    <g font-size="17" fill="#50544f">
+      <text x="32" y="165">Claude renames the job family,</text>
+      <text x="32" y="188">then corrects a rejected</text>
+      <text x="32" y="211">calendar request and retries.</text>
+      <text x="344" y="165">It switches to Chrome to look</text>
+      <text x="344" y="188">up the schedule and capture</text>
+      <text x="344" y="211">the final screen for review.</text>
+      <text x="656" y="165">Both tracked collections match</text>
+      <text x="656" y="188">their baselines after undo.</text>
+      <text x="656" y="211">You grade the handoff.</text>
+    </g>
+  </g>
+</svg>

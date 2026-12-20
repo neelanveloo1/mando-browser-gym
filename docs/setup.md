@@ -16,8 +16,8 @@ Run from the repository root after installing dependencies. The browser test nee
 
 | Command | Scope |
 | --- | --- |
-| `npm run evidence` | Checks six redacted GMS exports and the separate collection readbacks without network access |
-| `npm run test:e2e` | [Chrome walkthrough](../test/local.e2e.mjs) with simulated model responses, Workday screens and SOAP. Includes shutdown, history and JSON trace export |
+| `npm run evidence` | Checks completed and quarantined GMS exports and the separate collection readbacks without network access |
+| `npm run test:e2e` | [Chrome walkthrough](../test/local.e2e.mjs) with simulated Claude responses, Workday screens and SOAP. Includes shutdown, history and JSON trace export |
 | `npm run check` | TypeScript, formatting, lint, application tests, hosted session tests and Worker build |
 
 

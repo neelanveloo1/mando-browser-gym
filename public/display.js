@@ -1,4 +1,4 @@
-import { isCodex, unscored, timing } from './runs.js'
+import { clickCount, isCodex, unscored, timing } from './runs.js'
 import { current, state } from './store.js'
 import { esc } from './dom.js'
 
@@ -39,9 +39,7 @@ const badge = (r) => `<span class="badge ${status(r)}">${badges[status(r)]}</spa
 const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
 function stat(r) {
   if (unscored(r)) return 'No actions'
-  const n = r.steps
-    .slice(0, r.reset?.taskSteps)
-    .reduce((n, s) => n + ({ click: 1, double_click: 2, triple_click: 3 }[s.type] || 0), 0)
+  const n = clickCount(r)
   if (!r.end && !current()) return count(n, 'click')
   const t = timing(r)
   const sec = Math.round((t ? t.agent : (r.reset?.taskEnd || r.end || Date.now()) - r.start) / 1000)

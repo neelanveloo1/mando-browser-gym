@@ -1,0 +1,325 @@
+{
+  "exportSHA256": "588ece6cf55366474ec38a5b3495a98ef201ede8c788d4468ea37082216f89ae",
+  "model": "gemini-4-neon",
+  "taskSHA256": "60b0418e55fb9d10349a6a8c299bc1679259ad02df37f1a11ea204fe626e74d7",
+  "estimatedUSD": 1.0435221000000001,
+  "baseline": "7d97296e8ee9e2b49cb7860466479a3fe2dafe977c6629bb6cffc97205e0bb77",
+  "status": "quarantined",
+  "journal": [
+    {
+      "phase": "forward",
+      "source": "Human_Resources.Get_Job_Families",
+      "operation": "Human_Resources.Put_Job_Family",
+      "target": "0e0eb1fc2c68a239ef44b8428d4c310d0205a7969949e397d63cf41bad2bca04",
+      "status": "verified",
+      "before": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29",
+      "after": "c70d31c3fc278a43aaed4e10099931cff2c636bedd2faa7544d972fc472c766b"
+    },
+    {
+      "phase": "forward",
+      "source": "Human_Resources.Get_Work_Schedule_Calendars",
+      "operation": "Human_Resources.Put_Work_Schedule_Calendar",
+      "target": "f8aa3f3b46a3130132540d7ff3db22db4b4e2b13135f043610130a723f8742b9",
+      "status": "unverified",
+      "before": "c9e32299a62825836d9d36109885533e6a9e1575b92c98b9ed15df15f52da0c8"
+    }
+  ],
+  "instructionsSHA256": "d7536379615b38f07e9c5066062c4f663eb96427e82240a68e589ccc94123a34",
+  "start": 1797738277842,
+  "end": 1797738819119,
+  "agentStart": 1797738288177,
+  "agentEnd": 1797738818322,
+  "agentWait": 8379,
+  "setupWait": 0,
+  "waitMs": 8379,
+  "usage": {
+    "responses": 44,
+    "missing": 0,
+    "tokens": [
+      188130,
+      16029,
+      1591314,
+      0,
+      0
+    ],
+    "rates": [
+      3,
+      15,
+      0.15,
+      0,
+      0
+    ]
+  },
+  "approvals": [
+    "task"
+  ],
+  "steps": [
+    {
+      "type": "code",
+      "at": 1797738296464,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797738321017,
+      "operations": [
+        "Get_Job_Families",
+        "Get_Job_Family_Groups",
+        "Get_Job_Categories",
+        "Get_Job_Profiles",
+        "Get_Work_Schedule_Calendars",
+        "Get_Work_Schedule_Calendar_Groups",
+        "Get_Work_Shifts"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797738327830,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797738338764,
+      "operations": [
+        "Get_Job_Family_Groups",
+        "Get_Job_Profiles"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797738348175,
+      "operations": [
+        "Get_Organizations"
+      ],
+      "error": false
+    },
+    {
+      "type": "click",
+      "at": 1797738354384
+    },
+    {
+      "type": "type",
+      "at": 1797738361381
+    },
+    {
+      "type": "keypress",
+      "at": 1797738361824
+    },
+    {
+      "type": "click",
+      "at": 1797738371679
+    },
+    {
+      "type": "click",
+      "at": 1797738378665
+    },
+    {
+      "type": "type",
+      "at": 1797738396594
+    },
+    {
+      "type": "keypress",
+      "at": 1797738396863
+    },
+    {
+      "type": "wait",
+      "at": 1797738403478
+    },
+    {
+      "type": "click",
+      "at": 1797738411565
+    },
+    {
+      "type": "wait",
+      "at": 1797738419353
+    },
+    {
+      "type": "code",
+      "at": 1797738430371,
+      "operations": [
+        "Get_Job_Families",
+        "Get_Work_Schedule_Calendars"
+      ],
+      "error": false
+    },
+    {
+      "type": "click",
+      "at": 1797738436820
+    },
+    {
+      "type": "type",
+      "at": 1797738442878
+    },
+    {
+      "type": "keypress",
+      "at": 1797738443568
+    },
+    {
+      "type": "wait",
+      "at": 1797738450234
+    },
+    {
+      "type": "click",
+      "at": 1797738457842
+    },
+    {
+      "type": "wait",
+      "at": 1797738466567
+    },
+    {
+      "type": "click",
+      "at": 1797738478008
+    },
+    {
+      "type": "type",
+      "at": 1797738485810
+    },
+    {
+      "type": "keypress",
+      "at": 1797738486100
+    },
+    {
+      "type": "wait",
+      "at": 1797738493449
+    },
+    {
+      "type": "click",
+      "at": 1797738503175
+    },
+    {
+      "type": "wait",
+      "at": 1797738509542
+    },
+    {
+      "type": "click",
+      "at": 1797738544803
+    },
+    {
+      "type": "type",
+      "at": 1797738551215
+    },
+    {
+      "type": "keypress",
+      "at": 1797738551497
+    },
+    {
+      "type": "wait",
+      "at": 1797738557431
+    },
+    {
+      "type": "click",
+      "at": 1797738570084
+    },
+    {
+      "type": "wait",
+      "at": 1797738576006
+    },
+    {
+      "type": "click",
+      "at": 1797738587008
+    },
+    {
+      "type": "type",
+      "at": 1797738612980
+    },
+    {
+      "type": "keypress",
+      "at": 1797738613228
+    },
+    {
+      "type": "wait",
+      "at": 1797738620620
+    },
+    {
+      "type": "click",
+      "at": 1797738630471
+    },
+    {
+      "type": "wait",
+      "at": 1797738637924
+    },
+    {
+      "type": "scroll",
+      "at": 1797738648223
+    },
+    {
+      "type": "code",
+      "at": 1797738667955,
+      "operations": [
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797738676330,
+      "operations": [
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797738686098,
+      "operations": [
+        "Get_Job_Families",
+        "Get_Job_Families",
+        "Get_Job_Families",
+        "Get_Job_Families",
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797738703151,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "click",
+      "at": 1797738721275
+    },
+    {
+      "type": "code",
+      "at": 1797738734237,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797738747123,
+      "operations": [
+        "Get_Job_Families",
+        "Get_Job_Families",
+        "Get_Job_Families",
+        "Get_Job_Families",
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797738773811,
+      "operations": [
+        "Put_Job_Family",
+        "Get_Job_Families",
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797738818319,
+      "operations": [
+        "Put_Work_Schedule_Calendar"
+      ],
+      "error": true,
+      "unverified": 1
+    }
+  ]
+}

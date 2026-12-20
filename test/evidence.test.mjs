@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { verify } from '../evidence/check.mjs'
+import { verify, verifyBlocked } from '../evidence/check.mjs'
 import { extract } from '../evidence/extract.mjs'
 
 const read = (name) => JSON.parse(readFileSync(new URL('../evidence/' + name + '.json', import.meta.url)))
@@ -78,4 +78,38 @@ test('private fields are omitted and unknown journal operations stop extraction'
   assert(!JSON.stringify(extract(JSON.stringify(input))).includes(sensitive))
   input.metadata.journal[0].operation = sensitive
   assert.throws(() => extract(JSON.stringify(input)), /Unsupported/)
+})
+
+test('the schedule retry keeps its target, the full inverse and the cache charge', () => {
+  const r = read('pacific-claude')
+  const stats = verify(r)
+  assert.equal(stats.uncachedUSD, 1.50646)
+  assert.equal(stats.clicks, 9)
+  for (const mutate of [
+    (x) => {
+      x.journal[1].target = x.journal[0].target
+    },
+    (x) => x.journal.splice(3, 1),
+    (x) => x.approvals.push('cleanup'),
+    (x) => x.usage.tokens[2]++,
+  ]) {
+    const copy = structuredClone(r)
+    mutate(copy)
+    assert.throws(() => verify(copy))
+  }
+  const reviewed = read('pacific-gemini')
+  reviewed.status = 'verified'
+  assert.throws(() => verify(reviewed))
+})
+
+test('a quarantined attempt has no final fingerprint or completed reset', () => {
+  const ref = read('pacific-openai')
+  for (const name of ['blocked-gemini', 'blocked-claude']) {
+    const r = read(name)
+    verifyBlocked(r, ref)
+    assert.throws(() => verify(r))
+    assert.throws(() => verifyBlocked({ ...r, final: r.baseline }, ref))
+    r.journal.at(-1).status = 'verified'
+    assert.throws(() => verifyBlocked(r, ref))
+  }
 })

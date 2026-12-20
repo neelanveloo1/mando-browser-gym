@@ -1,0 +1,263 @@
+{
+  "exportSHA256": "c39cbb48bf31a807d3691e534f338e89363a572b0faf57f5a36fa8a4ae76902d",
+  "model": "claude-opus-5-5",
+  "taskSHA256": "60b0418e55fb9d10349a6a8c299bc1679259ad02df37f1a11ea204fe626e74d7",
+  "estimatedUSD": 0.31454639999999995,
+  "baseline": "7d97296e8ee9e2b49cb7860466479a3fe2dafe977c6629bb6cffc97205e0bb77",
+  "final": "7d97296e8ee9e2b49cb7860466479a3fe2dafe977c6629bb6cffc97205e0bb77",
+  "status": "verified",
+  "journal": [
+    {
+      "phase": "forward",
+      "source": "Human_Resources.Get_Job_Families",
+      "operation": "Human_Resources.Put_Job_Family",
+      "target": "0e0eb1fc2c68a239ef44b8428d4c310d0205a7969949e397d63cf41bad2bca04",
+      "status": "verified",
+      "before": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29",
+      "after": "c70d31c3fc278a43aaed4e10099931cff2c636bedd2faa7544d972fc472c766b"
+    },
+    {
+      "phase": "forward",
+      "source": "Human_Resources.Get_Work_Schedule_Calendars",
+      "operation": "Human_Resources.Put_Work_Schedule_Calendar",
+      "target": "f8aa3f3b46a3130132540d7ff3db22db4b4e2b13135f043610130a723f8742b9",
+      "status": "rejected",
+      "before": "c9e32299a62825836d9d36109885533e6a9e1575b92c98b9ed15df15f52da0c8"
+    },
+    {
+      "phase": "forward",
+      "source": "Human_Resources.Get_Work_Schedule_Calendars",
+      "operation": "Human_Resources.Put_Work_Schedule_Calendar",
+      "target": "f8aa3f3b46a3130132540d7ff3db22db4b4e2b13135f043610130a723f8742b9",
+      "status": "verified",
+      "before": "c9e32299a62825836d9d36109885533e6a9e1575b92c98b9ed15df15f52da0c8",
+      "after": "44f3171758befa710ed9129b30c3b15d88c80f41f3f8a8bb2c4d882d5510c484"
+    },
+    {
+      "phase": "restore",
+      "source": "Human_Resources.Get_Work_Schedule_Calendars",
+      "operation": "Human_Resources.Put_Work_Schedule_Calendar",
+      "target": "f8aa3f3b46a3130132540d7ff3db22db4b4e2b13135f043610130a723f8742b9",
+      "status": "verified",
+      "before": "44f3171758befa710ed9129b30c3b15d88c80f41f3f8a8bb2c4d882d5510c484",
+      "after": "c9e32299a62825836d9d36109885533e6a9e1575b92c98b9ed15df15f52da0c8"
+    },
+    {
+      "phase": "restore",
+      "source": "Human_Resources.Get_Job_Families",
+      "operation": "Human_Resources.Put_Job_Family",
+      "target": "0e0eb1fc2c68a239ef44b8428d4c310d0205a7969949e397d63cf41bad2bca04",
+      "status": "verified",
+      "before": "c70d31c3fc278a43aaed4e10099931cff2c636bedd2faa7544d972fc472c766b",
+      "after": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29"
+    }
+  ],
+  "instructionsSHA256": "d7536379615b38f07e9c5066062c4f663eb96427e82240a68e589ccc94123a34",
+  "change": "Name + schedule",
+  "start": 1797739430864,
+  "end": 1797739532660,
+  "agentStart": 1797739443471,
+  "agentEnd": 1797739528116,
+  "agentWait": 0,
+  "setupWait": 0,
+  "waitMs": 0,
+  "usage": {
+    "responses": 15,
+    "missing": 0,
+    "tokens": [
+      32,
+      5139,
+      321417,
+      29471,
+      0
+    ],
+    "rates": [
+      4,
+      20,
+      0.2,
+      5,
+      8
+    ]
+  },
+  "approvals": [],
+  "steps": [
+    {
+      "type": "code",
+      "at": 1797739446234,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797739449545,
+      "operations": [
+        "Get_Job_Families",
+        "Get_Job_Family_Groups",
+        "Get_Work_Schedule_Calendars"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797739456030,
+      "operations": [
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797739466758,
+      "operations": [
+        "Put_Job_Family",
+        "Get_Work_Schedule_Calendars"
+      ],
+      "error": true
+    },
+    {
+      "type": "code",
+      "at": 1797739469061,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797739478116,
+      "operations": [
+        "Get_Work_Schedule_Calendars",
+        "Put_Work_Schedule_Calendar",
+        "Get_Work_Schedule_Calendars",
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "click",
+      "at": 1797739480317
+    },
+    {
+      "type": "type",
+      "at": 1797739480776
+    },
+    {
+      "type": "keypress",
+      "at": 1797739481158
+    },
+    {
+      "type": "wait",
+      "at": 1797739482717
+    },
+    {
+      "type": "screenshot",
+      "at": 1797739486036
+    },
+    {
+      "type": "triple_click",
+      "at": 1797739488544
+    },
+    {
+      "type": "type",
+      "at": 1797739488976
+    },
+    {
+      "type": "wait",
+      "at": 1797739489233
+    },
+    {
+      "type": "screenshot",
+      "at": 1797739492416
+    },
+    {
+      "type": "click",
+      "at": 1797739494293
+    },
+    {
+      "type": "wait",
+      "at": 1797739494525
+    },
+    {
+      "type": "screenshot",
+      "at": 1797739497741
+    },
+    {
+      "type": "click",
+      "at": 1797739499705
+    },
+    {
+      "type": "type",
+      "at": 1797739500184
+    },
+    {
+      "type": "wait",
+      "at": 1797739500348
+    },
+    {
+      "type": "screenshot",
+      "at": 1797739502486
+    },
+    {
+      "type": "click",
+      "at": 1797739504330
+    },
+    {
+      "type": "wait",
+      "at": 1797739504842
+    },
+    {
+      "type": "screenshot",
+      "at": 1797739506999
+    },
+    {
+      "type": "scroll",
+      "at": 1797739508951
+    },
+    {
+      "type": "wait",
+      "at": 1797739509348
+    },
+    {
+      "type": "screenshot",
+      "at": 1797739510581
+    },
+    {
+      "type": "click",
+      "at": 1797739512767
+    },
+    {
+      "type": "wait",
+      "at": 1797739513127
+    },
+    {
+      "type": "click",
+      "at": 1797739514365
+    },
+    {
+      "type": "wait",
+      "at": 1797739515217
+    },
+    {
+      "type": "screenshot",
+      "at": 1797739518387
+    },
+    {
+      "type": "scroll",
+      "at": 1797739520378
+    },
+    {
+      "type": "wait",
+      "at": 1797739520849
+    },
+    {
+      "type": "screenshot",
+      "at": 1797739522080
+    },
+    {
+      "type": "reset",
+      "at": 1797739529957
+    },
+    {
+      "type": "reset",
+      "at": 1797739530965
+    }
+  ]
+}

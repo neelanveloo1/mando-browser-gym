@@ -1,4 +1,4 @@
-// A closed projection for the two documented experiments. Never copy arbitrary strings or objects.
+// A closed projection for the documented experiments. Never copy arbitrary strings or objects.
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { traceStats } from '../public/runs.js'
@@ -7,8 +7,32 @@ export const hash = (value) => createHash('sha256').update(value).digest('hex')
 export const models = ['gpt-6.3-astra', 'claude-opus-5-5', 'gemini-4-neon']
 export const families = 'Human_Resources.Get_Job_Families'
 export const calendars = 'Human_Resources.Get_Work_Schedule_Calendars'
-export const actions = ['code', 'observe', 'click', 'move', 'scroll', 'wait', 'screenshot', 'reset']
-export const calls = ['Get_Job_Families', 'Get_Job_Family_Groups', 'Put_Job_Family']
+export const actions = [
+  'code',
+  'observe',
+  'click',
+  'move',
+  'scroll',
+  'wait',
+  'screenshot',
+  'reset',
+  'type',
+  'keypress',
+  'triple_click',
+]
+export const calls = [
+  'Get_Job_Families',
+  'Get_Job_Family_Groups',
+  'Put_Job_Family',
+  'Get_Job_Profiles',
+  'Get_Work_Schedule_Calendars',
+  'Get_Work_Schedule_Calendar_Groups',
+  'Get_Organizations',
+  'Get_Job_Classification_Groups',
+  'Get_Job_Categories',
+  'Get_Work_Shifts',
+  'Put_Work_Schedule_Calendar',
+]
 const puts = ['Human_Resources.Put_Job_Family', 'Human_Resources.Put_Work_Schedule_Calendar']
 const count = (n) => Number.isSafeInteger(n) && n >= 0
 function check(ok) {
@@ -28,15 +52,15 @@ const digest = (v) => {
 }
 
 function journalEntry({ phase, source, operation, target, status, before, after }) {
-  check(status === 'verified')
+  if (status !== 'verified') check(phase === 'forward' && after === undefined)
   return {
     phase: one(phase, ['forward', 'restore']),
     source: one(source, [families, calendars]),
     operation: one(operation, puts),
     target: hash(digest(target)),
-    status,
+    status: one(status, ['verified', 'unverified', 'rejected']),
     before: digest(before),
-    after: digest(after),
+    ...(status === 'verified' && { after: digest(after) }),
   }
 }
 
@@ -47,16 +71,17 @@ function step(s) {
   if (type !== 'code') return { type, at }
   const result = JSON.parse(s.output)
   const operations = result.calls.map((c) => one(c.operation, calls))
-  check(result.calls.every((c) => c.kind === (c.operation === 'Put_Job_Family' ? 'write' : 'read')))
+  check(result.calls.every((c) => c.kind === (c.operation.startsWith('Put_') ? 'write' : 'read')))
   const writes = result.calls.filter((c) => c.kind === 'write')
   check(
     operations.length === s.apiCalls &&
       writes.length === s.apiWrites &&
-      writes.length === s.confirmed &&
-      writes.every((c) => c.status === 'confirmed') &&
+      writes.filter((c) => c.status === 'confirmed').length === s.confirmed &&
+      writes.every((c) => ['confirmed', 'unverified'].includes(c.status)) &&
       s.rejected === 0,
   )
-  return { type, at, operations, error: !!result.error }
+  const unverified = writes.filter((c) => c.status === 'unverified').length
+  return { type, at, operations, error: !!result.error, ...(unverified && { unverified }) }
 }
 
 function usage(meter) {
@@ -76,20 +101,59 @@ function usage(meter) {
   return { responses, missing, tokens, rates }
 }
 
+function checkChanges(t, resources) {
+  const paths = [
+    ['Name'],
+    [
+      'Pattern_Start_Date',
+      'Pattern_Schedule_Event_Data.Start_Time',
+      'Pattern_Schedule_Event_Data.End_Time',
+      'Pattern_Schedule_Event_Data.Meal_Data.Meal_In',
+      'Pattern_Schedule_Event_Data.Meal_Data.Meal_Out',
+    ],
+  ]
+  check(t.diff.length === resources.length)
+  for (const [i, d] of t.diff.entries()) {
+    const [row] = d.rows
+    check(
+      !d.late &&
+        d.source === resources[i] &&
+        d.rows.length === 1 &&
+        row.kind === 'Edited' &&
+        t.reset.journal.some(
+          (e) =>
+            e.phase === 'forward' &&
+            e.status === 'verified' &&
+            e.source === d.source &&
+            e.target === hash(JSON.stringify([d.source, row.id])),
+        ) &&
+        equal(
+          row.fields.map((f) => f.path.join('.')),
+          paths[i],
+        ) &&
+        row.fields.every((f) => !equal(f.before, f.after)),
+    )
+  }
+}
+
 export function extract(bytes) {
   const t = JSON.parse(bytes)
   const old = t.metadata
   const reset = old?.restoration ?? t.reset.integrity
   const meter = old?.meter ?? t.meter
-  check(reset.scope === 'tracked' && meter.missing === 0 && !t.error && !t.partialDiff && !t.reservationError)
+  const blocked = !old && reset.status === 'quarantined'
+  check(
+    reset.scope === 'tracked' && meter.missing === 0 && !!t.error === blocked && !t.partialDiff && !t.reservationError,
+  )
+  if (blocked) check(reset.after === undefined)
   const common = {
     exportSHA256: hash(bytes),
     model: one(old?.model ?? t.version, models),
     taskSHA256: hash(old ? t.plan.task : t.task),
     estimatedUSD: number(meter.usd),
     baseline: digest(reset.before),
-    final: digest(reset.after),
-    status: one(reset.status, ['verified', 'reviewed']),
+    ...(!blocked && { final: digest(reset.after) }),
+    status: one(reset.status, blocked ? ['quarantined'] : ['verified', 'reviewed']),
     journal: (old ?? t.reset).journal.map(journalEntry),
   }
   if (old) {
@@ -97,34 +161,26 @@ export function extract(bytes) {
     return common
   }
   check(t.format === 'config-gym/1' && t.model === ['openai', 'claude', 'gemini'][models.indexOf(t.version)])
+  const resources = t.reset.resources
   check(
-    equal(t.reset.resources, [families]) &&
+    (equal(resources, [families]) || equal(resources, [families, calendars])) &&
       !t.reset.late &&
       t.reset.fingerprint === reset.before &&
-      t.reset.status === reset.status &&
-      t.reset.taskSteps === t.steps.length - 1 &&
+      t.reset.status === (blocked ? 'blocked' : reset.status) &&
+      t.reset.taskSteps === t.steps.length - (blocked ? 0 : resources.length) &&
       equal(traceStats(t), t.metrics),
   )
-  const [d] = t.diff,
-    [row] = d.rows,
-    [field] = row.fields
-  check(
-    t.diff.length === 1 &&
-      !d.late &&
-      d.source === families &&
-      d.rows.length === 1 &&
-      row.kind === 'Edited' &&
-      row.fields.length === 1 &&
-      equal(field.path, ['Name']) &&
-      field.before !== field.after,
-  )
+  if (!blocked) checkChanges(t, resources)
   const times = Object.fromEntries(
-    ['start', 'end', 'agentStart', 'agentEnd', 'agentWait', 'setupWait', 'waitMs'].map((k) => [k, number(t[k])]),
+    ['start', 'end', 'agentStart', 'agentEnd', 'agentWait', 'setupWait', 'waitMs'].map((k) => [
+      k,
+      number(k === 'waitMs' ? (t[k] ?? 0) : t[k]),
+    ]),
   )
   return {
     ...common,
     instructionsSHA256: hash(t.instructions),
-    change: 'Name',
+    ...(!blocked && { change: resources.length === 1 ? 'Name' : 'Name + schedule' }),
     ...times,
     usage: usage(meter),
     approvals: t.approvals.map((a) => {

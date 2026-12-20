@@ -1,0 +1,405 @@
+{
+  "exportSHA256": "1a9b512cd0a12c8a3d9e998ed395ca87839997ad7143cb925dfe2cb177d84927",
+  "model": "gemini-4-neon",
+  "taskSHA256": "60b0418e55fb9d10349a6a8c299bc1679259ad02df37f1a11ea204fe626e74d7",
+  "estimatedUSD": 1.2592068000000003,
+  "baseline": "7d97296e8ee9e2b49cb7860466479a3fe2dafe977c6629bb6cffc97205e0bb77",
+  "final": "7d97296e8ee9e2b49cb7860466479a3fe2dafe977c6629bb6cffc97205e0bb77",
+  "status": "reviewed",
+  "journal": [
+    {
+      "phase": "forward",
+      "source": "Human_Resources.Get_Job_Families",
+      "operation": "Human_Resources.Put_Job_Family",
+      "target": "0e0eb1fc2c68a239ef44b8428d4c310d0205a7969949e397d63cf41bad2bca04",
+      "status": "verified",
+      "before": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29",
+      "after": "c70d31c3fc278a43aaed4e10099931cff2c636bedd2faa7544d972fc472c766b"
+    },
+    {
+      "phase": "forward",
+      "source": "Human_Resources.Get_Work_Schedule_Calendars",
+      "operation": "Human_Resources.Put_Work_Schedule_Calendar",
+      "target": "f8aa3f3b46a3130132540d7ff3db22db4b4e2b13135f043610130a723f8742b9",
+      "status": "verified",
+      "before": "c9e32299a62825836d9d36109885533e6a9e1575b92c98b9ed15df15f52da0c8",
+      "after": "44f3171758befa710ed9129b30c3b15d88c80f41f3f8a8bb2c4d882d5510c484"
+    },
+    {
+      "phase": "restore",
+      "source": "Human_Resources.Get_Work_Schedule_Calendars",
+      "operation": "Human_Resources.Put_Work_Schedule_Calendar",
+      "target": "f8aa3f3b46a3130132540d7ff3db22db4b4e2b13135f043610130a723f8742b9",
+      "status": "verified",
+      "before": "44f3171758befa710ed9129b30c3b15d88c80f41f3f8a8bb2c4d882d5510c484",
+      "after": "c9e32299a62825836d9d36109885533e6a9e1575b92c98b9ed15df15f52da0c8"
+    },
+    {
+      "phase": "restore",
+      "source": "Human_Resources.Get_Job_Families",
+      "operation": "Human_Resources.Put_Job_Family",
+      "target": "0e0eb1fc2c68a239ef44b8428d4c310d0205a7969949e397d63cf41bad2bca04",
+      "status": "verified",
+      "before": "c70d31c3fc278a43aaed4e10099931cff2c636bedd2faa7544d972fc472c766b",
+      "after": "0bf4e94992c00e44a646ee4904822ed97e4409d0b93063b7b7c488e3f7a9af29"
+    }
+  ],
+  "instructionsSHA256": "d7536379615b38f07e9c5066062c4f663eb96427e82240a68e589ccc94123a34",
+  "change": "Name + schedule",
+  "start": 1797737097328,
+  "end": 1797737806711,
+  "agentStart": 1797737109598,
+  "agentEnd": 1797737776928,
+  "agentWait": 9493,
+  "setupWait": 0,
+  "waitMs": 34962,
+  "usage": {
+    "responses": 61,
+    "missing": 0,
+    "tokens": [
+      177617,
+      18196,
+      3022772,
+      0,
+      0
+    ],
+    "rates": [
+      3,
+      15,
+      0.15,
+      0,
+      0
+    ]
+  },
+  "approvals": [
+    "task",
+    "cleanup"
+  ],
+  "steps": [
+    {
+      "type": "code",
+      "at": 1797737118458,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797737128893,
+      "operations": [
+        "Get_Job_Families",
+        "Get_Job_Family_Groups",
+        "Get_Job_Profiles",
+        "Get_Work_Schedule_Calendars",
+        "Get_Work_Schedule_Calendar_Groups"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797737139601,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797737149126,
+      "operations": [],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797737160355,
+      "operations": [
+        "Get_Job_Families",
+        "Get_Work_Schedule_Calendars",
+        "Get_Job_Family_Groups"
+      ],
+      "error": false
+    },
+    {
+      "type": "click",
+      "at": 1797737166764
+    },
+    {
+      "type": "type",
+      "at": 1797737173006
+    },
+    {
+      "type": "keypress",
+      "at": 1797737173393
+    },
+    {
+      "type": "keypress",
+      "at": 1797737180465
+    },
+    {
+      "type": "code",
+      "at": 1797737199269,
+      "operations": [
+        "Get_Organizations",
+        "Get_Job_Classification_Groups"
+      ],
+      "error": false
+    },
+    {
+      "type": "click",
+      "at": 1797737212413
+    },
+    {
+      "type": "type",
+      "at": 1797737218267
+    },
+    {
+      "type": "keypress",
+      "at": 1797737218577
+    },
+    {
+      "type": "keypress",
+      "at": 1797737226109
+    },
+    {
+      "type": "click",
+      "at": 1797737234022
+    },
+    {
+      "type": "wait",
+      "at": 1797737241452
+    },
+    {
+      "type": "click",
+      "at": 1797737251117
+    },
+    {
+      "type": "type",
+      "at": 1797737257974
+    },
+    {
+      "type": "keypress",
+      "at": 1797737258542
+    },
+    {
+      "type": "wait",
+      "at": 1797737269510
+    },
+    {
+      "type": "click",
+      "at": 1797737291707
+    },
+    {
+      "type": "wait",
+      "at": 1797737297751
+    },
+    {
+      "type": "click",
+      "at": 1797737307380
+    },
+    {
+      "type": "type",
+      "at": 1797737315240
+    },
+    {
+      "type": "keypress",
+      "at": 1797737315510
+    },
+    {
+      "type": "wait",
+      "at": 1797737323768
+    },
+    {
+      "type": "click",
+      "at": 1797737334988
+    },
+    {
+      "type": "wait",
+      "at": 1797737342533
+    },
+    {
+      "type": "click",
+      "at": 1797737353916
+    },
+    {
+      "type": "wait",
+      "at": 1797737360855
+    },
+    {
+      "type": "move",
+      "at": 1797737370236
+    },
+    {
+      "type": "click",
+      "at": 1797737379238
+    },
+    {
+      "type": "click",
+      "at": 1797737386393
+    },
+    {
+      "type": "click",
+      "at": 1797737408708
+    },
+    {
+      "type": "type",
+      "at": 1797737423015
+    },
+    {
+      "type": "keypress",
+      "at": 1797737423411
+    },
+    {
+      "type": "wait",
+      "at": 1797737443711
+    },
+    {
+      "type": "click",
+      "at": 1797737452531
+    },
+    {
+      "type": "wait",
+      "at": 1797737458368
+    },
+    {
+      "type": "scroll",
+      "at": 1797737467062
+    },
+    {
+      "type": "code",
+      "at": 1797737493984,
+      "operations": [
+        "Get_Job_Families",
+        "Get_Job_Profiles"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797737504286,
+      "operations": [
+        "Get_Job_Families",
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "click",
+      "at": 1797737512429
+    },
+    {
+      "type": "click",
+      "at": 1797737519340
+    },
+    {
+      "type": "observe",
+      "at": 1797737539121
+    },
+    {
+      "type": "code",
+      "at": 1797737550030,
+      "operations": [
+        "Put_Job_Family",
+        "Get_Job_Families"
+      ],
+      "error": false
+    },
+    {
+      "type": "code",
+      "at": 1797737575858,
+      "operations": [
+        "Put_Work_Schedule_Calendar",
+        "Get_Work_Schedule_Calendars"
+      ],
+      "error": false
+    },
+    {
+      "type": "scroll",
+      "at": 1797737590122
+    },
+    {
+      "type": "click",
+      "at": 1797737597523
+    },
+    {
+      "type": "click",
+      "at": 1797737615126
+    },
+    {
+      "type": "keypress",
+      "at": 1797737622770
+    },
+    {
+      "type": "click",
+      "at": 1797737637519
+    },
+    {
+      "type": "wait",
+      "at": 1797737645847
+    },
+    {
+      "type": "click",
+      "at": 1797737654815
+    },
+    {
+      "type": "type",
+      "at": 1797737663872
+    },
+    {
+      "type": "keypress",
+      "at": 1797737664227
+    },
+    {
+      "type": "wait",
+      "at": 1797737671981
+    },
+    {
+      "type": "click",
+      "at": 1797737682078
+    },
+    {
+      "type": "click",
+      "at": 1797737690813
+    },
+    {
+      "type": "click",
+      "at": 1797737699458
+    },
+    {
+      "type": "click",
+      "at": 1797737712136
+    },
+    {
+      "type": "click",
+      "at": 1797737720651
+    },
+    {
+      "type": "type",
+      "at": 1797737727446
+    },
+    {
+      "type": "keypress",
+      "at": 1797737727716
+    },
+    {
+      "type": "wait",
+      "at": 1797737734863
+    },
+    {
+      "type": "click",
+      "at": 1797737744802
+    },
+    {
+      "type": "wait",
+      "at": 1797737751284
+    },
+    {
+      "type": "scroll",
+      "at": 1797737760596
+    },
+    {
+      "type": "reset",
+      "at": 1797737778481
+    },
+    {
+      "type": "reset",
+      "at": 1797737779308
+    }
+  ]
+}

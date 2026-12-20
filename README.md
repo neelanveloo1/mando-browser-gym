@@ -4,13 +4,13 @@ Watch Claude, GPT or Gemini configure a real Workday implementation tenant. Each
 
 [Open CONFIG Gym](https://mando-browser-gym.opalescentmanatee3.chatgpt.site/) · [Agent loop](docs/agents.md) · [Reset guarantees](docs/restoration.md) · [CI](https://github.com/neelanveloo1/mando-browser-gym/actions/workflows/ci.yml)
 
-## Recorded runs
+[![Claude used six code steps and thirty browser steps. Two tracked changes were reversed before human review.](docs/walkthrough.svg)](evidence/pacific-claude.json)
 
-[Six redacted GMS runs](evidence/README.md) cover two tasks. Codex handled the approval prompts. The files let you check the operator’s records for consistency. They carry no independent attestation from Workday or the providers.
+## Inspect a real run
 
-[Claude](evidence/handoff-claude.json), [GPT](evidence/handoff-openai.json) and [Gemini](evidence/handoff-gemini.json) each renamed a pilot job family through Workday APIs and used the browser for the handoff. The tracked records returned to their starting fingerprints. The [second task](evidence/README.md#2-job-family-and-work-schedule) also changed a work schedule. The [historical costs](evidence/README.md#1-job-family-and-browser-handoff) predate Claude prompt caching in the Gym.
+[Eleven redacted GMS attempts](evidence/README.md) include two where cleanup stopped. In the [latest experiment](evidence/README.md#pilot-coverage), the agents renamed a job family and changed its work schedule. [Claude](evidence/pacific-claude.json) and [GPT](evidence/pacific-openai.json) finished with unattended resets. [Gemini](evidence/pacific-gemini.json) needed review on an earlier build. A reset verifies the tracked records. A person still has to judge the work.
 
-Run `node evidence/check.mjs` in a clone with Node 24.10+. It checks the archived transitions and recomputes costs for the mixed-tool runs without credentials. [CI](.github/workflows/ci.yml) checks those records offline and uses simulated services for regression tests. A live run needs your own tenant.
+Run `node evidence/check.mjs` with Node 24.10+ in a clone. It checks the write journals and recomputes costs where token counts are available. The archive contains operator recordings without independent attestation. [CI](.github/workflows/ci.yml) checks them offline and uses simulated services for regression tests.
 
 ## Run against GMS
 
@@ -45,3 +45,5 @@ npm start
 Open [mando-gym.localhost:4317](http://mando-gym.localhost:4317) in Chrome. For the full offline suite, install launcher dependencies with `npm ci --prefix host --ignore-scripts`, then run `npm run check` and `npm run test:e2e`.
 
 [Trace format and tools](docs/agents.md) · [Setup and troubleshooting](docs/setup.md) · [Self-hosting](host/README.md)
+
+[MIT](LICENSE) covers the original code and documentation. Third-party packages, Workday schema material and brand assets retain their own terms.
