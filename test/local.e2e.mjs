@@ -114,6 +114,12 @@ test(
     }
     await page.locator('h2').evaluate((el) => el.insertAdjacentHTML('afterend', '<input>'))
     assert.equal((await describe(page, enter)).navigation, false)
+    await page.setContent(`<div aria-expanded="false"><span tabindex="0">Details by region</span></div>
+      <div aria-expanded="true"><h2>Settings</h2><button>Enable</button></div>`)
+    await page.locator('span').focus()
+    assert.equal((await describe(page, enter)).navigation, true)
+    await page.locator('button').focus()
+    assert.equal((await describe(page, enter)).navigation, false)
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('response', (res) => {

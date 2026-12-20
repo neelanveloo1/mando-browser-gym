@@ -255,10 +255,15 @@ export async function describe(page, a) {
     // the search menu or the full results page, with the same OK as an edit.
     const modal =
       '[role=dialog],dialog,[aria-modal=true],[data-automation-id="reportPrompts"],[data-automation-id="modal"]'
+    const disclosure = raw.closest(
+      'summary,[aria-expanded],[data-automation-id*="sectionHeader" i],[data-automation-id*="accordionHeader" i]',
+    )
     const browsing =
       /^(Submenu |Related Actions |Discard Changes\?)/i.test(label) ||
       raw.closest('[data-automation-id="relatedActions"],[data-automation-id="instanceLink"]') ||
-      e.matches('[aria-expanded][aria-controls]')
+      (disclosure &&
+        !e.matches('input,textarea,select,[contenteditable=true]') &&
+        (disclosure === e || disclosure.innerText.trim() === label))
     // Workday can render a report's option list outside the dialog. Only use
     // that context for picking a filter, never for an unrelated OK button.
     const picker =
