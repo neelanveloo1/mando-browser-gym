@@ -16,6 +16,8 @@ A schema-compatible Put can still have downstream business effects. Known irreve
 
 For a partial update the runner compares the full readback with the submitted values. It accepts omitted nested fields only when they are absent from the replaced structure or match the original snapshot. Lists and references are compared as whole values. Any other difference blocks the reset.
 
+When a record exposes an `Effective_Date`, the runner rejects an update to a different effective date before sending it. Restoring the current version would leave the other version in place. This check does not cover every possible form of effective dating or inspect the full event history.
+
 ## Browser changes
 
 In reset mode the [agent instructions](../agents.mjs) require a fresh `workday.checkpoint({ before, restore })` before each browser edit. The agent records the original screen and describes how to reverse the change. A separate `workday.checkpoint({ read: 'Get_…' })` can capture a corresponding API collection. A snapshot taken after a possible edit establishes only the first observed value.

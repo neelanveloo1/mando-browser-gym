@@ -219,6 +219,15 @@ export async function beginReset(
         )
         requireThat(matches.length === 1, 'Use the unique existing record reference.')
         target = matches[0]
+        // A current snapshot cannot undo a different effective-dated version.
+        const date = body[plan.data]?.Effective_Date
+        if (date != null && target.data.Effective_Date && date !== target.data.Effective_Date)
+          return {
+            error:
+              'No write sent. Reset covers only the version read for ' +
+              target.data.Effective_Date +
+              '. A different effective date needs its own baseline.',
+          }
         if (!same(target, state.receipts.get(target.id) || state.before.rows.get(target.id)))
           fail(new GymError(conflict))
         if (state.before.rows.has(target.id)) inverse(plan, state.before.rows.get(target.id))

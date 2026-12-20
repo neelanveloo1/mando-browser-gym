@@ -103,6 +103,31 @@ test('reset only restores a confirmed WID and verifies readback after a stop', a
   assert(sameTask(f.r, archive(f.r)))
 })
 
+test('a current baseline cannot authorize a different effective-dated version', async () => {
+  const r = { ...request, reset: {}, steps: [] }
+  const job = item('pilot', 'Original')
+  job.data.Effective_Date = '2026-12-19'
+  const read = async (op) => {
+    assert.equal(op, 'Human_Resources.Get_Job_Families')
+    return page(job)
+  }
+  const session = await beginReset(r, read, async () => ({ resources: [] }), signal)
+  const result = await session.dispatch(
+    'Put_Job_Family',
+    {
+      body: {
+        Job_Family_Reference: { type: 'WID', id: 'pilot' },
+        Job_Family_Data: { Name: 'Later', Effective_Date: '2026-12-20' },
+      },
+    },
+    signal,
+    [],
+    {},
+  )
+  assert.match(result.error, /No write sent.*2026-12-19/)
+  assert.deepEqual(r.reset.journal, [])
+})
+
 test('a partial Put can preserve nested settings but cannot claim unrelated changes', () => {
   const plan = resetPlan('Put_Work_Schedule_Calendar')
   const prior = structuredClone(original)
