@@ -527,3 +527,18 @@ test('Gemini acknowledges only the specific code call a reviewer approved', asyn
   assert.deepEqual(output(1), { value: 42, safety_acknowledgement: true })
   assert.deepEqual(output(2), { value: 42 })
 })
+
+test('OpenAI cleanup keeps textual checkpoints and sends just the live screen', async (t) => {
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    requests.push(JSON.parse(init.body))
+    return Response.json(replies.openai[1])
+  })
+  const env = { ...mockDriver(), task: 'Cleanup only. Original name: Support', originals: [Buffer.from('before')] }
+  assert.equal(await agents.openai(env, 'fixture'), 'Done')
+  const [prompt, ...images] = requests[0].input[0].content
+  assert.match(prompt.text, /Original name: Support/)
+  assert.deepEqual(images, [
+    { type: 'input_image', detail: 'original', image_url: 'data:image/png;base64,' + env.png().toString('base64') },
+  ])
+})

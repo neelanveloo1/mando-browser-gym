@@ -123,6 +123,8 @@ function inferenceFailure(e) {
     return 'OpenAI reached its context limit. The replay is saved through the last recorded step.'
   if (e.code === 'insufficient_quota')
     return 'OpenAI reports insufficient quota. Check the project’s billing and usage limits.'
+  if (e.status === 400 && /^input(?:\[\d+\])?(?:\.content(?:\[\d+\])?)?(?:\.(detail|image_url|type))?$/.test(e.param))
+    return 'OpenAI rejected the input at ' + e.param + ' (HTTP 400).'
   if (e.status >= 500) return 'OpenAI was unavailable after a retry (HTTP ' + e.status + ').'
   if (e.status) return 'OpenAI · ' + providerError(e.status)
   if (e.name === 'APIConnectionTimeoutError') return 'OpenAI timed out while generating the next step.'
@@ -201,11 +203,8 @@ async function openai(env, key) {
             role: 'user',
             content: [
               { type: 'input_text', text: prompt(env) },
-              ...(env.originals || []).map((p) => ({
-                type: 'input_image',
-                detail: 'original',
-                image_url: 'data:image/png;base64,' + p.toString('base64'),
-              })),
+              // Computer use accepts a single live image here. Cleanup carries
+              // the checkpoint values and restore instructions in the task.
               ...(env.png ? [image('input_image')] : []),
             ],
           },

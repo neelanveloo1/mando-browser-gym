@@ -41,6 +41,26 @@ test(
     assert.equal((await describe(page, enter)).commit, true)
     await page.locator('input').focus()
     assert.equal((await describe(page, enter)).commit, false)
+    await page.setContent(`<div>Results</div><div>Teams</div><div>Report</div>
+      <div role="dialog"><h2>Teams</h2><input placeholder="Search"><button>Cancel</button><button>OK</button></div>`)
+    const ok = page.getByRole('button', { name: 'OK' })
+    await ok.focus()
+    assert.equal((await describe(page, enter)).navigation, true)
+    for (const [title, commit] of [
+      ['View Cost Centers', false],
+      ['Maintain Cost Centers', true],
+      ['View and Edit Teams', true],
+      ['Unknown', true],
+    ]) {
+      await page.locator('h2').evaluate((node, t) => {
+        node.textContent = t
+      }, title)
+      assert.equal((await describe(page, enter)).commit, commit, title)
+    }
+    await page.setContent(`<div role="dialog"><h2>View Teams</h2><button>Cancel</button><button>OK</button>
+      <div role="dialog"><h2>Edit</h2><button>Cancel</button><button>OK</button></div></div>`)
+    await ok.last().focus()
+    assert.equal((await describe(page, enter)).commit, true)
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('response', (res) => {

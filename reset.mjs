@@ -39,6 +39,7 @@ export async function beginReset(
     order = []
   // Browser coverage and integrity are independent of whether a request is in flight.
   let browser = false,
+    reviewStep,
     failure,
     restoring
   let phase = 'ready'
@@ -75,8 +76,10 @@ export async function beginReset(
       fail(error instanceof GymError ? error : new GymError('Could not verify the starting state.'))
     }
   }
-  async function markBrowser() {
+  // Pin every input for crash recovery. Keep the first possible edit for review.
+  async function markBrowser({ navigation } = {}) {
     await fence()
+    if (!navigation) reviewStep ??= r.steps.length + 1
     if (browser) return
     await compare(screenPin)
     browser = true
@@ -87,7 +90,7 @@ export async function beginReset(
     const before = await read(signal)
     const key = pin(plan.read, before.fingerprint)
     // A prior edit could already have changed this collection. Keep undo data local.
-    const late = browser || order.length > 0
+    const late = !!reviewStep || order.length > 0
     if (late) {
       await markBrowser()
       await checkpoint({ op: 'discover', ...key, series: digest(['watch', key.series]), fingerprint: digest('watch') })
@@ -299,7 +302,7 @@ export async function beginReset(
       if (state.late && (await state.read(signal)).fingerprint !== state.before.fingerprint)
         throw new GymError('Late-tracked records changed. Check the original tenant state independently.')
     }
-    if (browser) {
+    if (reviewStep) {
       requireThat(!stopped, 'Stopped. Check browser changes in Workday before retrying.')
       await confirm(
         approve,
@@ -307,7 +310,10 @@ export async function beginReset(
           ? 'No pre-edit baseline for ' +
             reset.late.join(', ') +
             '. Check these independently against the original tenant state. '
-          : '') + 'Check the replay and confirm no changes remain in Workday.',
+          : '') +
+          'Check the replay from step ' +
+          reviewStep +
+          ' and confirm no changes remain in Workday.',
         { confirm: 'Confirm restored' },
       )
     }
@@ -330,12 +336,12 @@ export async function beginReset(
     if (browser || recovering) pins.push(screenPin)
     if (protectedLease && pins.length) await checkpoint({ op: 'verifiedAll', pins })
     else for (const key of pins) await checkpoint({ op: 'verified', ...key })
-    reset.status = browser ? 'reviewed' : watched.size ? 'verified' : 'unchanged'
+    reset.status = reviewStep ? 'reviewed' : watched.size ? 'verified' : 'unchanged'
     integrity.status = reset.status === 'unchanged' ? 'unobserved' : reset.status
     if (!reset.late && verified.size) integrity.after = fingerprint(verified)
     reset.message = reset.late
       ? 'Manually reviewed. No pre-edit baseline for ' + reset.late.join(', ') + '.'
-      : browser
+      : reviewStep
         ? 'Browser state confirmed by reviewer.' + (watched.size ? ' Tracked records verified.' : '')
         : !watched.size
           ? 'No configuration write observed.'
@@ -354,9 +360,9 @@ export async function beginReset(
     restore,
     capture,
     consumeCheckpoint,
-    async markBrowser() {
+    async markBrowser(info) {
       requireThat(phase === 'ready' && !uncertain(), 'Comparison closed.')
-      await markBrowser()
+      await markBrowser(info)
     },
   }
 }

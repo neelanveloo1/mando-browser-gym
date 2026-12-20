@@ -251,12 +251,32 @@ export async function describe(page, a) {
       .trim()
       .replace(/\s+/g, ' ')
       .slice(0, 72)
-    // A report prompt can use the same OK button as an edit. Only exempt
-    // explicit report controls in the current dialog, never the page behind it.
-    const dialog = e.closest('[role=dialog],dialog,form,[data-automation-id="reportPrompts"]')
-    const report = dialog?.getAttribute('data-automation-id') === 'reportPrompts'
+    // Workday puts the result type under its title. A report can open from either
+    // the search menu or the full results page, with the same OK as an edit.
+    const dialog =
+      e.closest(
+        '[role=dialog],dialog,[aria-modal=true],[data-automation-id="reportPrompts"],[data-automation-id="modal"]',
+      ) || e.closest('form')
+    const title = dialog?.innerText.trim().split('\n', 1)[0].trim()
+    const controls = Array.from(dialog?.querySelectorAll('button,[role=button]') || [], (b) => b.innerText.trim())
+    const report =
+      dialog?.getAttribute('data-automation-id') === 'reportPrompts' ||
+      (title &&
+        controls.includes('Cancel') &&
+        controls.includes('OK') &&
+        !/\b(edit|create|maintain|update|modify|delete|submit|save)\b/i.test(title) &&
+        (/^View\s/i.test(title) || document.body.innerText.includes('\n' + title + '\nReport\n')))
+    const search =
+      e.matches('[role=searchbox],[type=search],[data-automation-id="globalSearchInput"]') ||
+      /^(search|clear search)\b/i.test(label)
+    const result =
+      !dialog &&
+      (e.closest('[role=tab],[data-automation-id*="search" i]') ||
+        e.parentElement?.parentElement?.innerText?.split('\n').some((line) => line.trim() === 'Report'))
     return {
-      report,
+      report: !!report,
+      navigation: !!(report || search || result),
+      toggle: e.matches('input[type=checkbox],input[type=radio],[role=switch],[role=checkbox],[aria-pressed]'),
       label,
       editable: e.matches(
         'textarea,input:not([type=button],[type=submit],[type=checkbox],[type=radio],[type=file]),[contenteditable=true]',
@@ -319,7 +339,17 @@ export async function describe(page, a) {
   const commit =
     ask ||
     (activating && (/^(save|submit|apply|confirm|update)\b/i.test(label) || (!info.report && /^ok$/i.test(label))))
-  return { action, ask, commit, where, focus: [info.role, info.label] }
+  const navigation =
+    !commit &&
+    !info.toggle &&
+    type !== 'drag' &&
+    (info.navigation ||
+      /^(clear search|cancel|discard|close|back|next page|previous page|expand rows|collapse rows|all categories)$/i.test(
+        label,
+      ) ||
+      (type === 'keypress' &&
+        (/^Press (Escape|Tab)$/.test(action) || (info.role === 'BODY' && action === 'Press Enter'))))
+  return { action, ask, commit, navigation, where, focus: [info.role, info.label] }
 }
 export async function perform(page, a, signal) {
   const m = page.mouse

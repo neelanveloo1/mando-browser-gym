@@ -693,3 +693,41 @@ test('a second Workday receipt reference cannot silently override an ambiguous i
   )
   assert.equal(result.uncertain, true)
 })
+
+test('report navigation keeps the crash pin and verifies tracked data without a cleanup agent or a reviewer', async () => {
+  const r = { ...request, reset: {}, steps: [] }
+  const resource = resetPlan('Put_Job_Family').read
+  const ops = []
+  const c = await beginReset(
+    r,
+    async () => page(group),
+    async (m) => {
+      ops.push(m)
+      return { resources: [resource], protected: true }
+    },
+    signal,
+  )
+  await c.markBrowser({ navigation: true })
+  await c.markBrowser({ navigation: true })
+  assert.equal(ops.filter((x) => x.op === 'fence').length, 2)
+  assert(ops.some((x) => x.op === 'compare' && x.resource === 'browser'))
+  await c.restore({ signal })
+  assert.equal(r.reset.status, 'verified')
+  assert.equal(r.reset.integrity.before, r.reset.integrity.after)
+  assert.deepEqual(
+    ops.at(-1).pins.map((p) => p.resource),
+    [resource, 'browser'],
+  )
+})
+test('later navigation cannot clear an earlier possible edit', async () => {
+  const c = await beginReset(
+    { ...request, reset: {}, steps: [] },
+    async () => page(group),
+    async () => ({ resources: [] }),
+    signal,
+  )
+  await c.markBrowser({ navigation: true })
+  await c.markBrowser({ navigation: false })
+  await c.markBrowser({ navigation: true })
+  await assert.rejects(c.restore({ signal }), /Review required/)
+})
