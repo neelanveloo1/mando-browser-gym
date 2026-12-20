@@ -46,6 +46,20 @@ test(
     const ok = page.getByRole('button', { name: 'OK' })
     await ok.focus()
     assert.equal((await describe(page, enter)).navigation, true)
+    await page.evaluate(() =>
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<button aria-label="Submenu All Teams">All</button><div role="listbox"><input type="radio"></div><button>OK</button>',
+      ),
+    )
+    const submenu = page.getByLabel('Submenu All Teams')
+    await submenu.focus()
+    assert.equal((await describe(page, enter)).navigation, true)
+    await page.getByRole('radio').focus()
+    assert.equal((await describe(page, enter)).navigation, true)
+    await ok.last().focus()
+    assert.equal((await describe(page, enter)).commit, true)
+    await ok.first().focus()
     for (const [title, commit] of [
       ['View Cost Centers', false],
       ['Maintain Cost Centers', true],
@@ -57,6 +71,8 @@ test(
       }, title)
       assert.equal((await describe(page, enter)).commit, commit, title)
     }
+    await submenu.focus()
+    assert.equal((await describe(page, enter)).navigation, false)
     await page.setContent(`<div role="dialog"><h2>View Teams</h2><button>Cancel</button><button>OK</button>
       <div role="dialog"><h2>Edit</h2><button>Cancel</button><button>OK</button></div></div>`)
     await ok.last().focus()

@@ -253,10 +253,18 @@ export async function describe(page, a) {
       .slice(0, 72)
     // Workday puts the result type under its title. A report can open from either
     // the search menu or the full results page, with the same OK as an edit.
+    const modal =
+      '[role=dialog],dialog,[aria-modal=true],[data-automation-id="reportPrompts"],[data-automation-id="modal"]'
+    // Workday can render a report's option list outside the dialog. Only use
+    // that context for picking a filter, never for an unrelated OK button.
+    const picker =
+      /^Submenu /i.test(label) ||
+      raw.closest(
+        '[role=listbox],[role=option],[role=menuitemradio],[data-automation-id^="promptOption"],[data-automation-id="promptMenu"]',
+      )
+    const owner = e.closest(modal) || e.closest('form')
     const dialog =
-      e.closest(
-        '[role=dialog],dialog,[aria-modal=true],[data-automation-id="reportPrompts"],[data-automation-id="modal"]',
-      ) || e.closest('form')
+      owner || (picker ? Array.from(document.querySelectorAll(modal)).findLast((d) => d.getClientRects().length) : null)
     const title = dialog?.innerText.trim().split('\n', 1)[0].trim()
     const controls = Array.from(dialog?.querySelectorAll('button,[role=button]') || [], (b) => b.innerText.trim())
     const report =
@@ -274,9 +282,11 @@ export async function describe(page, a) {
       (e.closest('[role=tab],[data-automation-id*="search" i]') ||
         e.parentElement?.parentElement?.innerText?.split('\n').some((line) => line.trim() === 'Report'))
     return {
-      report: !!report,
+      report: !!(owner && report),
       navigation: !!(report || search || result),
-      toggle: e.matches('input[type=checkbox],input[type=radio],[role=switch],[role=checkbox],[aria-pressed]'),
+      toggle:
+        !(report && picker) &&
+        e.matches('input[type=checkbox],input[type=radio],[role=switch],[role=checkbox],[aria-pressed]'),
       label,
       editable: e.matches(
         'textarea,input:not([type=button],[type=submit],[type=checkbox],[type=radio],[type=file]),[contenteditable=true]',
