@@ -2,6 +2,7 @@ import { resetPlan, resolve, search } from '../workday-schema.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { snapshot, beginReset, digest, recordChanges } from '../reset.mjs'
+import { matchesEdit } from '../records.mjs'
 import { sameTask, snapshot as archive } from '../public/runs.js'
 
 const signal = new AbortController().signal
@@ -100,6 +101,20 @@ test('reset only restores a confirmed WID and verifies readback after a stop', a
   assert(!sameTask(f.r, request))
   assert(sameTask(f.r, { ...request, reset: { scope: 'auto', fingerprint: 'other' } }))
   assert(sameTask(f.r, archive(f.r)))
+})
+
+test('a partial Put can preserve nested settings but cannot claim unrelated changes', () => {
+  const plan = resetPlan('Put_Work_Schedule_Calendar')
+  const prior = structuredClone(original)
+  prior.data.Worker_Edit_Options_Data = { Enable_Worker_Editing_Options: false, Allow_Meals: false }
+  const patch = { Name: 'New', Worker_Edit_Options_Data: { Enable_Worker_Editing_Options: false } }
+  const current = structuredClone(prior)
+  current.data.Name = 'New'
+  assert.equal(matchesEdit(plan, prior, patch, current), true)
+  current.data.Worker_Edit_Options_Data.Allow_Meals = true
+  assert.equal(matchesEdit(plan, prior, patch, current), false)
+  current.data.Worker_Edit_Options_Data = patch.Worker_Edit_Options_Data
+  assert.equal(matchesEdit(plan, prior, patch, current), true)
 })
 
 test('replay differences preserve missing, falsy and nested values, and exclude unchanged fields', () => {

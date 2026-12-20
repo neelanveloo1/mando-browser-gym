@@ -147,14 +147,32 @@ export function receiptWID(plan, response) {
   if (refs.length === 1 && refs[0] === plan.receipt) return response[plan.receipt]?.ids?.WID
 }
 
+// Some Put operations retain omitted fields inside a structure. Lists and
+// references are whole values. Never infer missing fields from the readback.
+function overlay(before, patch) {
+  if (
+    !before ||
+    !patch ||
+    typeof before !== 'object' ||
+    typeof patch !== 'object' ||
+    Array.isArray(before) ||
+    Array.isArray(patch) ||
+    ('type' in before && 'id' in before)
+  )
+    return patch
+  const fields = Object.entries(patch).map(([key, value]) => [key, overlay(before[key], value)])
+  return { ...before, ...Object.fromEntries(fields) }
+}
+
 // A successful Put proves neither authorship of other changes nor a safe inverse.
 export function matchesEdit(plan, target, patch, row) {
   if ((target && !same(target.ids, row.ids)) || !patch) return false
   try {
     const spec = resolve(plan.write)
     const encode = (data) => requestXML(spec, { [plan.data]: data })
-    const expected = { ...requestData(target?.data), ...patch }
-    return encode(expected) === encode(requestData(row.data, expected))
+    const before = requestData(target?.data)
+    const matches = (expected) => encode(expected) === encode(requestData(row.data, expected))
+    return matches({ ...before, ...patch }) || (!!target && matches(overlay(before, patch)))
   } catch {
     return false
   }
