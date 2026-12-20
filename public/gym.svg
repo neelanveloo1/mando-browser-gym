@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 760 224">
+  <defs>
+    <style>
+      .edge{fill:white;stroke:#252b30;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+      .line,.orange{fill:none;stroke:#262c31;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+      .orange{stroke:#e56a1b;stroke-width:2.5}
+      @media(prefers-reduced-motion:no-preference){
+        .signal{stroke-dasharray:12 260;animation:send 1.5s ease-in-out 2 both}
+        @keyframes send{from{stroke-dashoffset:14}to{stroke-dashoffset:-240}}
+      }
+    </style>
+    <pattern id="dots" width="24" height="12" patternUnits="userSpaceOnUse">
+      <path d="M6 3h.1M18 9h.1" stroke="#c4c9c5" stroke-width="1.7" stroke-linecap="round"/>
+    </pattern>
+    <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse">
+      <path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" stroke="#b6bcb9" stroke-width=".85"/>
+    </pattern>
+    <g id="plus" stroke="#878e89" stroke-width="1.1"><path d="M-6 0H6M0 -6V6"/></g>
+    <g id="base">
+      <path fill="#e5e8e3" d="M-144 19L0 91L144 19L0 -53Z"/>
+      <g class="edge">
+        <path d="M-137 4L0 72.5L137 4V13L0 81.5L-137 13Z" fill="#d8ddda"/>
+        <path d="M-144 0L0 -72L144 0V8L0 80L-144 8Z"/>
+        <path d="M0 72L144 0V8L0 80Z" fill="url(#hatch)"/>
+        <path d="M-144 0L0 72" fill="none"/>
+        <path d="M-132 0L0 -66L132 0L0 66Z" stroke="#868f8c" stroke-width="1"/>
+      </g>
+      <path d="M-116 0L0 -58L116 0L0 58Z" fill="url(#dots)"/>
+      <path d="M-116 0l6 -3 6 3-6 3zM116 0l-6 -3-6 3 6 3zM0 58l6-3-6-3-6 3z" fill="#acb4b1"/>
+      <path d="M-123 15l18 9m4 2l5 2.5" stroke="#252b30" stroke-width="2.4"/>
+    </g>
+    <g id="node">
+      <path class="edge" d="M-9 0L0 -4.5L9 0V4L0 8.5L-9 4Z"/>
+      <path class="line" d="M-9 0L0 4.5L9 0" style="fill:#ff8535"/>
+    </g>
+    <g id="mando" fill="none" stroke="white" stroke-width="6.76" stroke-linecap="round">
+      <path d="M33.8 3.4a37.2 37.2 0 0 0 0 73.2M47.3 3.4a37.2 37.2 0 0 1 0 73.2M17.8 33.2a23.7 23.7 0 0 1 45.5 0M17.8 46.8a23.7 23.7 0 0 0 45.5 0"/>
+      <circle cx="40.56" cy="40" r="10.14"/>
+    </g>
+    <g id="pins" fill="#fbfcfa" stroke="#20262a" stroke-width="1.1">
+      <path d="M0 0v10l-12 6 5 2.5 12-6v-10Z" id="pin"/>
+      <use xlink:href="#pin" x="11" y="5.5"/><use xlink:href="#pin" x="22" y="11"/>
+      <use xlink:href="#pin" x="33" y="16.5"/><use xlink:href="#pin" x="44" y="22"/>
+      <use xlink:href="#pin" x="55" y="27.5"/><use xlink:href="#pin" x="66" y="33"/>
+    </g>
+    <g id="core">
+      <path class="edge" d="M-112 29L0 -27L112 29V37L0 93L-112 37Z"/>
+      <path class="edge" d="M0 85L112 29V37L0 93Z" style="fill:url(#hatch)"/>
+      <path class="line" d="M-112 29L0 85"/>
+      <path class="orange" d="M-102 29L0 -22L102 29L0 80Z"/>
+      <path d="M-82 -7L0 -48L82 -7V29L0 70L-82 29Z" fill="#14191f" stroke="#14191f" stroke-width="2"/>
+      <path d="M0 34L82 -7V29L0 70Z" fill="#41474c"/>
+      <path d="M-82 -7L0 34L82 -7M0 34V65" stroke="#727976" fill="none"/>
+      <path d="M-75 -7L0 -44.5L75 -7L0 30.5Z" stroke="#5a6064" fill="none"/>
+      <use xlink:href="#pins" x="-76" y="19"/><use xlink:href="#pins" transform="translate(76 19) scale(-1 1)"/>
+      <use xlink:href="#mando" transform="matrix(.81 .405 -.81 .405 0 -40)"/>
+    </g>
+    <g id="workday">
+      <path fill="#ff6000" d="M57 84Q53 84 54.5 80A61 61 0 0 1 170.5 80Q172 84 168 84H155Q152 84 151 81A42 42 0 0 0 74 81Q73 84 70 84Z"/>
+      <path fill="white" d="M57.5 108H70Q73 108 74 112L86 164L99.5 112Q100.5 108 104 108H121Q124.5 108 125.5 112L139 164L151 112Q152 108 155 108H167.5Q172 108 170.5 113L150 184Q149 188 145 188H131Q127 188 126 184L112.5 128L99 184Q98 188 94 188H80Q76 188 75 184L54.5 113Q53 108 57.5 108Z"/>
+    </g>
+    <g id="screen" class="edge">
+      <path d="M0 0L8 -8H188V135L180 143H0Z" fill="#e4e8e5"/>
+      <path d="M180 143L188 135V-8L180 0Z" fill="url(#hatch)"/>
+      <rect width="180" height="143"/>
+      <path d="M0 22H180M180 0l8 -8"/>
+      <circle cx="10" cy="11" r="2.4" fill="#24282a"/><circle cx="20" cy="11" r="2.4"/><circle cx="30" cy="11" r="2.4"/>
+    </g>
+    <g id="foot" class="edge">
+      <path d="M-66 -8L20 35L69 10L-17 -33Z" fill="#dfe3e0" stroke="none"/>
+      <path d="M-65 -14L-20 -36.5L64 5.5V10L19 32.5L-65 -9.5Z"/>
+      <path d="M-65 -14L19 28L64 5.5M19 28V32.5" fill="none"/>
+      <path d="M-31 -56L19 -31V14L-31 -11Z" fill="#f4f5f3"/>
+      <path d="M19 -31L30 -36.5V8.5L19 14Z" fill="url(#hatch)"/>
+    </g>
+    <g id="wire">
+      <path class="line" d="M172 145l102-51 72 36M172 157l102-51 72 36"/>
+      <path class="orange signal" d="M346 142l-72-36-102 51"/>
+      <use xlink:href="#node" x="274" y="103"/>
+      <use xlink:href="#plus" x="36" y="82"/>
+      <use xlink:href="#plus" x="36" y="178"/>
+    </g>
+    <g id="monitor">
+      <use xlink:href="#base" transform="translate(172 154) scale(.64)"/>
+      <use xlink:href="#foot" transform="translate(172 158) scale(.64)"/>
+      <use xlink:href="#screen" transform="matrix(.64 .32 0 .64 112 14)"/>
+    </g>
+  </defs>
+  <path d="M0 112L224 0H536L760 112 536 224H224Z" fill="url(#dots)"/>
+  <use xlink:href="#wire"/>
+  <use xlink:href="#wire" transform="translate(760) scale(-1 1)"/>
+  <use xlink:href="#monitor"/>
+  <use xlink:href="#monitor" transform="translate(760) scale(-1 1)"/>
+  <g transform="matrix(.64 .32 0 .64 112 14)">
+    <rect x="14" y="32" width="77" height="77" rx="10" fill="#102e61"/>
+    <use xlink:href="#workday" transform="translate(9 27) scale(.385)"/>
+    <path class="line" d="M104 43h60m-60 13h37m-37 23h49m-49 13h59M14 124h82" stroke-width="3"/>
+    <path d="M116 96l8 40 10-12 12 17 9-6-12-17 16-3Z" fill="#1f2529" stroke="white" stroke-width="2"/>
+  </g>
+  <g transform="matrix(.64 -.32 0 .64 533 71.6)">
+    <path d="M9 31H170V133H9Z" fill="#f2f4f1"/>
+    <path d="M20 42h27m8 0h42m-60 30h35m10 0h69M20 87h18m-18 28 6 5-6 5m15-1h9" stroke="#272d32" fill="none" stroke-width="4"/>
+    <path d="M37 57h21m8 0h55M52 120h10" stroke="#e76419" stroke-width="6"/>
+    <path d="M135 57h22m-48-15h31M20 102h66" stroke="#a6aeac" stroke-width="4"/>
+  </g>
+  <use xlink:href="#core" x="380" y="92"/>
+</svg>

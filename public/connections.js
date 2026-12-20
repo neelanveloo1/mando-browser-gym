@@ -55,7 +55,7 @@ export function updateConnections() {
   const progress = order.map((name, i) => {
     const complete = i < order.indexOf(stage)
     const style = complete ? 'complete' : name === stage ? 'now' : ''
-    return `<span class="${style}">${complete ? '✓' : i + 1} ${steps[name][0]}</span>`
+    return `<span class="${style}">${complete ? '✓' : '0' + (i + 1)} ${steps[name][0]}</span>`
   })
   html($('progress'), progress.join(''))
   for (const name in steps) $(name + 'Step').hidden = restoring || name !== stage

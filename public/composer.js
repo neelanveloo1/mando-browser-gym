@@ -12,7 +12,7 @@ export function renderComposer() {
   document.querySelector('.intro p').textContent =
     state.enabled === false
       ? state.paused || 'Live sessions are offline. Your saved runs are still available.'
-      : 'Watch Claude, GPT, and Gemini use Workday screens and APIs. Compare what each model changes and how much it costs.'
+      : 'Watch Claude, GPT, or Gemini configure your tenant. Replay clicks and API calls, then compare costs.'
   const down = icon('chevron-down')
   html($('modelChoice'), logo(model) + '<span>' + esc(state.models[model].name) + '</span>' + down)
   const options = ids().map((id) => {
@@ -22,7 +22,7 @@ export function renderComposer() {
   })
   html($('models'), options.join(''))
   $('models').value = model
-  $('run').textContent = running() ? 'View run' : 'Run task'
+  $('run').querySelector('span').textContent = running() ? 'View run' : 'Run task'
 }
 
 function stopDictation() {

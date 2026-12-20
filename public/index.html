@@ -27,6 +27,7 @@
   <div id="offline" role="alert" hidden>Connection lost. Reconnecting to the browser…</div>
   <div id="loading" class="skeleton"></div>
   <section class="bar libraryTop" id="workspaceTop" hidden>
+    <img id="records" src="/runs.svg" alt="" width="66" height="57">
     <h1 id="libraryTitle" tabindex="-1"><span id="pageTitle">Past runs</span> <span id="runCount"></span></h1>
     <small id="workspaceStatus"></small>
     <div class="row">
@@ -37,7 +38,8 @@
   <section id="lobby" hidden>
     <div class="hero">
       <div class="intro" id="intro">
-        <h1>What should the agent do <em>in Workday?</em></h1>
+        <img src="/gym.svg" alt="" width="760" height="224">
+        <h1>What should the agent do in Workday?</h1>
         <p></p>
       </div>
       <div class="taskBox">
@@ -52,11 +54,11 @@
             </div>
             <button id="mic" class="plain" aria-pressed="false" aria-label="Dictate a task" title="Dictate a task"><img src="/icons/mic.svg" alt=""><span>Dictate</span></button>
           </div>
-          <p id="resetHint" hidden>Use a test tenant. The gym restores tracked API changes and verifies them in Workday. Review edits made in the browser. Some changes cost extra to undo. Others can’t be undone.</p>
-          <textarea id="task" aria-label="Describe your task" rows="3" maxlength="2000" spellcheck="true" placeholder="Describe what to change and which settings to leave alone."></textarea>
+          <p id="resetHint" hidden>Use a test tenant. The gym restores and verifies tracked API changes. Review browser edits yourself. Some changes cost extra to undo or can’t be reversed.</p>
+          <textarea id="task" aria-label="Describe your task" rows="3" maxlength="2000" spellcheck="true" placeholder="Describe the change you want in your tenant…"></textarea>
           <div class="bar bottom">
             <div class="picker"><span class="plain" id="modelChoice" aria-hidden="true"></span><select id="models" aria-label="Model"></select></div>
-            <button class="primary" id="run" title="Run task (⌘ or Ctrl + Enter)">Run task</button>
+            <button class="primary" id="run" title="Run task (⌘ or Ctrl + Enter)"><span>Run task</span><img src="/icons/arrow-up-right.svg" alt=""></button>
           </div>
         </div>
       </div>
@@ -136,7 +138,7 @@
   <div class="bar"><h2 id="costTitle">Run costs</h2><button id="closeLedger" name="close" class="icon" aria-label="Close costs"><img src="/icons/x.svg" alt=""></button></div>
   <div id="totals"></div>
   <div id="charges"></div>
-  <p>Estimates use reported token usage and standard API rates in USD. Runs without usage data are excluded. Your bill may vary due to missing responses, retries, discounts, or contract pricing.</p>
+  <p>Estimates use reported tokens and standard API rates in USD. Runs without usage data are excluded. Retries, discounts and missing responses can affect your bill.</p>
 </dialog>
 <dialog id="connections" aria-labelledby="connectTitle">
   <div class="bar"><h2 id="connectTitle">Connections</h2><button id="close" class="icon" aria-label="Close"><img src="/icons/x.svg" alt=""></button></div>

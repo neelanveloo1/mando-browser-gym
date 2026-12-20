@@ -129,8 +129,11 @@ test(
     const wrongHost = await context.request.get(url.replace('mando-gym.localhost', '127.0.0.1'))
     assert.equal(wrongHost.status(), 403)
     await page.goto(url)
-    for (const width of [320, 390, 1280]) {
+    await page.locator('#intro img, #records').evaluateAll((images) => Promise.all(images.map((img) => img.decode())))
+    for (const width of [320, 390, 820, 1280]) {
       await page.setViewportSize({ width, height: 820 })
+      await page.locator('#run').waitFor()
+      assert(await page.locator('#run').evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight))
       await page.selectOption('#resetScope', 'auto')
       assert(await page.isVisible('#resetHint'))
       assert(
