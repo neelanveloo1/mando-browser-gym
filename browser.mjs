@@ -257,12 +257,11 @@ export async function describe(page, a) {
       '[role=dialog],dialog,[aria-modal=true],[data-automation-id="reportPrompts"],[data-automation-id="modal"]'
     // Workday can render a report's option list outside the dialog. Only use
     // that context for picking a filter, never for an unrelated OK button.
-    const picker =
-      /^Submenu /i.test(label) ||
-      raw.closest(
-        '[role=listbox],[role=option],[role=menuitemradio],[data-automation-id^="promptOption"],[data-automation-id="promptMenu"]',
-      )
-    const owner = e.closest(modal) || e.closest('form')
+    const submenu = /^Submenu /i.test(label)
+    const picker = raw.closest(
+      '[role=listbox],[role=option],[role=menuitemradio],[data-automation-id^="promptOption"],[data-automation-id="promptMenu"]',
+    )
+    const owner = e.closest(modal) || (!picker && e.closest('form'))
     const dialog =
       owner || (picker ? Array.from(document.querySelectorAll(modal)).findLast((d) => d.getClientRects().length) : null)
     const title = dialog?.innerText.trim().split('\n', 1)[0].trim()
@@ -283,7 +282,7 @@ export async function describe(page, a) {
         e.parentElement?.parentElement?.innerText?.split('\n').some((line) => line.trim() === 'Report'))
     return {
       report: !!(owner && report),
-      navigation: !!(report || search || result),
+      navigation: !!(report || submenu || search || result),
       toggle:
         !(report && picker) &&
         e.matches('input[type=checkbox],input[type=radio],[role=switch],[role=checkbox],[aria-pressed]'),

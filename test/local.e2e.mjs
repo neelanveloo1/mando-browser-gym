@@ -71,8 +71,11 @@ test(
       }, title)
       assert.equal((await describe(page, enter)).commit, commit, title)
     }
-    await submenu.focus()
+    await page.getByRole('radio').focus()
     assert.equal((await describe(page, enter)).navigation, false)
+    await page.locator('div[role=dialog]').evaluate((el) => el.remove())
+    await submenu.focus()
+    assert.equal((await describe(page, enter)).navigation, true)
     await page.setContent(`<div role="dialog"><h2>View Teams</h2><button>Cancel</button><button>OK</button>
       <div role="dialog"><h2>Edit</h2><button>Cancel</button><button>OK</button></div></div>`)
     await ok.last().focus()
