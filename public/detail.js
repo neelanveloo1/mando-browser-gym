@@ -117,6 +117,7 @@ export function renderDetail(r) {
   const info = $('resetStatus'),
     reset = r.reset
   const warning = [
+    r.incompleteFrames && 'Some screens could not be saved. Use the recorded steps to review this run.',
     coverage(attempts),
     history.length !== attempts.length && 'Runs from other or unknown builds are separate. Find them in Past runs.',
   ]

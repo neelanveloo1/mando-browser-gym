@@ -805,3 +805,32 @@ test('later navigation cannot clear an earlier possible edit', async () => {
   await c.markBrowser({ navigation: true })
   await assert.rejects(c.restore({ signal }), /Review required/)
 })
+
+test('cleanup rechecks ownership after reading a removal target', async () => {
+  const { restoreScreens } = await import('../rollback.ts')
+  const row = { id: 'item', name: 'Temporary', type: 'Group', data: {} }
+  let owned = true,
+    reads = 0,
+    clicked = false
+  const state = {
+    read: async () => {
+      if (++reads === 2) owned = false
+      return { rows: new Map([[row.id, row]]) }
+    },
+  }
+  const fence = async () => {
+    if (!owned) throw Error('reservation lost')
+  }
+  await assert.rejects(
+    restoreScreens([{ state, row }], [], [], fence, fence, {
+      signal,
+      approve: async () => true,
+      remove: async (_, check) => {
+        if (await check()) clicked = true
+      },
+    }),
+    /reservation lost/,
+  )
+  assert.equal(reads, 2)
+  assert.equal(clicked, false)
+})

@@ -28,6 +28,7 @@ for (const failure of ['verified', 'release']) {
       screenshot: () => Buffer.from('family'),
     }
     const workday = async () => ({ total: 1, pages: 1, records: [structuredClone(original)] })
+    const log = t.mock.method(console, 'info', () => {})
     let seen
     const checkpoint = async ({ op }) => {
       if (op === failure) {
@@ -48,14 +49,16 @@ for (const failure of ['verified', 'release']) {
     const [run] = gym.runs
     assert(seen, JSON.stringify(run))
     assert.equal(seen.end, undefined)
+    assert.equal(JSON.parse(log.mock.calls[0].arguments[0]).reviewRequired, true)
     assert.equal(run.result, 'No changes')
     assert(failure === 'release' ? run.reservationError : run.reset.status === 'blocked')
   })
 }
 
-test('a frame download interruption cannot archive a final result for a partial replay', async (t) => {
+test('missing screenshots preserve receipts only after terminal state arrives, and recover without losing grades', async (t) => {
   const history = await import('../public/history.js')
-  // The first frame commits. The second fails before the run's final metadata can commit.
+  let unavailable = true
+  const requested = []
   const request = (result) => {
     const operation = { result }
     queueMicrotask(() => operation.onsuccess())
@@ -77,27 +80,53 @@ test('a frame download interruption cannot archive a final result for a partial 
     else delete globalThis.indexedDB
   })
   t.mock.method(globalThis, 'fetch', async (url) => {
-    if (url.endsWith('-1.png')) throw Error('connection interrupted')
+    requested.push(url)
+    if (unavailable && url.endsWith('-1.png')) throw new DOMException('slow screen', 'TimeoutError')
     return new Response('first', { headers: { 'content-type': 'image/png' } })
   })
   await history.open()
-  await assert.rejects(
-    history.capture({
-      id: 'partial',
-      start: 1,
-      end: 5,
-      frame: 1,
-      steps: [{ type: 'click', at: 2 }],
-      result: 'Done',
-      reset: { status: 'verified', scope: 'auto', integrity: { status: 'verified' } },
-    }),
-    /connection interrupted/,
-  )
-  const state = { runs: [] }
-  history.merge(state)
-  const [archived] = state.runs
-  assert.equal(archived.result, undefined)
-  assert.equal(archived.frame, 0)
-  assert.equal(archived.reset.status, 'blocked')
-  assert.notEqual(archived.reset.integrity?.status, 'verified')
+  const run = {
+    id: 'partial',
+    start: 1,
+    frame: 2,
+    steps: [
+      { type: 'click', at: 2 },
+      { type: 'code', at: 3 },
+    ],
+    result: 'Done',
+    reset: { status: 'verified', scope: 'auto', integrity: { status: 'verified' }, journal: [{ status: 'confirmed' }] },
+    meter: { usd: 0.12 },
+    password: 'private',
+  }
+  function archive() {
+    const state = { runs: [] }
+    history.merge(state)
+    return state.runs[0]
+  }
+  await history.capture(run)
+  assert.equal(archive().result, undefined)
+  assert.equal(archive().reset.status, 'blocked')
+  assert.equal(archive().reset.integrity, undefined)
+  run.end = 5
+  await history.capture(run)
+  const archived = archive()
+  assert(archived.incompleteFrames)
+  assert.equal(archived.frame, 2)
+  assert.equal(archived.result, 'Done')
+  assert.equal(archived.meter.usd, 0.12)
+  assert.equal(archived.reset.integrity.status, 'verified')
+  assert.equal(archived.reset.journal[0].status, 'confirmed')
+  assert.equal(archived.password, undefined)
+  await history.grade(run, { at: 6, verdict: 'pass' })
+  unavailable = false
+  await history.capture(run)
+  assert.equal(archive().incompleteFrames, undefined)
+  assert.equal(archive().review.verdict, 'pass')
+  assert.deepEqual(requested, [
+    '/partial-0.png',
+    '/partial-1.png',
+    '/partial-2.png',
+    '/partial-1.png',
+    '/partial-1.png',
+  ])
 })

@@ -49,7 +49,7 @@ The launcher gives each VM a ticket scoped to its session. For a managed key, th
 
 ## 3. Configure the Worker
 
-Use your own [D1 database and binding](https://developers.cloudflare.com/d1/get-started/). Apply the [SQL migrations](../site/drizzle) once in numeric order. Upgrade existing installations by applying only missing migrations through `0005_restore_fencing.sql`. Sites applies new migrations on deployment. Upgrade the launcher and Worker together and start fresh sessions. The private runner needs access to the Worker’s `/checkpoint` and `/renew` routes. Deploy `site/dist/server/index.js` as an ES module Worker with these bindings.
+Use your own [D1 database and binding](https://developers.cloudflare.com/d1/get-started/). Apply the [SQL migrations](../site/drizzle) once in numeric order. Upgrade existing installations by applying only missing migrations through `0006_pending_changes.sql`. Sites applies new migrations on deployment. Upgrade the launcher and Worker together and start fresh sessions. The private runner needs access to the Worker’s `/checkpoint` and `/renew` routes. Deploy `site/dist/server/index.js` as an ES module Worker with these bindings.
 
 | Binding | Value |
 | --- | --- |
@@ -58,6 +58,12 @@ Use your own [D1 database and binding](https://developers.cloudflare.com/d1/get-
 | `GYM_BROKER` | [Worker secret](https://developers.cloudflare.com/workers/configuration/secrets/) matching the launcher |
 
 When using a Sites project, set its own `SITE_PROJECT_ID` before `npm run build` to populate the generated hosting manifest. Keep a stable HTTPS origin for history and connections.
+
+## Troubleshooting a session
+
+The runner emits a `gym.run` event on completion with the model, outcome, reset status, review flag, step and approval counts, and elapsed milliseconds. Monitor `reviewRequired`, `gym.renew.failed` and the Worker’s `gym.route.failed` events. A dead VM may never emit a completion event. [Recovery](../docs/restoration.md#interrupted-runs) uses the coordinator database independently of these logs.
+
+Workday requests time out after two minutes and model requests after ten minutes per request. These deadlines exclude human review. A missing write receipt stops the run for verification. Never replay a write to diagnose a timeout.
 
 ## 4. Verify included credit access
 

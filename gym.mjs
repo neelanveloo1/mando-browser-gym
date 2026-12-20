@@ -65,6 +65,19 @@ export function start({ task, model, baseline, scope = '' }, page, key, workday,
     .finally(() => {
       r.end = Date.now()
       active = null
+      // Fixed categories and counts only. No identifiers, task text or raw exceptions.
+      console.info(
+        JSON.stringify({
+          event: 'gym.run',
+          model: r.model,
+          outcome: r.failureKind || (r.error ? 'interrupted' : 'completed'),
+          reset: r.reset?.status,
+          reviewRequired: !!r.reservationError || r.reset?.status === 'blocked',
+          steps: r.steps.length,
+          approvals: r.approvals.length,
+          durationMs: r.end - r.start,
+        }),
+      )
     })
   return r.id
 }
@@ -85,6 +98,21 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
   const unverified = 'Unverified API write. It may have taken effect. Check Workday before retrying.'
   // Keep-changes runs can observe paired API writes without requiring an inverse.
   const tracked = new Map()
+  let marked = false
+  async function protect(channel) {
+    if (!locked) return
+    signal.throwIfAborted()
+    try {
+      if (channel) {
+        await guard({ op: 'protect', channel, step: r.steps.length + 1 })
+        marked = true
+      } else await guard({ op: 'fence', exclusive: false })
+    } catch {
+      const error = new GymError('Could not verify the tenant reservation. Check Workday before retrying.')
+      session.control.abort(error)
+      throw error
+    }
+  }
   const hooks = {
     oauth: r.oauth,
     steps: r.steps,
@@ -108,6 +136,7 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
           tracked.set(plan.read, { plan, before, late })
           if (!before) r.partialDiff = true
         }
+        await protect('api')
       }
     },
     update(trace) {
@@ -221,14 +250,18 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
     if (ask) {
       await approve(info.action, { where: info.where, source: 'gym-browser' })
       if (checkTargets && !(await checkTargets())) throw cleaned
-      requireThat(JSON.stringify(info) === JSON.stringify(await target()), 'Target changed during review.')
     }
     if (comparison && input && !checkTargets) await comparison.markBrowser(info)
+    if (input && !comparison) await protect(info.navigation ? undefined : 'browser')
+    requireThat(await ready(page), 'Session ended or left the selected tenant.')
+    if (input && JSON.stringify(info) !== JSON.stringify(await target())) {
+      requireThat(!ask, 'Target changed during review.')
+      return skip('Input skipped · target changed')
+    }
     if (input && !checkTargets) {
       r.browserInput = true
       if (info.commit) r.beforeFrame ??= r.frame
     }
-    requireThat(await ready(page), 'Session ended or left the selected tenant.')
     signal.throwIfAborted()
     const step = {
       at: Date.now(),
@@ -431,11 +464,16 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
       r.agentEnd = Date.now()
       r.agentWait = (r.waitMs || 0) - r.setupWait
     }
+    let settled = false
     try {
       await finish()
+      settled = marked && !r.error && !r.steps.some((s) => s.uncertain)
     } finally {
+      if (marked && !settled)
+        r.reservationError =
+          'Check possible changes in Workday. Choose Reset after run to review them before continuing.'
       if (locked)
-        await guard({ op: 'release' }).catch(() => {
+        await guard({ op: 'release', settled }).catch(() => {
           r.reservationError = 'Release failed. End this browser session before the next comparison.'
         })
     }

@@ -443,3 +443,23 @@ test('closing a workspace revokes its dispatch function', async (t) => {
   await assert.rejects(workspace.call({ code }), { name: 'AbortError' })
   assert.equal(dispatch.mock.callCount(), 0)
 })
+
+test('a Workday deadline starts after approval and never retries a timed out write', async (t) => {
+  const deadline = new AbortController()
+  const order = []
+  t.mock.method(AbortSignal, 'timeout', () => {
+    order.push('deadline')
+    return deadline.signal
+  })
+  t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    order.push('sent')
+    deadline.abort()
+    signal.throwIfAborted()
+    return new Response('unexpected')
+  })
+  const run = await fixture(t, undefined, { authorize: async () => order.push('authorized') })
+  const result = await run('return ' + save)
+  assert.deepEqual(order, ['authorized', 'deadline', 'sent'])
+  assert.equal(result.calls[0].status, 'unverified')
+  assert.match(result.error, /Unverified/)
+})

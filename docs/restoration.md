@@ -30,11 +30,17 @@ Browser edits and creations can require a metered cleanup pass by the same model
 
 ## Interrupted runs
 
-Use migration `site/drizzle/0005_restore_fencing.sql` with the updated hosted worker. Each claimed scope is bound to its runner and attempt. A release, crash or expired session leaves unresolved pins in the database. Ordinary runs are blocked while those pins exist. Only a fresh comparison can reconcile them.
+Apply the hosted migrations through [0006](../site/drizzle/0006_pending_changes.sql). End old browser sessions and refresh open tabs before starting new runs.
+
+**Keep changes** rechecks the reservation before browser input and API writes. Before a possible edit it records a marker containing the tenant and attempt digests, channel, step number and time. A normal finish clears the marker. If the run stops after a possible edit or loses its reservation, further edits and new ordinary runs on that tenant are blocked once the reservation ends. Other active sessions can still finish previously dispatched requests.
+
+Choose **Reset after run** to review interrupted changes before a new task starts. Check the Workday audit history, pending processes and the previous replay. Correct unintended changes first. Confirmation clears the interruption warning and lets the new task proceed. It does not undo the previous run.
+
+**Reset after run** uses exclusive access. Each claimed scope is bound to its runner and attempt. A release, crash or expired session leaves unresolved pins in the database. Ordinary runs are blocked while those pins exist. Only a fresh comparison can reconcile them.
 
 Before confirming the reset, review the previous run, check the audit history in Workday, and look for pending business process events. Resolve any remaining changes, including edits made in the browser. If full inspection is impossible, keep the environment quarantined and use a fresh tenant. A reviewer confirmation alone cannot override a mismatched API digest. Retrying a comparison never replays archived writes.
 
-The hosted database retains digests and operation names, not inverse payloads. A lost VM may require manual repair. The local development coordinator uses in-memory SQLite and loses reservations and pins if that coordinator process exits. Use it for isolated testing only.
+The hosted coordinator stores operation names, digests and interruption markers. Undo payloads stay in the runner. A lost VM may require manual repair. The local development coordinator uses in-memory SQLite and loses reservations and pins if that coordinator process exits. Use it for isolated testing only.
 
 ## Test on unseen tasks
 

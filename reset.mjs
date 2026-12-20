@@ -108,9 +108,19 @@ export async function beginReset(
   }
 
   // Re-open every earlier baseline for this prompt and any interrupted reset, before billing.
-  const { resources, protected: protectedLease, unresolved } = await checkpoint({ op: 'list', task })
+  const { resources, protected: protectedLease, unresolved, pending } = await checkpoint({ op: 'list', task })
   requireThat(Array.isArray(resources) && Array.isArray(declared), 'The comparison service needs an update.')
   const recovering = resources.includes('browser')
+  if (pending) {
+    integrity.recovery = 'manual'
+    await confirm(
+      approve,
+      `Interrupted Keep changes runs: ${pending.count}. Last possible edit at ${new Date(pending.recorded).toISOString()} (${pending.channel}, step ${pending.step}). Check Workday audit history and pending business processes for all interrupted runs. Confirm only after verifying or correcting the changes.`,
+      { confirm: 'I verified the changes' },
+    )
+    await checkpoint({ op: 'acknowledge' })
+    await fence()
+  }
   if (recovering || unresolved) {
     integrity.recovery = 'manual'
     await confirm(

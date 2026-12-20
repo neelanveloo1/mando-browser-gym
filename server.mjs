@@ -72,6 +72,7 @@ async function renew() {
       expires = status.expires
       ending = undefined
     } catch (error) {
+      if (!ending) console.warn('gym.renew.failed')
       ending = error.message?.startsWith('Vercel reached')
         ? error.message
         : 'Browser renewal pending. The session will end unless included hosting credits are confirmed.'
@@ -99,7 +100,8 @@ async function connect(path, data) {
     if (path === '/connect') {
       if (page && !page.isClosed()) {
         requireThat(chosen === tenant, 'Disconnect before switching tenants.')
-        return
+        // Home can arrive after sign-in timed out. Never reuse an unbound session.
+        if (session.workday || !(await ready(page))) return
       }
       await session?.browser.close()
       forgetManaged()
@@ -135,7 +137,11 @@ async function connect(path, data) {
     if (path === '/signin') {
       delete session.preview
       session.workday = connectWorkday(page.url(), tenant, data, identityHost)
-      if (identityHost && session.workday) session.account = { tenant, user: data.user.trim() }
+      requireThat(
+        session.workday,
+        'Workday opened but its API region could not be verified. Reconnect before starting a run.',
+      )
+      session.account = { tenant, user: data.user.trim() }
     }
   } catch (error) {
     if (error instanceof GymError) throw error
@@ -151,17 +157,17 @@ async function action(path, data) {
   if (path !== '/state' || data.present) lastActivity = Date.now()
   switch (path) {
     case '/state': {
-      const workday = opening
-        ? 'Opening'
-        : !page || page.isClosed()
-          ? 'Connect'
-          : (await ready(page))
-            ? 'Ready'
-            : 'Sign in'
+      const home = !opening && (await ready(page))
+      let workday = 'Connect'
+      if (opening) workday = 'Opening'
+      else if (page && page === session?.page && !page.isClosed()) {
+        if (!home) workday = 'Sign in'
+        else if (session.workday) workday = 'Ready'
+      }
       return {
         hosted: !process.send,
         ending,
-        runnerVersion: 10,
+        runnerVersion: 11,
         oauth: !!session?.workday?.hasOAuth(),
         supportsReset: !!checkpointURL && !!runner,
         autoReset: !!checkpointURL && !!runner,
@@ -207,15 +213,22 @@ async function action(path, data) {
       return
     }
     case '/oauth': {
+      const client = session?.workday
       requireThat(
-        !active && !opening && session?.workday && data.tenant === tenant && (await ready(page)),
+        client &&
+          (await ready(page)) &&
+          !active &&
+          !opening &&
+          page === session?.page &&
+          client === session.workday &&
+          data.tenant === tenant,
         'Connect the tenant before adding Workday OAuth.',
       )
       requireThat(typeof data.token === 'string' && /^[!-~]{0,12000}$/.test(data.token), 'Invalid access token.')
-      session.workday.oauth(data.token)
+      client.oauth(data.token)
       return
     }
-    case '/start/10': {
+    case '/start/11': {
       // Never silently give an older tab more authority than its controls advertise.
       requireThat(
         !data.practice && !Object.hasOwn(data, 'explore'),
@@ -224,7 +237,15 @@ async function action(path, data) {
       requireThat(!opening && !active, 'Wait for the current session.')
       requireThat(data.tenant === tenant, 'The connected tenant changed. Check it before running this task.')
       requireThat(data.apiWrites === true, 'Refresh the gym before starting. Agents can now save through Workday APIs.')
-      requireThat((await ready(page)) && page === session?.page && !opening, 'Connect Workday first.')
+      requireThat(
+        (await ready(page)) &&
+          page === session?.page &&
+          session.workday &&
+          !opening &&
+          !active &&
+          data.tenant === tenant,
+        'Connect Workday first.',
+      )
       const account = session.account
       const value = keys.get(data.model)
       const key = await providerKey(value, data.model, account, issuer)

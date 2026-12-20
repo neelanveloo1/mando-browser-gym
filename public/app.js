@@ -157,7 +157,7 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     $('baseline').showModal()
     return liveView()
   }
-  if (state.runnerVersion !== 10)
+  if (state.runnerVersion !== 11)
     return notice('End the older browser in Connections and start a new session to run this task.')
   const { id } = await api('start', { task: text, model, scope, baseline, tenant, apiWrites: true })
   $('baseline').close()

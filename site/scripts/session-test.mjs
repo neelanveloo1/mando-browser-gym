@@ -35,7 +35,8 @@ globalThis.fetch = async (url, init) => {
   }
   const hash=new URL(url).hostname.split('.')[0]
   assert(launches.has(hash))
-  if(url.includes('/start'))return Response.json({compatible:url.endsWith('/start/10')})
+  if(url.endsWith('.png'))return new Response(null,{status:404})
+  if(url.includes('/start'))return Response.json({compatible:url.endsWith('/start/11')})
   if (url.endsWith('/signin') || url.endsWith('/key')) {
     const value = JSON.parse(init.body)
     assert(!init.headers.Cookie && !value.sealed && !value.remember)
@@ -72,19 +73,22 @@ assert.equal((await (await post('/state')).json()).enabled,true)
 assert.equal(checks,2)
 const [first,second]=await Promise.all([start(),start()])
 assert.notEqual(first,second)
+const missing=await worker.fetch(new Request(origin+'/'+'a'.repeat(36)+'-1.png',{headers:{cookie:first}}),env)
+assert.equal(missing.status,404)
+assert.equal(missing.headers.get('set-cookie'),null)
 const oldTab=await (await post('/state',first)).json()
 assert.equal((await post('/start',first)).status,409)
 const launch=await worker.fetch(new Request(origin+'/start',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'11'},body:'{}'}),env)
+  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'12'},body:'{}'}),env)
 assert((await launch.json()).compatible)
 assert.deepEqual(oldTab.runs,[])
 assert(!oldTab.supportsReset)
 // A previous tab must not overwrite the shared archive with a stripped copy.
 const stale=await worker.fetch(new Request(origin+'/state',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'10'},body:'{}'}),env)
+  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'11'},body:'{}'}),env)
 assert.deepEqual((await stale.json()).runs,[])
 const modern=await (await worker.fetch(new Request(origin+'/state',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'11'},body:'{}'}),env)).json()
+  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'12'},body:'{}'}),env)).json()
 assert.equal(modern.runs[1].reset.status,'verified')
 assert(modern.supportsReset)
 const [one,two]=runners, tenant='a'.repeat(64), series='b'.repeat(64), fingerprint='c'.repeat(64)

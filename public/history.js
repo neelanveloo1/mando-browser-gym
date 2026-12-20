@@ -43,6 +43,7 @@ export function merge(state) {
     if (!active) state.runs.push({ ...r, archived: true })
     else {
       if (r.review) active.review = r.review
+      if (r.incompleteFrames) active.incompleteFrames = true
     }
     if (r.billing) groups.set(r.billing.ids[0], r.billing)
   }
@@ -59,14 +60,14 @@ export async function remove(id) {
   saved.delete(id)
 }
 const frameKey = (id, i) => [id, i]
-export function frame(r, i) {
+export function frame(r, i, signal) {
   const key = r.id + '-' + i
   if (inflight.has(key)) return inflight.get(key)
   const work = (async () => {
     const blob = await request(db.transaction('frames').objectStore('frames').get(frameKey(r.id, i)))
     if (blob) return blob
     if (r.archived) throw Error('Missing screen')
-    const response = await fetch('/' + key + '.png')
+    const response = await fetch('/' + key + '.png', { signal: signal ?? AbortSignal.timeout(15000) })
     if (!response.ok || !response.headers.get('content-type')?.startsWith('image/png')) throw Error('Missing screen')
     return response.blob()
   })().finally(() => inflight.delete(key))
@@ -74,62 +75,80 @@ export function frame(r, i) {
   return work
 }
 async function record(r) {
+  const current = saved.get(r.id)
+  if ((current?.review?.at || 0) > (r.review?.at || 0)) r.review = current.review
   if (available)
     await write((runs) => {
       const prior = runs.get(r.id)
       prior.onsuccess = () => {
         // Another tab may have graded the run while this one was copying frames.
         if ((prior.result?.review?.at || 0) > (r.review?.at || 0)) r.review = prior.result.review
+        if (
+          prior.result &&
+          r.interrupted &&
+          (!prior.result.interrupted || prior.result.steps.length > r.steps.length || prior.result.frame > r.frame)
+        ) {
+          r = prior.result
+          return
+        }
         runs.put(r)
       }
     })
   saved.set(r.id, r)
 }
-// Commit one frame and its matching action at a time. An expired session can still be replayed through the last saved step.
-async function copy(run) {
+// Persist receipts and usage before downloading images. Never invent a final
+// answer or verified reset for a run whose terminal state was never received.
+async function copy(run, previous) {
   const r = snapshot(run)
-  if (Number.isInteger(r.frame)) {
-    for (let i = (saved.get(r.id)?.frame ?? -1) + 1; i <= r.frame; i++) {
-      const image = await frame(run, i)
-      const partial = {
-        ...r,
-        steps: r.steps.slice(0, i),
-        frame: i,
-        end: r.steps[i - 1]?.at || r.start,
-        error: 'Recording interrupted. Showing the last saved screen.',
-        reset: r.reset && {
-          ...r.reset,
-          status: 'blocked',
-          integrity: undefined,
-          message: 'Recording interrupted. Check the tenant before retrying.',
-        },
-        result: undefined,
-        review: undefined,
-      }
-      await write((runs, frames) => {
-        frames.put(image, frameKey(r.id, i))
-        const prior = runs.get(r.id)
-        prior.onsuccess = () => {
-          if (!prior.result || (prior.result.error === partial.error && prior.result.frame < i)) runs.put(partial)
-        }
-      })
-      saved.set(r.id, partial)
-    }
+  delete r.incompleteFrames
+  const last = saved.get(r.id)
+  const gaps = [...(last?.gaps || [])]
+  for (let i = (last?.frame ?? -1) + 1; i <= r.frame; i++) gaps.push(i)
+  if (!r.end) {
+    r.interrupted = true
+    r.end = r.steps.at(-1)?.at || r.start
+    r.error = 'Recording interrupted. Check Workday before retrying.'
+    delete r.result
+    if (r.reset) r.reset = { ...r.reset, status: 'blocked', integrity: undefined, message: r.error }
   }
-  if (r.end) await record(r)
+  if (!gaps.length) return record(r)
+  await record({ ...r, incompleteFrames: true, gaps })
+  // Never queue a final receipt behind an earlier screenshot transfer.
+  await previous?.catch(() => {})
+  const deadline = AbortSignal.timeout(15000)
+  const missing = []
+  for (const [index, i] of gaps.entries()) {
+    if (deadline.aborted) {
+      // Rotate a slow image to the back before the next poll.
+      missing.unshift(...gaps.slice(index))
+      break
+    }
+    const image = await frame(run, i, deadline).catch(() => null)
+    if (image) await write((_, frames) => frames.put(image, frameKey(r.id, i)))
+    else missing.push(i)
+  }
+  if (missing.length < gaps.length || deadline.aborted)
+    await record(missing.length ? { ...r, incompleteFrames: true, gaps: missing } : r)
 }
 export function capture(r) {
   const previous = copying.get(r.id)
   const stored = saved.get(r.id)
-  if (stored && (r.end ? stored.end === r.end && stored.error === r.error : stored.frame >= r.frame)) return
-  // A final response can arrive while a previous screen is still saving.
-  // Chain snapshots so End session waits for the last one.
-  const promise = (previous || Promise.resolve())
-    .catch(() => {})
-    .then(() => copy(r))
-    .finally(() => {
-      if (copying.get(r.id) === promise) copying.delete(r.id)
-    })
+  if (previous && (!r.end || previous.terminal)) return
+  if (
+    stored &&
+    !stored.incompleteFrames &&
+    (r.end
+      ? stored.end === r.end && stored.error === r.error
+      : stored.frame >= r.frame &&
+        stored.steps.length >= r.steps.length &&
+        stored.meter?.responses === r.meter?.responses &&
+        stored.approvals?.length === r.approvals?.length)
+  )
+    return
+  const promise = copy(r, previous).finally(() => {
+    if (copying.get(r.id) === promise) copying.delete(r.id)
+  })
+  promise.terminal = !!r.end
   copying.set(r.id, promise)
   return promise
 }

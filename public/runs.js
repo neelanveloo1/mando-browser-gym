@@ -31,6 +31,7 @@ export function coverage(attempts) {
   if (differs((r) => r.instructions) || attempts.some((r) => !r.instructions))
     notes.push('Agent instructions differ or are missing.')
   if (differs((r) => r.oauth)) notes.push('Workday REST and WQL access may differ.')
+  if (attempts.some((r) => r.incompleteFrames)) notes.push('Some replay screens are missing.')
   if (attempts.some((r) => r.error)) notes.push('Includes a stopped run.')
   if (attempts.some((r) => r.approvals?.length)) notes.push('Check manual approvals in Run details.')
   if (attempts[0].reset?.scope !== 'auto') notes.push('Changes were kept. Check the starting state for each run.')
@@ -146,6 +147,7 @@ export function snapshot(run) {
       'tenant',
       'task',
       'frame',
+      'incompleteFrames',
       'diff',
       'partialDiff',
       'beforeFrame',

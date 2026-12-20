@@ -39,7 +39,7 @@ Use a dedicated HTTPS hostname for shared deployments. Confirm domain ownership,
 
 - **End session** closes the runner. The runner keeps credentials in memory and saves screenshots in a temporary directory. A crash can leave temporary files.
 - **Remember on this device** stores encrypted connections in IndexedDB with a key in an HttpOnly cookie for up to a year. Anyone using the profile can reuse them. **Connections → Forget this device** removes saved connections and ends the session.
-- **Past runs** stores tasks, post-login screens, code, tool outputs, costs and grades in the browser profile. A replay link opens the local recording only in that profile and origin. Delete individual runs in **Past runs**. Clearing site data removes local history and connections.
+- **Past runs** stores tasks, post-login screens, code, tool outputs, costs and grades in the browser profile. A replay link opens the local recording only in that profile and origin. The browser saves run details independently of screenshots and flags missing screens. If the final result never arrives, the archive marks the run interrupted. Delete individual runs in **Past runs**. Clearing site data removes local history and connections.
 
 ## Troubleshooting
 
@@ -48,6 +48,8 @@ Use a dedicated HTTPS hostname for shared deployments. Confirm domain ownership,
 | Session expires immediately | Use the printed hostname and allow first-party cookies. |
 | Browser fails to start | Verify `GYM_CHROME` or run `npm run browser`. Start the app with `npm start`. |
 | Workday never reaches Home | Check the implementation login URL and tenant availability. The runner never automatically repeats a password submission. |
+| Home opens but the gym asks to reconnect | The runner could not bind the browser and Workday API to the same sign-in. Reconnect before starting a run. |
+| A previous run needs review | Check [interrupted runs](restoration.md#interrupted-runs) before continuing. |
 | Workday rejects an API call | Inspect **Code** for the operation and response. Check the account's Web Services permissions. |
 | Provider rejects the request | Check [model IDs](../agents.mjs), key permissions, billing and quota. A rejection before the first action is unscored. |
 | Hosted launches pause | Check [included credit access](../host/README.md#4-verify-included-credit-access). |

@@ -144,10 +144,13 @@ async function extend(req, env) {
   if (row.expires - Date.now() > 120000) return json({ expires: row.expires })
   const result = await broker(env, hash, { renew: row.expires })
   if (result.error) return fail(result.error, result.status)
-  await env.DB.prepare('UPDATE browser_session SET expires=? WHERE hash=? AND expires=?')
-    .bind(result.expires, hash, row.expires)
-    .run()
-  return json({ expires: result.expires })
+  // Another browser may already own this tenant if the broker was slow.
+  const renewed = await env.DB.prepare(
+    'UPDATE browser_session SET expires=? WHERE hash=? AND expires=? AND expires>? RETURNING expires',
+  )
+    .bind(result.expires, hash, row.expires, Date.now())
+    .first()
+  return renewed ? json(renewed) : fail('Session ended.', 410)
 }
 
 // Only runners can reserve a tenant. A comparison excludes ordinary runs too.
@@ -162,9 +165,36 @@ async function checkpoint(req, { DB }) {
       .first()
   )?.hash
   if (!owner) return fail('Invalid runner.', 403)
-  const { op, tenant, attempt, exclusive, series, scope, fingerprint, task, resource, pins } = await req.json()
+  const { op, tenant, attempt, exclusive, series, scope, fingerprint, task, resource, pins, channel, step, settled } =
+    await req.json()
   if (!valid(tenant) || !valid(attempt)) return fail('Invalid checkpoint.')
+  const lock = () => [owner, attempt, tenant, Date.now()]
+  const held = `SELECT 1 FROM gym_run JOIN browser_session ON owner=hash
+    WHERE owner=? AND attempt=? AND tenant=? AND expires>?`
+  const ordinary = held + ' AND exclusive=0'
+  const exclusiveLock = held + ' AND exclusive=1'
+  // A live concurrent session is not a crash. Once its lease is lost, require review.
+  const interrupted = `SELECT 1 FROM gym_pending p WHERE p.tenant=? AND NOT EXISTS (
+    SELECT 1 FROM gym_run r JOIN browser_session s ON s.hash=r.owner
+    WHERE r.tenant=p.tenant AND r.attempt=p.attempt AND s.expires>?)`
+  if (op === 'protect') {
+    if (!['api', 'browser'].includes(channel) || !Number.isSafeInteger(step) || step < 1)
+      return fail('Invalid change marker.')
+    const row = await DB.prepare(
+      `INSERT INTO gym_pending(tenant,attempt,channel,step,recorded)
+      SELECT ?,?,?,?,? WHERE EXISTS (${ordinary}) AND NOT EXISTS (${interrupted})
+      ON CONFLICT(tenant,attempt) DO UPDATE SET channel=excluded.channel,step=excluded.step,recorded=excluded.recorded
+      RETURNING step`,
+    )
+      .bind(tenant, attempt, channel, step, Date.now(), ...lock(), tenant, Date.now())
+      .first()
+    return row ? json({ ok: true }) : fail('Reservation lost or an earlier change needs review. Check Workday.', 409)
+  }
   if (op === 'release') {
+    if (settled === true)
+      await DB.prepare(`DELETE FROM gym_pending WHERE tenant=? AND attempt=? AND EXISTS (${ordinary})`)
+        .bind(tenant, attempt, ...lock())
+        .run()
     await DB.prepare('DELETE FROM gym_run WHERE owner=? AND attempt=? AND tenant=?').bind(owner, attempt, tenant).run()
     return json({ ok: true })
   }
@@ -175,28 +205,46 @@ async function checkpoint(req, { DB }) {
         SELECT 1 FROM gym_run r JOIN browser_session s ON s.hash=r.owner
         WHERE r.tenant=? AND s.expires>? AND (r.exclusive=1 OR ?=1))
         AND (?=1 OR NOT EXISTS (SELECT 1 FROM gym_baseline WHERE tenant=? AND task IS NULL AND resource IS NOT NULL))
+        AND (?=1 OR NOT EXISTS (${interrupted}))
         RETURNING owner`,
     )
-      .bind(tenant, attempt, +!!exclusive, owner, Date.now(), tenant, Date.now(), +!!exclusive, +!!exclusive, tenant)
+      .bind(
+        tenant,
+        attempt,
+        +!!exclusive,
+        owner,
+        Date.now(),
+        tenant,
+        Date.now(),
+        +!!exclusive,
+        +!!exclusive,
+        tenant,
+        +!!exclusive,
+        tenant,
+        Date.now(),
+      )
       .first()
     return lock
       ? json({ ok: true })
       : fail(
-          'Tenant busy, pending restoration, or session expired. Resolve any pending restoration in comparison mode.',
+          'Tenant busy, pending restoration, or session expired. Choose Reset after run to review interrupted changes.',
           409,
         )
   }
   // Recheck ownership inside each mutation, including after a slow read or human decision.
-  const held = `SELECT 1 FROM gym_run JOIN browser_session ON owner=hash
-    WHERE owner=? AND attempt=? AND tenant=? AND exclusive=1 AND expires>?`
-  const lock = () => [owner, attempt, tenant, Date.now()]
   if (
-    !(await DB.prepare(held)
+    !(await DB.prepare(op === 'fence' && exclusive === false ? ordinary : exclusiveLock)
       .bind(...lock())
       .first())
   )
     return fail('Reservation expired.', 403)
   if (op === 'fence') return json({ ok: true })
+  if (op === 'acknowledge') {
+    await DB.prepare(`DELETE FROM gym_pending WHERE tenant=? AND EXISTS (${exclusiveLock})`)
+      .bind(tenant, ...lock())
+      .run()
+    return json({ ok: true })
+  }
   if (op === 'list' && valid(task)) {
     // Only public operation names and opaque digests persist. Include unfinished restores across tasks.
     const row = await DB.prepare(
@@ -205,7 +253,18 @@ async function checkpoint(req, { DB }) {
     )
       .bind(tenant, task)
       .first()
-    return json({ ok: true, protected: true, unresolved: !!row.unresolved, resources: JSON.parse(row.resources) })
+    const pending = await DB.prepare(
+      'SELECT channel,step,recorded,COUNT(*) OVER () AS count FROM gym_pending WHERE tenant=? ORDER BY recorded DESC LIMIT 1',
+    )
+      .bind(tenant)
+      .first()
+    return json({
+      ok: true,
+      protected: true,
+      pending,
+      unresolved: !!row.unresolved,
+      resources: JSON.parse(row.resources),
+    })
   }
   const lease = await digest(owner + attempt)
   const result = (row) =>
@@ -229,7 +288,7 @@ async function checkpoint(req, { DB }) {
         WHERE d.lease=?)
       DELETE FROM gym_baseline WHERE series IN (SELECT series FROM matches)
         AND (SELECT count(*) FROM matches)=? AND (SELECT count(*) FROM dirty)=?
-        AND EXISTS (${held}) RETURNING series`,
+        AND EXISTS (${exclusiveLock}) RETURNING series`,
     )
       .bind(tenant, JSON.stringify(pins), lease, pins.length, pins.length, ...lock())
       .first()
@@ -252,7 +311,7 @@ async function checkpoint(req, { DB }) {
     if (!resource || resource === 'browser') return fail('Invalid resource.')
     const found = await DB.prepare(
       `INSERT INTO gym_baseline(series,fingerprint,tenant,task,resource)
-      SELECT ?,?,?,?,? WHERE EXISTS (${held}) ON CONFLICT(series) DO UPDATE SET fingerprint=excluded.fingerprint
+      SELECT ?,?,?,?,? WHERE EXISTS (${exclusiveLock}) ON CONFLICT(series) DO UPDATE SET fingerprint=excluded.fingerprint
       WHERE tenant=excluded.tenant AND task=excluded.task AND resource=excluded.resource AND fingerprint=excluded.fingerprint
       RETURNING series`,
     )
@@ -264,7 +323,7 @@ async function checkpoint(req, { DB }) {
     const cleared = await DB.prepare(
       `DELETE FROM gym_baseline
       WHERE series=? AND fingerprint=? AND tenant IS ? AND task IS NULL AND resource IS ? AND lease=?
-      AND EXISTS (${held}) RETURNING series`,
+      AND EXISTS (${exclusiveLock}) RETURNING series`,
     )
       .bind(scope, fingerprint, resource ? tenant : null, resource ?? null, lease, ...lock())
       .first()
@@ -274,7 +333,7 @@ async function checkpoint(req, { DB }) {
   const claimed = await DB.prepare(
     `WITH pins(series,task,resource,lease) AS (VALUES(?,NULL,?,?),(?,?,?,NULL))
     INSERT INTO gym_baseline(series,fingerprint,tenant,task,resource,lease)
-      SELECT series,?,?,task,resource,lease FROM pins WHERE EXISTS (${held}) AND NOT EXISTS (
+      SELECT series,?,?,task,resource,lease FROM pins WHERE EXISTS (${exclusiveLock}) AND NOT EXISTS (
         SELECT 1 FROM gym_baseline b JOIN pins p ON p.series=b.series WHERE b.fingerprint<>?
           OR (b.tenant IS NOT NULL AND b.tenant<>?)
           OR (? IS NOT NULL AND b.tenant IS NOT NULL AND (b.task IS NOT p.task OR b.resource IS NOT p.resource))
@@ -324,6 +383,7 @@ async function route(req, env) {
   if (path === '/forget') return json({}, 200, deviceCookie(''))
   const id = req.headers.get('Cookie')?.match(/(?:^|; *)__Host-gym=([0-9a-f]{64})(?:;|$)/)?.[1]
   if (!id) {
+    if (frame) return fail('Screen unavailable.', 410)
     if (path === '/state') return json({ ...initial, hosted: !env.launch, ...(await availability(env)) })
     if (path === '/session') return create(env, origin)
     return expired()
@@ -332,8 +392,8 @@ async function route(req, env) {
   const session = await env.DB.prepare('SELECT endpoint,expires,runner FROM browser_session WHERE hash=? AND expires>?')
     .bind(hash, Date.now())
     .first()
-  if (!session?.endpoint) return expired()
-  const current = req.headers.get('X-Gym-Replay') === '11'
+  if (!session?.endpoint) return frame ? fail('Screen unavailable.', 410) : expired()
+  const current = req.headers.get('X-Gym-Replay') === '12'
   if (path === '/start' && !current) return fail('Refresh the gym before starting another run.', 409)
   if (path === '/start' && !session.runner)
     return fail('End this older browser in Connections, then run the task again.', 409)
@@ -355,13 +415,14 @@ async function route(req, env) {
     }
   }
   // Old runners must reject new starts, even if a visitor bypasses the UI version check.
-  const res = await fetch(session.endpoint + (path === '/start' ? '/start/10' : path), {
+  const res = await fetch(session.endpoint + (path === '/start' ? '/start/11' : path), {
     method: req.method,
     redirect: 'manual',
     headers: { Authorization: 'Bearer ' + id, 'Content-Type': 'application/json' },
     duplex: 'half',
     body: frame ? undefined : (connection?.body ?? req.body),
   })
+  if (frame && !res.ok) return fail('Screen unavailable.', res.status)
   if (res.status === 403 || res.status === 404 || res.status === 410) return expired()
   if (frame && res.status === 204) return new Response(null, { status: 204, headers })
   const type = path === '/live.jpg' ? 'image/jpeg' : 'image/png'
@@ -386,8 +447,10 @@ export default {
   async fetch(req, env) {
     try {
       return await route(req, env)
-    } catch (error) {
-      console.error('Route failed', error.name)
+    } catch {
+      const path = new URL(req.url).pathname
+      const route = methods.has(path) || ['/renew', '/session', '/checkpoint'].includes(path) ? path : 'other'
+      console.error(JSON.stringify({ event: 'gym.route.failed', route }))
       return fail('The browser is unavailable. Please try again.', 503)
     }
   },

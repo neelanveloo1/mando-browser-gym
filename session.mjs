@@ -51,7 +51,7 @@ export async function signIn(page, { user, password } = {}) {
       password.length <= 1024,
     'Enter your Workday sign-in details.',
   )
-  if (await ready(page)) return
+  requireThat(!(await ready(page)), 'Home opened before sign-in. Reconnect to verify your account.')
   try {
     if (!loginPage(page.url())) await openGateway(page)
     const verify = () =>

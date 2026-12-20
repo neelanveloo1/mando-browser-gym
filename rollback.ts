@@ -139,7 +139,6 @@ export async function restoreScreens(
     requireThat(!stopped, 'Stopped. Check remaining changes in Workday.')
     const targets = removals.map(({ row }) => label(row))
     const check = async () => {
-      await fence()
       let remaining = !!screens.length
       for (const { state, row } of removals) {
         const { rows } = await state.read(signal)
@@ -150,6 +149,7 @@ export async function restoreScreens(
           remaining = true
         }
       }
+      await fence()
       return remaining
     }
     if (await check()) {

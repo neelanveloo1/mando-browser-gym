@@ -117,7 +117,7 @@ export default async function session(req, res) {
     throw Error()
   } catch (e) {
     if (box) await box.stop().catch(() => {})
-    console.warn('Browser unavailable', phase, e?.status ?? '')
+    console.warn('Browser unavailable', phase, Number.isInteger(e?.status) ? e.status : '')
     return res.status(503).json({ phase })
   }
 }

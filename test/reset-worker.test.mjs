@@ -118,3 +118,77 @@ test('coordinator and reset together reconcile a lost runner on a different task
   await next({ op: 'release' })
   await next({ op: 'acquire', exclusive: false })
 })
+
+test('Keep changes survives runner loss and requires exclusive human review before reuse', async () => {
+  const tenant = hash('interrupted edits')
+  const ordinary = { tenant, exclusive: false }
+  const change = { tenant, channel: 'api', step: 3 }
+  const first = session('editing'),
+    peer = session('peer'),
+    next = session('review')
+  assert.equal(await first('protect', change), 409)
+  assert.equal(await first('acquire', ordinary), 200)
+  assert.equal(await first('fence', ordinary), 200)
+  assert.equal(await first('fence', { tenant }), 403)
+  assert.equal(await first('protect', { ...change, attempt: hash('wrong') }), 409)
+  assert.equal(await first('protect', change), 200)
+  assert.equal(await first('protect', { ...change, channel: 'browser', step: 4 }), 200)
+  assert.equal(await peer('acquire', ordinary), 200)
+  assert.equal(await peer('acknowledge', { tenant }), 403)
+  DB.prepare('DELETE FROM browser_session WHERE hash=?').bind(hash('editing')).run()
+  assert.equal(await first('protect', change), 403)
+  assert.equal(await peer('protect', change), 409)
+  await peer('release', { tenant, settled: true })
+  assert.equal(await next('acquire', ordinary), 409)
+  assert.equal(await next('acquire', { tenant }), 200)
+  const guard = ({ op, ...data }) => next(op, { tenant, ...data }, true)
+  const pending = async () => (await guard({ op: 'list', task: pin.task })).pending?.count ?? 0
+  const recover = (approve) =>
+    beginReset(
+      { tenant: 'interrupted edits', task: 'New task', reset: {}, steps: [] },
+      null,
+      guard,
+      new AbortController().signal,
+      { approve },
+    )
+  await assert.rejects(
+    recover(async () => false),
+    /Review required/,
+  )
+  assert.equal(await pending(), 1)
+  await recover(async (message) => {
+    assert.match(message, /Keep changes.*browser, step 4/)
+    return true
+  })
+  assert.equal(await pending(), 0)
+  await next('release', { tenant })
+  assert.equal(await peer('acquire', ordinary), 200)
+  assert.equal(await peer('protect', change), 200)
+  assert.equal(await peer('release', { tenant, settled: true }), 200)
+  assert.equal(await next('acquire', ordinary), 200)
+})
+
+test('a late renewal cannot revive a reservation after another browser takes over', async (t) => {
+  const a = session('delayed'),
+    b = session('takeover')
+  const tenant = hash('slow renewal')
+  assert.equal(await a('acquire', { tenant }), 200)
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  let takeover
+  t.mock.method(globalThis, 'fetch', async () => {
+    now += 61_000
+    // Keep only the second browser alive during the broker call.
+    DB.prepare('UPDATE browser_session SET expires=? WHERE hash=?')
+      .bind(now + 60000, hash('takeover'))
+      .run()
+    takeover = await b('acquire', { tenant })
+    return Response.json({ expires: now + 300000 })
+  })
+  const req = new Request('https://example.test/renew', { method: 'POST', headers: { 'X-Gym-Renew': hash('delayed') } })
+  const res = await worker.fetch(req, { DB, LAUNCHER: 'https://example.test/broker', GYM_BROKER: 'fixture' })
+  assert.equal(takeover, 200)
+  assert.equal(res.status, 410)
+  assert.equal(await a('fence', { tenant }), 403)
+  assert.equal(await b('fence', { tenant }), 200)
+})

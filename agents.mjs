@@ -29,7 +29,9 @@ export function providerError(status) {
   if (status === 404) return 'This model or endpoint is unavailable for the connected account.'
   return 'The provider rejected the request (HTTP ' + status + '). Check the API key, model access and input size.'
 }
-async function post(url, headers, body, signal) {
+const inferenceTimeout = 600_000
+async function post(url, headers, body, parent) {
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(inferenceTimeout)])
   const send = () =>
     fetch(url, {
       method: 'POST',
@@ -151,7 +153,12 @@ async function openai(env, key) {
       }
     }
   // Retry only provider requests. Never retry the tool loop or a browser action.
-  const client = new OpenAI({ apiKey: key, baseURL: 'https://api.openai.com/v1', maxRetries: 1 })
+  const client = new OpenAI({
+    apiKey: key,
+    baseURL: 'https://api.openai.com/v1',
+    timeout: inferenceTimeout,
+    maxRetries: 1,
+  })
   // The SDK loop returns only its last response. Count every call on this client.
   const create = client.responses.create.bind(client.responses)
   client.responses.create = guard(inferenceFailure, async (body, options) => {

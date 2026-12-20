@@ -79,7 +79,7 @@ test('closed window can be replaced, signed-in pages do not resubmit, and captur
     const page = fakePage()
     await assert.rejects(capture(page, false), /Login pages/)
     assert.equal(await signIn(page, fixture), new URL(url).hostname)
-    await signIn(page, fixture)
+    await assert.rejects(signIn(page, fixture), /before sign-in/)
     assert.deepEqual(page.events, ['Username', 'input[type=password]', 'Sign In'])
   }
   await assert.rejects(signIn(fakePage()), /sign-in details/)

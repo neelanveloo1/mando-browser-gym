@@ -436,16 +436,18 @@ export function connectWorkday(home, tenant, { user, password }, identityHost) {
     trace.push(entry)
     hooks.update?.(trace)
     let result
+    // Start the deadline after review. A timeout during a write is ambiguous.
+    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(120_000)])
     try {
       if (extra) {
         const { path, ...init } = extra
-        const res = await fetch(root + path, { ...init, signal, redirect: 'error' })
+        const res = await fetch(root + path, { ...init, signal: requestSignal, redirect: 'error' })
         result = await parse(res, spec)
       } else {
         const response = await fetch(base + service + '/' + version, {
           method: 'POST',
           redirect: 'error',
-          signal,
+          signal: requestSignal,
           body: header + '<s:Body>' + request + '</s:Body></s:Envelope>',
           headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: '""' },
         })

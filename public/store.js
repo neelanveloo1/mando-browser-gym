@@ -34,9 +34,10 @@ export const running = () => state?.runs.find((r) => !r.end)
 
 export async function api(path, data = {}, retryState = true) {
   const res = await fetch('/' + path, {
+    signal: path === 'state' ? AbortSignal.timeout(15000) : undefined,
     method: 'POST',
     body: JSON.stringify(data),
-    headers: { 'Content-Type': 'application/json', 'X-Gym-Replay': '11' },
+    headers: { 'Content-Type': 'application/json', 'X-Gym-Replay': '12' },
   })
   const value = await res.json()
   if (value.expired && path === 'state' && retryState) return api('state', {}, false)

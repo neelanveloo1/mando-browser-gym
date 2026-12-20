@@ -394,6 +394,7 @@ test('a runner exception records its class, closes the run and releases the rese
   t.mock.method(agents, 'openai', async () => {
     throw new TypeError('sensitive value')
   })
+  const log = t.mock.method(console, 'info', () => {})
   gym.start({ ...scoped, scope: '' }, comparisonPage, 'fixture', null, async ({ op }) => ops.push(op))
   while (gym.active) await wait(5, undefined, { signal: t.signal })
   const [run] = gym.runs
@@ -402,4 +403,62 @@ test('a runner exception records its class, closes the run and releases the rese
   assert.match(run.error, /TypeError/)
   assert.doesNotMatch(JSON.stringify(run), /sensitive value/)
   assert.deepEqual(ops, ['acquire', 'release'])
+  const [event] = log.mock.calls[0].arguments
+  assert.equal(JSON.parse(event).outcome, 'runner')
+  assert.doesNotMatch(event, /fixture|sensitive|summer|example_dpt1/)
+})
+
+for (const channel of ['api', 'browser'])
+  test('Keep changes checks ownership after approval before ' + channel + ' dispatch', { timeout: 5000 }, async (t) => {
+    let writes = 0
+    const page = { ...comparisonPage, mouse: { click: () => writes++ } }
+    const workday = async (name, options, signal, trace, hooks) => {
+      await hooks.authorize({ service: 'Example', operation: 'Change', options, review: true, write: true })
+      writes++
+    }
+    const ops = []
+    const guard = async ({ op, channel: kind }) => {
+      ops.push([op, kind])
+      if (op === 'protect') throw Error('lease lost')
+    }
+    t.mock.method(agents, 'openai', async (env) => {
+      if (channel === 'api') await env.code({ code: 'return workday.call("Put_Job_Family",{})' })
+      else await env.act({ type: 'click', x: 10, y: 10 })
+      return 'Done'
+    })
+    const id = gym.start({ ...scoped, scope: '' }, page, 'fixture', workday, guard)
+    const [run] = gym.runs
+    while (gym.active) {
+      if (run.pending) gym.decide(id, run.pending.token)
+      await wait(5, undefined, { signal: t.signal })
+    }
+    assert.equal(run.approvals[0]?.decision, 'approved')
+    assert.deepEqual(ops, [
+      ['acquire', undefined],
+      ['protect', channel],
+      ['release', undefined],
+    ])
+    assert.match(run.error, /reservation/)
+    assert.equal(writes, 0)
+  })
+
+test('a navigation target that turns into Delete during the reservation check is skipped', async (t) => {
+  let changed = false
+  const click = t.mock.fn()
+  const page = {
+    ...comparisonPage,
+    mouse: { click },
+    evaluate: (_, point) => (point === undefined ? true : { label: changed ? 'Delete' : 'Back' }),
+  }
+  t.mock.method(agents, 'openai', async (env) => {
+    await env.act({ type: 'click', x: 10, y: 10 })
+    return 'Skipped'
+  })
+  gym.start({ ...scoped, scope: '' }, page, 'fixture', null, async ({ op }) => {
+    if (op === 'fence') changed = true
+  })
+  while (gym.active) await wait(5, undefined, { signal: t.signal })
+  assert(changed)
+  assert.equal(click.mock.callCount(), 0)
+  assert.match(gym.runs[0].steps[0].action, /target changed/)
 })
