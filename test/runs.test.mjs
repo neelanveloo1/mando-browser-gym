@@ -199,6 +199,10 @@ test('comparison warnings follow run conditions regardless of task, model or too
   assert.throws(() => compare(run.runnerSHA256, broken), /inconsistent/)
   assert.match(compare(run.runnerSHA256, [files[0], { ...files[1], error: 'failure' }]), /stopped/)
   assert.throws(() => compare('b'.repeat(64), files), /runner build/)
+  assert.throws(
+    () => compare(run.runnerSHA256, [files[0], { ...files[1], runnerSHA256: undefined, oauth: undefined }]),
+    /Missing or different runner build/,
+  )
   assert.throws(() => compare(run.runnerSHA256, [files[0], files[0]]), /Duplicate/)
   assert.throws(() => compare(run.runnerSHA256, [files[0], { ...files[1], task: 'other' }]), /Task/)
   for (const [change, pattern] of [
