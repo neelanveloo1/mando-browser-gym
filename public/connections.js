@@ -205,7 +205,7 @@ export async function connect({ refresh, show, launch, schedulePoll }, auto = fa
 export async function forgetDevice(b) {
   if (!b.value) {
     b.value = 'confirm'
-    b.textContent = 'Confirm forget and end session'
+    b.textContent = 'Forget and end session'
     return
   }
   await remember()
@@ -223,7 +223,7 @@ export async function removeKey(refresh) {
 export function endSession(b) {
   if (b.value) return exitSession(true)
   b.value = 'confirm'
-  b.textContent = 'Confirm end session'
+  b.textContent = 'End this session?'
 }
 $('signInStep').onsubmit = (e) => {
   e.preventDefault()

@@ -1,32 +1,32 @@
 # Mando CONFIG Gym
 
-Watch Claude, GPT or Gemini configure a real Workday implementation tenant. Each agent gets the same task, a Chromium session and JavaScript access to Workday APIs. The model chooses when to switch tools. A human reviews the changes.
+Give Claude, GPT, or Gemini a configuration task in a Workday implementation tenant. Each agent decides when to use the browser and when to call Workday APIs from JavaScript. Review the changes, check the cost, and grade the run.
 
 [Open CONFIG Gym](https://mando-browser-gym.opalescentmanatee3.chatgpt.site/) · [Agent loop](docs/agents.md) · [Reset guarantees](docs/restoration.md) · [CI](https://github.com/neelanveloo1/mando-browser-gym/actions/workflows/ci.yml)
 
-[![Claude used six code steps and thirty browser steps. Two tracked changes were reversed before human review.](docs/walkthrough.svg)](evidence/pacific-claude.json)
+[![Claude updated a job family and a work schedule in six code steps, then used the browser for 30 steps. The gym restored both records.](docs/walkthrough.svg)](evidence/pacific-claude.json)
 
 ## Inspect a real run
 
-[Eleven redacted GMS attempts](evidence/README.md) include two where cleanup stopped. In the [latest experiment](evidence/README.md#pilot-coverage), the agents renamed a job family and changed its work schedule. [Claude](evidence/pacific-claude.json) and [GPT](evidence/pacific-openai.json) finished with unattended resets. [Gemini](evidence/pacific-gemini.json) needed review on an earlier build. A reset verifies the tracked records. A person still has to judge the work.
+The [11 redacted GMS runs](evidence/README.md) include two where the automatic reset stopped. In the [pilot coverage test](evidence/README.md#pilot-coverage), the agents renamed a job family and updated a work schedule calendar. The gym restored the tracked records automatically after [Claude](evidence/pacific-claude.json) and [GPT](evidence/pacific-openai.json) finished. The [Gemini run](evidence/pacific-gemini.json) used an earlier release and required manual review.
 
-Run `node evidence/check.mjs` with Node 24.10+ in a clone. It checks the write journals and recomputes costs where token counts are available. The archive contains operator recordings without independent attestation. [CI](.github/workflows/ci.yml) checks them offline and uses simulated services for regression tests.
+Run `node evidence/check.mjs` with Node 24.10+ in a clone. It checks the write journals and recomputes costs where token counts are available. The operator recorded these runs. Workday and the model providers haven’t independently verified them. [CI](.github/workflows/ci.yml) checks them offline and uses simulated services for regression tests.
 
 ## Run against GMS
 
-Use a disposable test tenant, a direct Workday login and a funded provider API key. **Agents can save real changes.** The provider receives the task, screenshots and tool results. Keep production data out of the session.
+Use a dedicated implementation tenant with test data, a direct Workday login, and a provider API key with available credits. **Agents can save real changes.** The provider receives the task, screenshots and tool results. Keep production data out of the session.
 
-1. Type or dictate a task. State what must stay unchanged.
+1. Type or dictate what you want changed in Workday and which settings to leave alone.
 2. Choose a model, select **Reset after run** and click **Run task**.
 3. Enter your tenant ID or login URL, sign in and connect the selected provider.
 4. Watch the browser and inspect **Code** for API requests and results. Keep the tab open through cleanup.
-5. Inspect **What changed**, mark **Pass** or **Fail** and save your review.
+5. Review the before-and-after values under **What changed**, select **Pass** or **Fail**, and save your review.
 
-**Keep changes** is the default. A verified reset covers only tracked records. Review browser edits, late discoveries and downstream effects separately.
+**Keep changes** is the default. A verified reset covers only the records the gym tracked. Check changes made in the browser, records first captured after an edit, and any business processes the run may have triggered.
 
-## Inspect an attempt
+## Compare runs
 
-**Past runs → Reuse task** repeats a prompt with another model. Compare the starting screen, tracked collections, baseline fingerprints and human interventions. The [provider adapters](agents.mjs) use different native screenshot and history protocols.
+**Past runs → Reuse task** repeats a prompt with another model. Check that each run started on the same screen with the same records and baseline fingerprints. Note any manual approvals. The [provider adapters](agents.mjs) use different native screenshot and history protocols.
 
 **Download trace JSON** exports the instructions, actions, code, tool results, observed changes, timing, estimated model cost, reset status and saved human grade. Screens stay in the local replay. Treat traces as private tenant data.
 

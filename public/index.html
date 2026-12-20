@@ -52,8 +52,8 @@
             </div>
             <button id="mic" class="plain" aria-pressed="false" aria-label="Dictate a task" title="Dictate a task"><img src="/icons/mic.svg" alt=""><span>Dictate</span></button>
           </div>
-          <p id="resetHint" hidden>The gym restores tracked API edits and checks the result in Workday. Browser changes require your review and may need a metered cleanup. Use a test tenant. Some actions can’t be undone.</p>
-          <textarea id="task" aria-label="Describe your task" rows="3" maxlength="2000" spellcheck="true" placeholder="What should the agent configure in Workday?"></textarea>
+          <p id="resetHint" hidden>Use a test tenant. The gym restores tracked API changes and verifies them in Workday. Review edits made in the browser. Some changes cost extra to undo. Others can’t be undone.</p>
+          <textarea id="task" aria-label="Describe your task" rows="3" maxlength="2000" spellcheck="true" placeholder="Describe what to change and which settings to leave alone."></textarea>
           <div class="bar bottom">
             <div class="picker"><span class="plain" id="modelChoice" aria-hidden="true"></span><select id="models" aria-label="Model"></select></div>
             <button class="primary" id="run" title="Run task (⌘ or Ctrl + Enter)">Run task</button>
@@ -129,14 +129,14 @@
 </main>
 <dialog id="deleteDialog" aria-labelledby="deleteTitle">
   <h2 id="deleteTitle">Delete this replay?</h2>
-  <p id="deleteTask"></p><small>Removes the recording, cost entry and grade from this browser. Workday and provider billing are unchanged.</small>
+  <p id="deleteTask"></p><small>This removes the replay, cost, and grade from this browser. It won’t undo changes in Workday or reverse any charges.</small>
   <div class="bar actions"><button id="keepRun" name="close">Cancel</button><button id="deleteRun" class="primary">Delete replay</button></div>
 </dialog>
 <dialog id="ledger" aria-labelledby="costTitle">
   <div class="bar"><h2 id="costTitle">Run costs</h2><button id="closeLedger" name="close" class="icon" aria-label="Close costs"><img src="/icons/x.svg" alt=""></button></div>
   <div id="totals"></div>
   <div id="charges"></div>
-  <p>USD estimates use reported tokens and standard API prices. Untracked attempts are excluded. Missing responses, discounts, retries and account terms can affect the provider bill.</p>
+  <p>Estimates use reported token usage and standard API rates in USD. Runs without usage data are excluded. Your bill may vary due to missing responses, retries, discounts, or contract pricing.</p>
 </dialog>
 <dialog id="connections" aria-labelledby="connectTitle">
   <div class="bar"><h2 id="connectTitle">Connections</h2><button id="close" class="icon" aria-label="Close"><img src="/icons/x.svg" alt=""></button></div>
@@ -159,7 +159,7 @@
         <form id="signInStep" class="hostFields" method="post" hidden>
           <label>Workday username<input id="wdUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
           <label>Password<input id="wdPass" name="password" type="password" autocomplete="current-password"></label>
-          <small>Your login stays in this private session for Chrome and Workday API calls. The model never sees it.</small>
+          <small>The gym uses your Workday login for browser access and API calls. The agent starts after you sign in.</small>
         </form>
         <div id="modelStep" class="hostFields" hidden>
           <label>Run with<select id="hostModel"></select></label>
@@ -168,7 +168,7 @@
           <small id="providerTerms"></small>
           <details id="oauthPanel"><summary>Workday REST &amp; WQL · optional</summary>
             <label>Workday OAuth access token<input type="password" id="oauthToken" autocomplete="off" spellcheck="false"></label>
-            <small>Use a scoped token for this tenant. Session only. Reports use your Workday login.</small>
+            <small>Use a token scoped to this tenant. The gym keeps it only for this session. Reports use your Workday login.</small>
             <button id="oauthButton">Connect token</button>
           </details>
           <small id="archiveHint" hidden>Browser storage unavailable. Replays expire with this session.</small>
@@ -183,7 +183,7 @@
   <div class="bar actions"><button id="done" name="close">Cancel</button><button id="continue" class="primary">Run task</button></div>
 </dialog>
 <dialog id="baseline" aria-labelledby="checkTitle">
-  <h2 id="checkTitle">Check the starting state</h2>
+  <h2 id="checkTitle">Check the tenant before you run</h2>
   <p id="checkText"></p>
   <div id="startingScreen" aria-label="Current Workday screen"></div>
   <p id="tenantWarning" hidden></p>

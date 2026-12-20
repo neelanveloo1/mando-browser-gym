@@ -24,13 +24,14 @@ export function coverage(attempts) {
   attempts = attempts.filter((r) => !unscored(r))
   if (attempts.length < 2 || attempts[0].reset?.scope !== 'auto') return ''
   if (attempts.some((r) => r.reset.late?.length))
-    return 'Some baselines were captured after possible edits. Compare manually.'
+    return 'Tracking started after a possible edit. Check the original settings in Workday.'
   const sets = new Set(attempts.map((r) => JSON.stringify(r.reset.resources || [])))
-  if (sets.size > 1) return 'Tracked records differ across attempts. Check each run’s coverage.'
-  if (attempts.some((r) => !r.reset.fingerprint)) return 'No shared API baseline verified across all attempts.'
-  if (new Set(attempts.map((r) => r.reset.fingerprint)).size > 1) return 'Starting records differ across attempts.'
+  if (sets.size > 1) return 'Tracked records differ across runs. Check which records each run included.'
+  if (attempts.some((r) => !r.reset.fingerprint))
+    return 'The gym couldn’t verify that every run started with the same records.'
+  if (new Set(attempts.map((r) => r.reset.fingerprint)).size > 1) return 'Starting records differ across runs.'
   return attempts.some((r) => r.end && (r.reset.status !== 'verified' || r.reservationError))
-    ? 'Check restoration before comparing attempts.'
+    ? 'Verify the reset in Workday before comparing runs.'
     : ''
 }
 export function timing(r, now = Date.now()) {

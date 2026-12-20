@@ -62,14 +62,14 @@ function changes(r) {
         )
         .join('')
       const title = source.split('.').at(-1).replace(/^Get_/, '').replaceAll('_', ' ')
-      return `<small title="${esc(source)}">${esc(title)}${late ? ' · Tracking started after earlier actions' : ''}</small>${records || '<p>No changes in this collection.</p>'}`
+      return `<small title="${esc(source)}">${esc(title)}${late ? ' · Tracking started after earlier actions' : ''}</small>${records || '<p>No changes to these records.</p>'}`
     })
     .join('')
   const screens = !entries || r.browserInput
-  return `<div class="changes">${entries || '<p>No field comparison available. Check the recorded screens and API calls.</p>'}
+  return `<div class="changes">${entries || '<p>No before-and-after values are available. Review the screens and API calls.</p>'}
     ${r.partialDiff || r.reset?.status === 'blocked' ? '<p>Some records could not be checked. Verify the result in Workday.</p>' : ''}
     ${screens ? `<div class="pair">${screen(first, first ? 'Checkpoint' : 'Start')}${screen(last, 'Last task screen')}</div>` : ''}
-    <small>${r.reset ? 'Captured before cleanup. ' : ''}Verify browser edits and downstream effects separately.</small></div>`
+    <small>${r.reset ? 'Values shown are from before cleanup. ' : ''}Check browser edits and any related business process events in Workday.</small></div>`
 }
 function review(r) {
   const { wrong, note } = drafts.get(r.id) || r.review || {}
@@ -85,7 +85,7 @@ function review(r) {
       <small>${label(r)} · ${stat(r)} · ${esc(charge(r))}</small>${changes(r)}<div class="trace"><details><summary>Run details</summary>
       <p>${count(stats.browserActions, 'browser action')} · ${count(stats.scripts, 'script')} · ${stats.switches} tool ${stats.switches === 1 ? 'switch' : 'switches'}</p>
       <pre>${esc(JSON.stringify({ model: r.version, instructions: r.instructions, approvals: r.approvals, usage: r.meter, restoration: r.reset?.integrity }, null, 2))}</pre></details>
-      <button id="downloadTrace">Download trace JSON</button><small>Includes task, code and tenant data. Keep private.</small></div>
+      <button id="downloadTrace">Download trace JSON</button><small>This file includes the task, code, and tenant data. Keep it private.</small></div>
       <h3>${r.error ? 'Run stopped' : 'Agent report'}</h3>${formatReport(r.error || r.result)}
     </article><section class="review"><div class="bar"><h2 tabindex="-1" id="reviewTitle">Your grade</h2><div id="saveState" role="status"></div></div>
       <div class="row grades"><button id="pass">${icon('check')}Pass</button><button id="fail">${icon('x')}Fail</button></div>

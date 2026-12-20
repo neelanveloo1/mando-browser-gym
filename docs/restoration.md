@@ -1,6 +1,6 @@
 # Comparing runs on a shared Workday tenant
 
-A comparison can verify the configured Get collections visible to its integration account. It cannot certify an entire tenant. Prefer a disposable, isolated tenant for tasks that can trigger workflows, integrations, notifications, payroll, or writes outside those collections.
+The gym can verify only the records it tracks through Workday Web Services using your account’s permissions. Use a separate test tenant for changes that could trigger a business process, run an integration, send notifications, affect payroll, or update other records.
 
 [Snapshot and diff](../records.mjs) · [Write tracking and final checks](../reset.mjs) · [Undo](../rollback.ts) · [Dependency ordering](../restoration.ts)
 
@@ -12,7 +12,7 @@ A comparison can verify the configured Get collections visible to its integratio
 4. Cleanup checks receipts against the final observed records. It restores referenced originals before dependent edits and orders new records for dependent-first browser removal. This uses explicit WID links only. Cycles and ambiguous identities stop automated cleanup. Each inverse requires a matching response identity and fresh readback. Repeated cleanup calls share a single result, including failed submissions.
 5. Two final sweeps compare tracked collections to the starting digests. The coordinator clears the complete set of current dirty pins in a single conditional statement. The runner labels successful readback **verified** for those records. A possible browser edit or late discovery needs independent review. A **reviewed** result can include verified collection digests alongside operator-confirmed browser activity. Check the journal, scope and final digest. **Unobserved** means there was no collection-level proof.
 
-A schema-compatible Put can still have downstream business effects. Known irreversible operation verbs are rejected in comparison mode. Other unsupported writes require a specific one-use checkpoint and human review. No automated inverse exists for arbitrary browser actions. Workday provides no cross-collection transaction through this adapter. Another user can mutate between reads or between a final check and a write. Delayed effects or unobservable records can escape detection.
+A schema-compatible Put can still have downstream business effects. Known irreversible operation verbs are rejected in comparison mode. Other unsupported writes require a specific one-use checkpoint and human review. No automated inverse exists for arbitrary browser actions. Workday provides no cross-collection transaction through this adapter. Another user can change a record between checks or just before the gym saves an update. The gym may miss changes that take effect later or that your account can’t see.
 
 For a partial update the runner compares the full readback with the submitted values. It accepts omitted nested fields only when they are absent from the replaced structure or match the original snapshot. Lists and references are compared as whole values. Any other difference blocks the reset.
 
@@ -32,7 +32,7 @@ Browser edits and creations can require a metered cleanup pass by the same model
 
 Use migration `site/drizzle/0005_restore_fencing.sql` with the updated hosted worker. Each claimed scope is bound to its runner and attempt. A release, crash or expired session leaves unresolved pins in the database. Ordinary runs are blocked while those pins exist. Only a fresh comparison can reconcile them.
 
-Before confirming recovery, check the prior replay, Workday audit history and pending workflows. Restore or reconcile every effect, including any browser-only changes. If full inspection is impossible, keep the environment quarantined and use a fresh tenant. A reviewer confirmation alone cannot override a mismatched API digest. Retrying a comparison never replays archived writes.
+Before confirming the reset, review the previous run, check the audit history in Workday, and look for pending business process events. Resolve any remaining changes, including edits made in the browser. If full inspection is impossible, keep the environment quarantined and use a fresh tenant. A reviewer confirmation alone cannot override a mismatched API digest. Retrying a comparison never replays archived writes.
 
 The hosted database retains digests and operation names, not inverse payloads. A lost VM may require manual repair. The local development coordinator uses in-memory SQLite and loses reservations and pins if that coordinator process exits. Use it for isolated testing only.
 

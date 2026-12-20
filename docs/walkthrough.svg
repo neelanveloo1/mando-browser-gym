@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 240" width="960" height="240" role="img" aria-labelledby="title desc">
   <title id="title">A Claude Opus 5.5 run on Workday GMS</title>
-  <desc id="desc">The task was to rename a job family and shift coverage. Six code steps, including a retry, preceded 30 browser steps. The runner reversed two writes and verified the tracked records. A human grades the handoff.</desc>
+  <desc id="desc">Claude renamed a job family and updated a work schedule in six code steps, including a retry. After 30 browser steps, the gym restored and verified both sets of records. An admin reviews the results.</desc>
   <rect width="960" height="240" rx="16" fill="#f7f7f4"/>
   <g font-family="Arial, sans-serif" fill="#1e201e">
     <g font-size="16" font-weight="bold">
@@ -19,20 +19,20 @@
     </g>
     <path d="M320 89v121M632 89v121" stroke="#d6d8d1"/>
     <g font-size="21" font-weight="bold">
-      <text x="32" y="136">Update the pilot</text>
-      <text x="344" y="136">Find the revised rota</text>
+      <text x="32" y="136">Edit the job family</text>
+      <text x="344" y="136">Find the work schedule</text>
       <text x="656" y="136">Review the changes</text>
     </g>
     <g font-size="17" fill="#50544f">
       <text x="32" y="165">Claude renames the job family,</text>
-      <text x="32" y="188">then corrects a rejected</text>
-      <text x="32" y="211">calendar request and retries.</text>
-      <text x="344" y="165">It switches to Chrome to look</text>
-      <text x="344" y="188">up the schedule and capture</text>
-      <text x="344" y="211">the final screen for review.</text>
-      <text x="656" y="165">Both tracked collections match</text>
-      <text x="656" y="188">their baselines after undo.</text>
-      <text x="656" y="211">You grade the handoff.</text>
+      <text x="32" y="188">then corrects and resubmits</text>
+      <text x="32" y="211">the work schedule update.</text>
+      <text x="344" y="165">In Chrome, Claude looks up</text>
+      <text x="344" y="188">the updated schedule and</text>
+      <text x="344" y="211">captures the final screen.</text>
+      <text x="656" y="165">The gym restores both records</text>
+      <text x="656" y="188">and verifies the original values.</text>
+      <text x="656" y="211">You review the work.</text>
     </g>
   </g>
 </svg>

@@ -23,11 +23,11 @@ Run from the repository root after installing dependencies. The browser test nee
 
 ## Live runs
 
-Use a private browser profile and a dedicated implementation account with only the permissions needed for the test. External SSO and interactive MFA are unsupported. For a connection check, ask *Which tenant theme is active? Report its name and leave it unchanged.* Account permissions determine what the agent can change.
+Use a separate browser profile and a dedicated Workday account. Grant only the permissions needed for the test. External SSO and interactive MFA are unsupported. To check the connection, ask *Which theme is active in this tenant? Give me the name without changing any settings.*
 
-**Keep changes** is the default. For supported writes the runner reads the collection before its first tracked write and again at task end. **First observed** means earlier actions preceded tracking. For comparisons, select **Reset after run** and follow the [recovery guide](restoration.md).
+**Keep changes** is the default. For supported API updates, the gym compares the records it read before the first tracked change with the records it read at the end of the task. **First observed** means tracking started after the agent had already taken other actions. For comparisons, select **Reset after run** and follow the [recovery guide](restoration.md).
 
-The [meter](../meter.mjs) estimates USD from provider-reported token usage. Missing usage produces partial or unpriced runs. Hosting is excluded. Agent time includes tools and excludes setup, reviewer waits and cleanup. Compare actor costs separately from metered recovery. Set spending limits with the provider.
+The [meter](../meter.mjs) estimates USD from provider-reported token usage. Missing usage produces partial or unpriced runs. Hosting is excluded. Agent time includes tools and excludes setup, reviewer waits and cleanup. Review the cost of the task separately from any cleanup charges. Set spending limits with the provider.
 
 ## Hosted sign-in boundary
 
@@ -37,7 +37,7 @@ Use a dedicated HTTPS hostname for shared deployments. Confirm domain ownership,
 
 ## Data retention
 
-- **End session** closes the runner. Credentials live in memory and frames stage in a temporary directory. A crash can leave temporary files.
+- **End session** closes the runner. The runner keeps credentials in memory and saves screenshots in a temporary directory. A crash can leave temporary files.
 - **Remember on this device** stores encrypted connections in IndexedDB with a key in an HttpOnly cookie for up to a year. Anyone using the profile can reuse them. **Connections → Forget this device** removes saved connections and ends the session.
 - **Past runs** stores tasks, post-login screens, code, tool outputs, costs and grades in the browser profile. A replay link opens the local recording only in that profile and origin. Delete individual runs in **Past runs**. Clearing site data removes local history and connections.
 

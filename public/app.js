@@ -147,11 +147,11 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     !attempts.some((r) => r.reset?.scope === scope && r.reset.fingerprint)
   if (!baseline && (different || untracked || (!scope && state.needsBaseline))) {
     $('checkText').textContent = untracked
-      ? 'This task ran earlier without a snapshot. Check for leftover changes first. The gym will use the current records as its starting point.'
-      : 'Start each model on the same screen. Returning Home leaves earlier edits in place, so restore any changed settings before comparing results.'
+      ? 'The previous run didn’t save the original settings. Check Workday for changes before you start. This run will use the current settings as its baseline.'
+      : 'Start each model on the same Workday screen. Returning to Workday Home won’t undo earlier changes. Restore the original settings before you compare runs.'
     $('tenantWarning').hidden = !different
     $('tenantWarning').textContent =
-      `You’re reusing a task from ${sourceTenant} in ${state.tenant}. Confirm this is the intended tenant.`
+      `You’re reusing a task from ${sourceTenant} in ${state.tenant}. Confirm you’re in the right tenant.`
     $('confirmed').value = tenant
     $('confirmed').textContent = different ? 'Run in ' + state.tenant : 'I checked · Run task'
     $('baseline').showModal()
