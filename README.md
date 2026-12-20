@@ -1,16 +1,12 @@
 # Mando CONFIG Gym
 
-Give Claude, GPT, or Gemini a configuration task in a Workday implementation tenant. Each agent decides when to use the browser and when to call Workday APIs from JavaScript. Review the changes, check the cost, and grade the run.
+Give Claude, GPT, or Gemini a configuration task in a Workday implementation tenant. Watch the agent switch between the browser and Workday APIs, inspect the changes, and grade the run.
 
-[Open CONFIG Gym](https://mando-browser-gym.opalescentmanatee3.chatgpt.site/) · [Agent loop](docs/agents.md) · [Reset guarantees](docs/restoration.md) · [CI](https://github.com/neelanveloo1/mando-browser-gym/actions/workflows/ci.yml)
+[Open CONFIG Gym](https://mando-browser-gym.opalescentmanatee3.chatgpt.site/) · [Run locally](#run-locally) · [Agent loop](docs/agents.md) · [Reset guarantees](docs/restoration.md) · [CI](https://github.com/neelanveloo1/mando-browser-gym/actions/workflows/ci.yml)
 
-## Development runs
+![One task goes to a model that can use Chromium or QuickJS to work in the same GMS tenant.](docs/execution.svg)
 
-We used the [pilot task](evidence/README.md#pilot-coverage) to debug resets. Two of five runs required manual cleanup. The fixes landed between attempts, so the later runs show how those fixes behaved on a known task. **We have no held-out results yet.**
-
-[![Claude updated a job family and a work schedule in six code steps, then used the browser for 30 steps. The gym restored both records.](docs/walkthrough.svg)](evidence/pacific-claude.json)
-
-[All 11 redacted GMS runs](evidence/README.md) are development examples. Run `node evidence/check.mjs` with Node 24.10+ to check the journals and recompute costs where token counts are available. [CI](.github/workflows/ci.yml) runs these checks offline and uses simulated services for regression tests.
+The model chooses its next action at every turn. It can read a record through the API, edit it in Chrome and query it again to check its work. The [runner](gym.mjs) returns screens and tool results to the same conversation.
 
 ## Run against GMS
 
@@ -23,6 +19,26 @@ Use a dedicated implementation tenant with test data, a direct Workday login, an
 5. Review the before-and-after values under **What changed**, select **Pass** or **Fail**, and save your review.
 
 **Keep changes** is the default. A verified reset covers only the records the gym tracked. Check changes made in the browser, records first captured after an edit, and any business processes the run may have triggered.
+
+## Where the run lives
+
+The [site coordinator](site/worker/index.js) routes each session to a [private runner](server.mjs). The runner signs in before the model starts. JavaScript runs in a fresh QuickJS context with no direct network access. Calls to `workday.call()` go through the [authenticated Workday client](workday.mjs).
+
+![The browser stores replay data, the coordinator keeps reservations and recovery markers, and a private VM runs Chromium and QuickJS.](docs/session.svg)
+
+If the VM stops after a possible edit, the coordinator retains a [recovery marker](docs/restoration.md#interrupted-runs). An admin checks Workday before the next run. The browser saves the [replay](public/history.js) as it arrives and flags missing screens.
+
+## Inside a GMS run
+
+In [one pilot run](evidence/pacific-claude.json), Claude renamed a job family and changed a work schedule. The gym rejected the first schedule request before sending it to Workday. Claude corrected it, then used Chrome to find the updated schedule.
+
+[![Six code steps, 30 browser steps and two restores. Both tracked collection hashes returned to their starting values. Agent time was 84.6 seconds and estimated model cost was $0.3145.](docs/walkthrough.svg)](evidence/pacific-claude.json)
+
+Each block is one recorded step. The [write journal](evidence/pacific-claude.json) shows the schedule restored first, followed by the job family. The hashes compare the two tracked collections. A human grades whether the edits met the request.
+
+Two of five pilot attempts needed manual cleanup. We changed the harness between attempts to fix those failures. [All 11 redacted GMS traces](evidence/README.md) come from development tasks. **We have no held-out results yet.**
+
+Run `node evidence/check.mjs` with Node 24.10+ to check the journals and recompute costs where token counts are available. [CI](.github/workflows/ci.yml) runs these checks offline and uses simulated services for regression tests.
 
 ## Compare runs
 

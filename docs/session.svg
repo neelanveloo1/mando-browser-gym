@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="469" viewBox="0 0 1120 469" role="img" aria-labelledby="title desc">
+  <title id="title">Where a hosted run lives</title>
+  <desc id="desc">The browser profile stores replays and grades. The site routes requests to a private virtual machine that runs Chromium and the agent. It coordinates reservations and persists recovery markers separately from the VM.</desc>
+  <defs>
+    <style>
+      text{fill:#1b1c1b;stroke:none;font-family:Arial,sans-serif}
+      .mono{font:15px 'SFMono-Regular',Consolas,'Liberation Mono',monospace;letter-spacing:1px}
+      .title{font-weight:600;font-size:24px;letter-spacing:-.6px}
+      .details{fill:#51534f;font-size:19px}
+      .ink{fill:white;stroke:#252723;stroke-width:1.45;stroke-linejoin:round;stroke-linecap:round}
+      .guide{fill:none;stroke:#93958b;stroke-width:1.15;stroke-dasharray:4 5}
+      .wire{fill:none;stroke:#242622;stroke-width:1.45;stroke-linejoin:round}
+      .gold{fill:none;stroke:#aa6227;stroke-width:1.8}
+    </style>
+    <pattern id="dots" width="20" height="10" patternUnits="userSpaceOnUse">
+      <path d="M5 2.5h.1M15 7.5h.1" stroke="#bbbbb5" stroke-width="1.6" stroke-linecap="round"/>
+    </pattern>
+    <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse">
+      <path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" stroke="#b0afa7" stroke-width=".8"/>
+    </pattern>
+    <g id="plus" stroke="#898a80"><path d="M-6 0H6M0 -6V6"/></g>
+    <g id="link">
+      <path class="wire" d="M0 0l60 30h86l60 -30"/>
+      <path class="gold" d="M0 9l60 30h86l60 -30"/>
+      <path class="ink" d="M96 30l7-4 7 4-7 4z"/>
+      <path class="ink" style="fill:#bf7a3e" d="M96 39l7-4 7 4-7 4z"/>
+    </g>
+    <g id="base" class="ink">
+      <path d="M-137 13L0 82L137 13L0 -55Z" stroke="none" fill="#e6e6e0"/>
+      <path d="M-137 0L0 -68.5L137 0V9L0 77.5L-137 9Z"/>
+      <path d="M-137 0L0 68.5L137 0V9L0 77.5V68.5" fill="url(#hatch)"/>
+      <path class="gold" stroke-width="1" d="M-126 0L0 -63L126 0L0 63Z"/>
+      <path d="M-117 0L0 -58.5L117 0L0 58.5Z" fill="url(#dots)" stroke="none"/>
+    </g>
+    <g id="film" class="ink">
+      <path d="M-87 -110L-80 -114L87 -30.5V75L80 79L-87 -4.5Z" fill="#eaeae4"/>
+      <g transform="matrix(1 .5 0 1 -87 -110)">
+        <rect width="167" height="105.5"/>
+        <rect x="9" y="10" width="149" height="85" fill="#f7f7f4"/>
+        <path d="M10 24H158M17 17h2m5 0h2m5 0h2"/>
+        <path d="M167 0l7 -7"/>
+      </g>
+    </g>
+    <g id="rack" class="ink">
+      <path d="M-99 0L0 -49.5L99 0V23L0 72.5L-99 23Z"/>
+      <path d="M0 49.5L99 0V23L0 72.5Z" fill="url(#hatch)"/>
+      <path d="M-99 0L0 49.5"/>
+      <path d="M-87 17l9 4.5m5 2.5l3 1.5" stroke="#af682c" stroke-width="3"/>
+      <path d="M-55 33l37 18.5m-37-13.5l37 18.5" stroke-width="1"/>
+    </g>
+    <g id="chip" class="ink">
+      <path d="M-51 0L0 -25.5L51 0V29L0 54.5L-51 29Z" fill="#222320"/>
+      <path d="M-51 0L0 25.5L51 0L0 -25.5Z" fill="#111210"/>
+      <path d="M0 25.5L51 0V29L0 54.5Z" fill="#40423c"/>
+      <path d="M-13 0L0 -6.5L13 0L0 6.5Z" fill="#fff"/>
+    </g>
+  </defs>
+  <rect width="1120" height="469" fill="#f8f8f5"/>
+  <use xlink:href="#plus" x="26" y="26"/><use xlink:href="#plus" x="1094" y="26"/>
+  <use xlink:href="#plus" x="26" y="443"/><use xlink:href="#plus" x="1094" y="443"/>
+  <text x="49" y="49" class="mono">02 / HOSTED SESSION</text>
+  <text x="1071" y="49" text-anchor="end" class="mono">CONFIG GYM</text>
+
+  <g transform="translate(0 24)">
+  <use xlink:href="#link" x="277" y="161"/><use xlink:href="#link" x="637" y="161"/>
+  <g transform="translate(200 217)">
+    <use xlink:href="#base"/>
+    <use xlink:href="#film" x="36" y="-53"/>
+    <use xlink:href="#film" x="2" y="-36"/>
+    <use xlink:href="#film" x="-32" y="-19"/>
+    <g transform="matrix(1 .5 0 1 -119 -129)">
+      <path d="M23 39h42m-42 10h28m-28 30h107" stroke="#b0b1a8" stroke-width="3"/>
+      <circle cx="84" cy="56" r="21" fill="#1c1d1a"/>
+      <path d="M79 46l15 10-15 10z" fill="white"/>
+      <path d="M23 79h47" stroke="#af682c" stroke-width="3"/>
+      <circle cx="70" cy="79" r="4.5" fill="#aa632c"/>
+    </g>
+  </g>
+
+  <!-- The coordinator keeps digests outside the browser VM -->
+  <g transform="translate(560 217)">
+    <use xlink:href="#base"/>
+    <path class="guide" d="M-99 0V-96M99 0V-96M0 49V-46"/>
+    <use xlink:href="#rack" y="-28"/>
+    <use xlink:href="#rack" y="-65"/>
+    <use xlink:href="#rack" y="-102"/>
+    <g transform="matrix(1 .5 -1 .5 0 -142)">
+      <rect class="ink" width="80" height="80"/>
+      <path d="M0 20H80M0 40H80M0 60H80M22 0V80" class="wire"/>
+      <rect x="1" y="1" width="78" height="18" fill="#222320"/>
+      <path d="M31 30H66M31 50H56M31 70H70" stroke="#a2612d" stroke-width="4"/>
+    </g>
+  </g>
+
+  <!-- A fresh, isolated machine per hosted session -->
+  <g transform="translate(920 217)">
+    <use xlink:href="#base"/>
+    <path class="guide" d="M-104 0V-101L0 -153L104 -101V0M0 -153V-49M0 52V-49"/>
+    <path d="M-104 -101L0 -49L104 -101V0L0 52L-104 0Z" fill="url(#dots)" stroke="#95958d"/>
+    <path class="wire" d="M-86 -1l50-25 39 19 47-23M-52 17l29-15 32 16 39-19 28 14"/>
+    <use xlink:href="#chip" y="-75"/>
+    <path class="wire" d="M-104 -101L0 -49L104 -101M0 -49V52"/>
+    <path class="gold" d="M-15 -57L0 -49L15 -57M0 -49V-33"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="200" y="340" class="title">Your browser</text>
+    <text x="560" y="340" class="title">Site coordinator</text>
+    <text x="920" y="340" class="title">Private runner</text>
+    <g class="details">
+      <text x="200" y="373">IndexedDB holds the replay,</text>
+      <text x="200" y="398">usage and your grade.</text>
+      <text x="560" y="373">D1 tracks reservations, baseline</text>
+      <text x="560" y="398">hashes and interrupted edits.</text>
+      <text x="920" y="373">A Vercel VM runs Chromium,</text>
+      <text x="920" y="398">the agent loop and QuickJS.</text>
+    </g>
+  </g>
+  </g>
+</svg>
