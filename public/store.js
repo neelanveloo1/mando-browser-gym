@@ -15,12 +15,9 @@ const hiddenRuns = new Set()
 const deletionKey = 'gym.deleted'
 function syncDeletions(value) {
   if (!value) return
-  const { expires, ids } = JSON.parse(value)
-  if (expires > Date.now()) {
-    for (const id of ids) {
-      if (!hiddenRuns.has(id) && recordings.available) recordings.remove(id).catch(storageProblem)
-      hiddenRuns.add(id)
-    }
+  for (const id of JSON.parse(value).ids) {
+    if (!hiddenRuns.has(id) && recordings.available) recordings.remove(id).catch(storageProblem)
+    hiddenRuns.add(id)
   }
 }
 globalThis.addEventListener?.('storage', (event) => {
@@ -69,6 +66,8 @@ async function openArchive() {
 }
 
 function mergeArchive() {
+  // Expiry can move on renewal. Keep a deletion while the runner still returns that ID.
+  for (const id of hiddenRuns) if (!findRun(id)) hiddenRuns.delete(id)
   state.runs = state.runs.filter((r) => !hiddenRuns.has(r.id))
   if (recordings.available) for (const run of state.runs) recordings.capture(run)?.catch(storageProblem)
   if (!known && state.workday === 'Ready') {
@@ -111,10 +110,7 @@ export async function removeRun(key) {
   await recordings.remove(key)
   hiddenRuns.add(key)
   try {
-    localStorage.setItem(
-      deletionKey,
-      JSON.stringify({ expires: state.expires || Date.now() + 60_000, ids: [...hiddenRuns] }),
-    )
+    localStorage.setItem(deletionKey, JSON.stringify({ ids: [...hiddenRuns] }))
   } catch {
     storageProblem()
   }

@@ -51,7 +51,7 @@ export default async function session(req, res) {
       if (expires > renew + 1000) return res.json({ expires })
       const duration = Math.min(slice, maxDuration - running.timeout)
       if (duration <= 0) return res.status(409).json({ phase: 'duration' })
-      if (!(await checkCredits(intervals, duration))) return res.status(402).json({ phase })
+      if (!(await checkCredits(intervals, duration, expires))) return res.status(402).json({ phase })
       phase = 'extend'
       await running.extendTimeout(duration)
       return res.json({ expires: running.expiresAt.getTime() })

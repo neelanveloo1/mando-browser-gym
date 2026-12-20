@@ -208,6 +208,11 @@ test(
     await page.waitForSelector('#deleteDialog', { state: 'hidden' })
 
     // The runner still has the deleted attempt until the session ends.
+    // A deletion from an earlier tab must survive renewal past its original expiry.
+    await page.evaluate(() => {
+      const data = JSON.parse(localStorage.getItem('gym.deleted'))
+      localStorage.setItem('gym.deleted', JSON.stringify({ ...data, expires: Date.now() - 1 }))
+    })
     const tab = await context.newPage()
     await tab.goto(url + '/#runs')
     await tab.waitForSelector('.openRun')

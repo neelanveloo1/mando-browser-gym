@@ -109,12 +109,17 @@ const outputText = (blocks) =>
     .map((b) => b.text)
     .join(' ')
 
-// A skipped input invalidates dependent actions until the model sees a fresh screen.
+// Once a browser input fails, later tools in that response may target stale state.
 function batch(env) {
-  let failure
-  return async (action) => {
-    if (!failure) failure = (await env.act(action))?.error
-    return failure
+  return {
+    error: undefined,
+    async act(action) {
+      this.error ??= action.error ?? (await env.act(action))?.error
+      return this.error
+    },
+    code(input) {
+      return this.error ? JSON.stringify({ error: this.error }) : env.code(input)
+    },
   }
 }
 
@@ -132,7 +137,7 @@ function inferenceFailure(e) {
 }
 
 async function openai(env, key) {
-  let act, failure, skipped
+  let turn, failure
   // The SDK replaces driver and API exceptions. Retain a safe diagnosis at the source.
   const guard =
     (message, fn) =>
@@ -150,11 +155,10 @@ async function openai(env, key) {
   // The SDK loop returns only its last response. Count every call on this client.
   const create = client.responses.create.bind(client.responses)
   client.responses.create = guard(inferenceFailure, async (body, options) => {
-    if (skipped) {
-      body.input.push({ role: 'user', content: 'Browser action skipped. ' + skipped })
-      skipped = undefined
+    if (turn?.error) {
+      body.input.push({ role: 'user', content: 'Browser action skipped. ' + turn.error })
     }
-    act = batch(env)
+    turn = batch(env)
     const response = await create(body, options)
     env.usage?.(response.usage)
     if (response.status === 'incomplete')
@@ -169,7 +173,7 @@ async function openai(env, key) {
   const dispatch = guard(
     'Chrome could not complete the action. Check the last step in Workday before retrying.',
     async (action) => {
-      skipped = await act(action)
+      await turn.act(action)
     },
   )
   const driver = Object.fromEntries(
@@ -188,7 +192,7 @@ async function openai(env, key) {
     functions: [
       {
         tool: { type: 'function', ...tool, strict: true },
-        execute: guard('Workday code could not run. Check the API step.', env.code),
+        execute: guard('Workday code could not run. Check the API step.', (input) => turn.code(input)),
       },
     ],
   })
@@ -318,12 +322,12 @@ async function gemini(env, key) {
     if (!calls.length) return outputText(steps.filter((s) => s.type === 'model_output').flatMap((s) => s.content))
     body.previous_interaction_id = r.id
     body.input = []
-    const act = batch(env)
+    const turn = batch(env)
     for (const call of calls) {
       const a = call.arguments ?? {},
         check = a.safety_decision || call.safety_decision
       const result = {}
-      if (check) {
+      if (check && !turn.error) {
         requireThat(
           ['regular', 'allowed', 'allow', 'require_confirmation'].includes(check.decision),
           'Gemini blocked this action.',
@@ -336,7 +340,7 @@ async function gemini(env, key) {
         }
       }
       if (call.name === tool.name) {
-        const output = await env.code(a)
+        const output = await turn.code(a)
         const text = result.safety_acknowledgement ? JSON.stringify({ ...JSON.parse(output), ...result }) : output
         body.input.push({
           type: 'function_result',
@@ -347,15 +351,13 @@ async function gemini(env, key) {
         continue
       }
       const actions = await decode(env, call, () => gemActions(call.name, a))
-      if (actions.error) result.error = actions.error
-      else
-        for (const action of actions) {
-          const error = await act(action)
-          if (error) {
-            result.error = error
-            break
-          }
+      for (const action of actions.error ? [actions] : actions) {
+        const error = await turn.act(action)
+        if (error) {
+          result.error = error
+          break
         }
+      }
       result.url = env.url()
       body.input.push({
         type: 'function_result',
@@ -434,10 +436,10 @@ async function claude(env, key) {
     if (!calls.length) return outputText(r.content)
     messages.push({ role: 'assistant', content: r.content })
     const results = []
-    const act = batch(env)
+    const turn = batch(env)
     for (const call of calls) {
       if (call.name === tool.name && !call.toolset_name) {
-        results.push({ type: 'tool_result', tool_use_id: call.id, content: await env.code(call.input) })
+        results.push({ type: 'tool_result', tool_use_id: call.id, content: await turn.code(call.input) })
         continue
       }
       requireThat(call.toolset_name === 'computer', 'Unexpected toolset.')
@@ -445,8 +447,8 @@ async function claude(env, key) {
       if (call.name === 'cursor_position') content = JSON.stringify([cursor.x, cursor.y])
       else {
         const action = await decode(env, call, () => claudeAction(call.name, call.input, cursor))
-        let error = action.error
-        for (let i = 0; !error && i < (action.repeat ?? 1); i++) error = await act(action)
+        let error
+        for (let i = 0; !error && i < (action.repeat ?? 1); i++) error = await turn.act(action)
         if (error) {
           results.push({
             type: 'tool_result',

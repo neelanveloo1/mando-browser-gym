@@ -6,7 +6,7 @@ export const maxDuration = 24 * 60 * 60_000
 // rounded up to a cent. Account for concurrent and recently issued intervals.
 const intervalUSD = Math.ceil((100 * (0.128 + 2 * 0.0212) * slice) / 3600000) / 100
 
-export function funded({ creditLedgers }, now, intervals, duration = slice) {
+export function funded({ creditLedgers }, now, intervals, duration = slice, expires = now) {
   const ledger = creditLedgers.find(
     (l) =>
       l.currency === 'USD' &&
@@ -23,10 +23,12 @@ export function funded({ creditLedgers }, now, intervals, duration = slice) {
     intervals < 1
   )
     throw Error('Invalid usage information')
-  return ledger.remaining >= intervals * intervalUSD && Date.parse(ledger.periodEnd) >= now + duration
+  return (
+    ledger.remaining >= intervals * intervalUSD && Date.parse(ledger.periodEnd) >= Math.max(now, expires) + duration
+  )
 }
 
-export async function checkCredits(intervals, duration) {
+export async function checkCredits(intervals, duration, expires) {
   const { GYM_CREDIT_READER: token, GYM_TEAM_ID: team } = process.env
   if (!token || !team) throw Error('Credit reader unavailable')
   const url = new URL('https://api.vercel.com/v1/invoices/pre-commitment-usage')
@@ -48,5 +50,5 @@ export async function checkCredits(intervals, duration) {
     )
     throw Error('Credit lookup failed')
   }
-  return funded(await r.json(), Date.now(), intervals, duration)
+  return funded(await r.json(), Date.now(), intervals, duration, expires)
 }

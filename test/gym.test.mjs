@@ -315,7 +315,9 @@ for (const name of ['gemini', 'claude'])
     calls[0].name = 'unknown_action'
     calls[0].id = 'skipped'
     delete calls[0].arguments?.safety_decision
-    const sequence = [query(name, 'opening'), bad, click, done]
+    const code = query(name, 'dependent')
+    calls.push((click.steps ?? click.content)[0], (code.steps ?? code.content)[0])
+    const sequence = [bad, click, done]
     const requests = [],
       events = []
     t.mock.method(globalThis, 'fetch', async (url, init) => {
@@ -328,16 +330,14 @@ for (const name of ['gemini', 'claude'])
       png: () => Buffer.alloc(0),
       url: () => '',
       approve() {},
-      code: async () => {
-        return '{"value":12}'
-      },
+      code: () => assert.fail('Code dispatched after a skipped action'),
       skip: async (message) => events.push(message),
       act: async (a) => events.push(a.type),
     }
     assert.equal(await agents[name](env, 'fixture'), 'Done')
     assert.match(events[0], /Skipped unknown_action/)
-    assert.equal(events[1], 'click')
-    assert.match(JSON.stringify(requests[2]), /Skipped unknown_action/)
+    assert.deepEqual(events.slice(1), name === 'gemini' ? ['click'] : ['click', 'screenshot'])
+    assert.match(JSON.stringify(requests[1]), /Skipped unknown_action/)
   })
 test('Gemini blocked action never reaches the driver', async (t) => {
   t.mock.method(globalThis, 'fetch', async () =>

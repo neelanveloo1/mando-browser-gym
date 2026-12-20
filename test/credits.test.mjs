@@ -13,6 +13,9 @@ const ledger = {
 }
 test('the credit check reserves running and recently launched browsers at full CPU', () => {
   const allows = (patch, n = 1) => funded({ creditLedgers: [{ ...ledger, ...patch }] }, now, n)
+  const lastInterval = { creditLedgers: [{ ...ledger, periodEnd: new Date(now + slice + 60000).toISOString() }] }
+  assert(funded(lastInterval, now, 1, slice, now + 60000))
+  assert(!funded(lastInterval, now, 1, slice, now + 60001))
   assert(allows({}, 2))
   assert(!allows({}, 3))
   for (const remaining of [0, -1, 0.019]) assert(!allows({ remaining }))
