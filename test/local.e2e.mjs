@@ -94,6 +94,17 @@ test(
       <div role="dialog"><h2>Edit</h2><button>Cancel</button><button>OK</button></div></div>`)
     await ok.last().focus()
     assert.equal((await describe(page, enter)).commit, true)
+    await page.setContent(`<div role="dialog"><h2>Teams</h2><label>View As Of *</label><div>Teams *</div>
+      <button>Cancel</button><button>OK</button></div>
+      <div tabindex="0">Discard Changes? Are you sure you want to discard changes made on this page?</div>`)
+    await ok.focus()
+    assert.equal((await describe(page, enter)).navigation, true)
+    await page.locator('label').evaluate((el) => {
+      el.textContent = 'Effective Date'
+    })
+    assert.equal((await describe(page, enter)).commit, true)
+    await page.getByText('Discard Changes?').focus()
+    assert.equal((await describe(page, enter)).navigation, true)
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('response', (res) => {

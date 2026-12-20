@@ -257,7 +257,10 @@ export async function describe(page, a) {
       '[role=dialog],dialog,[aria-modal=true],[data-automation-id="reportPrompts"],[data-automation-id="modal"]'
     // Workday can render a report's option list outside the dialog. Only use
     // that context for picking a filter, never for an unrelated OK button.
-    const submenu = /^Submenu /i.test(label)
+    const browsing =
+      /^(Submenu |Related Actions |Discard Changes\?)/i.test(label) ||
+      raw.closest('[data-automation-id="relatedActions"],[data-automation-id="instanceLink"]') ||
+      e.matches('[aria-expanded][aria-controls]')
     const picker =
       raw.closest(
         '[role=listbox],[role=option],[role=menu],[role=menuitemradio],[role=radio],input[type=radio],[data-automation-id*="prompt" i]',
@@ -275,13 +278,15 @@ export async function describe(page, a) {
       picker && !isPrompt(owner)
         ? Array.from(document.querySelectorAll(modal + ',form')).findLast(isPrompt) || owner
         : owner
-    const title = dialog?.innerText.trim().split('\n', 1)[0].trim()
+    const [title, ...fields] = dialog?.innerText.trim().split(/\s*\n\s*/) || []
     const report =
       dialog?.getAttribute('data-automation-id') === 'reportPrompts' ||
       (title &&
         isPrompt(dialog) &&
         !/\b(edit|create|maintain|update|modify|delete|submit|save)\b/i.test(title) &&
-        (/^View\s/i.test(title) || document.body.innerText.includes('\n' + title + '\nReport\n')))
+        (/^View\s/i.test(title) ||
+          document.body.innerText.includes('\n' + title + '\nReport\n') ||
+          (/^View As Of\b/i.test(fields[0]) && fields.some((f) => f.replace(/\s*\*$/, '') === title))))
     const search =
       e.matches('[role=searchbox],[type=search],[data-automation-id="globalSearchInput"]') ||
       /^(search|clear search)\b/i.test(label)
@@ -291,7 +296,7 @@ export async function describe(page, a) {
         e.parentElement?.parentElement?.innerText?.split('\n').some((line) => line.trim() === 'Report'))
     return {
       report: !!(owner && owner === dialog && report),
-      navigation: !!(report || submenu || search || result),
+      navigation: !!(report || browsing || search || result),
       toggle:
         !(report && picker) &&
         e.matches('input[type=checkbox],input[type=radio],[role=switch],[role=checkbox],[aria-pressed]'),
