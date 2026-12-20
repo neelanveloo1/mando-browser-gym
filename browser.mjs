@@ -258,19 +258,28 @@ export async function describe(page, a) {
     // Workday can render a report's option list outside the dialog. Only use
     // that context for picking a filter, never for an unrelated OK button.
     const submenu = /^Submenu /i.test(label)
-    const picker = raw.closest(
-      '[role=listbox],[role=option],[role=menuitemradio],[data-automation-id^="promptOption"],[data-automation-id="promptMenu"]',
-    )
-    const owner = e.closest(modal) || (!picker && e.closest('form'))
+    const picker =
+      raw.closest(
+        '[role=listbox],[role=option],[role=menu],[role=menuitemradio],[role=radio],input[type=radio],[data-automation-id*="prompt" i]',
+      ) ||
+      (!label &&
+        !e.matches('button,a,[role=button]') &&
+        document.activeElement.matches('input[placeholder^="Search" i]'))
+    const owner = e.closest(modal) || e.closest('form')
+    const isPrompt = (d) => {
+      if (!d?.getClientRects().length) return false
+      const controls = Array.from(d.querySelectorAll('button,[role=button]'), (b) => b.innerText.trim())
+      return controls.includes('Cancel') && controls.includes('OK')
+    }
     const dialog =
-      owner || (picker ? Array.from(document.querySelectorAll(modal)).findLast((d) => d.getClientRects().length) : null)
+      picker && !isPrompt(owner)
+        ? Array.from(document.querySelectorAll(modal + ',form')).findLast(isPrompt) || owner
+        : owner
     const title = dialog?.innerText.trim().split('\n', 1)[0].trim()
-    const controls = Array.from(dialog?.querySelectorAll('button,[role=button]') || [], (b) => b.innerText.trim())
     const report =
       dialog?.getAttribute('data-automation-id') === 'reportPrompts' ||
       (title &&
-        controls.includes('Cancel') &&
-        controls.includes('OK') &&
+        isPrompt(dialog) &&
         !/\b(edit|create|maintain|update|modify|delete|submit|save)\b/i.test(title) &&
         (/^View\s/i.test(title) || document.body.innerText.includes('\n' + title + '\nReport\n')))
     const search =
@@ -281,7 +290,7 @@ export async function describe(page, a) {
       (e.closest('[role=tab],[data-automation-id*="search" i]') ||
         e.parentElement?.parentElement?.innerText?.split('\n').some((line) => line.trim() === 'Report'))
     return {
-      report: !!(owner && report),
+      report: !!(owner && owner === dialog && report),
       navigation: !!(report || submenu || search || result),
       toggle:
         !(report && picker) &&

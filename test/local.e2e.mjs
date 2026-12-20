@@ -57,6 +57,16 @@ test(
     assert.equal((await describe(page, enter)).navigation, true)
     await page.getByRole('radio').focus()
     assert.equal((await describe(page, enter)).navigation, true)
+    // The popup has a dialog role of its own. A click can hit the unlabeled icon.
+    await page.evaluate(() =>
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<div role="dialog"><div role="menu"><span role="radio"><i style="display:block;width:16px;height:16px"></i></span></div></div>',
+      ),
+    )
+    const icon = await page.locator('i').boundingBox()
+    const pick = { type: 'click', x: Math.round(icon.x + 5), y: Math.round(icon.y + 5) }
+    assert.equal((await describe(page, pick)).navigation, true)
     await ok.last().focus()
     assert.equal((await describe(page, enter)).commit, true)
     await ok.first().focus()
@@ -71,9 +81,13 @@ test(
       }, title)
       assert.equal((await describe(page, enter)).commit, commit, title)
     }
-    await page.getByRole('radio').focus()
+    assert.equal((await describe(page, pick)).navigation, false)
+    await page.locator('input[type=radio]').focus()
     assert.equal((await describe(page, enter)).navigation, false)
-    await page.locator('div[role=dialog]').evaluate((el) => el.remove())
+    await page
+      .locator('div[role=dialog]')
+      .first()
+      .evaluate((el) => el.remove())
     await submenu.focus()
     assert.equal((await describe(page, enter)).navigation, true)
     await page.setContent(`<div role="dialog"><h2>View Teams</h2><button>Cancel</button><button>OK</button>
