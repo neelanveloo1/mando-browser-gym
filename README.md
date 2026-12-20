@@ -1,8 +1,8 @@
-# Mando CONFIG Gym
+# Mando CONFIG Gym for Workday GMS
 
 Give Claude, GPT, or Gemini a configuration task in a Workday implementation tenant. Watch the agent switch between the browser and Workday APIs, inspect the changes, and grade the run.
 
-[Open CONFIG Gym](https://mando-browser-gym.opalescentmanatee3.chatgpt.site/) · [Run locally](#run-locally) · [Agent loop](docs/agents.md) · [Reset guarantees](docs/restoration.md) · [CI](https://github.com/neelanveloo1/mando-browser-gym/actions/workflows/ci.yml)
+[Open CONFIG Gym](https://mando-browser-gym.opalescentmanatee3.chatgpt.site/) · [Run locally](#run-locally) · [Agent loop](docs/agents.md) · [Reset guarantees](docs/restoration.md) · [CI](https://github.com/neelanveloo1/workday-gms-config-gym/actions/workflows/ci.yml)
 
 ![One task goes to a model that can use Chromium or QuickJS to work in the same GMS tenant.](docs/execution.svg)
 
@@ -34,7 +34,7 @@ In [one pilot run](evidence/pacific-claude.json), Claude renamed a job family an
 
 [![Six code steps, 30 browser steps and two restores. Both tracked collection hashes returned to their starting values. Agent time was 84.6 seconds and estimated model cost was $0.3145.](docs/walkthrough.svg)](evidence/pacific-claude.json)
 
-Each block is one recorded step. The [write journal](evidence/pacific-claude.json) shows the schedule restored first, followed by the job family. The hashes compare the two tracked collections. A human grades whether the edits met the request.
+Each icon shows one recorded step. The highlighted fourth step includes the rejected request. The [write journal](evidence/pacific-claude.json) shows the schedule restored first, followed by the job family. The hashes compare the two tracked collections. A human grades whether the edits met the request.
 
 Two of five pilot attempts needed manual cleanup. We changed the harness between attempts to fix those failures. [All 11 redacted GMS traces](evidence/README.md) come from development tasks. **We have no held-out results yet.**
 
@@ -53,8 +53,8 @@ For an independent test, [pin the runner before choosing the tasks](docs/restora
 Use Node 24.10+ and npm. The local runner needs no cloud deployment.
 
 ```sh
-git clone https://github.com/neelanveloo1/mando-browser-gym.git
-cd mando-browser-gym
+git clone https://github.com/neelanveloo1/workday-gms-config-gym.git
+cd workday-gms-config-gym
 npm ci --ignore-scripts
 npm run browser
 npm start

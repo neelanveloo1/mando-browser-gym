@@ -1,136 +1,195 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="570" viewBox="0 0 1120 570" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="622" viewBox="0 0 1120 622" role="img" aria-labelledby="title desc">
   <title id="title">One agent, two ways to work in GMS</title>
-  <desc id="desc">One model receives the task and chooses between operating Chromium through Playwright and calling the Workday client through QuickJS. Both tools act on one implementation tenant. Screens and tool results inform the next action.</desc>
+  <desc id="desc">One model receives the task. On each turn it can operate Chromium through Playwright or call the Workday client from JavaScript. Both tools use one implementation tenant.</desc>
   <defs>
     <style>
-      text{fill:#1b1c1b;stroke:none;font-family:Arial,sans-serif}
+      text{font-family:Arial,Helvetica,sans-serif;fill:#191e23;stroke:none}
       .mono{font:15px 'SFMono-Regular',Consolas,'Liberation Mono',monospace;letter-spacing:1px}
-      .name{font-weight:600;font-size:24px;letter-spacing:-.6px}
-      .muted{fill:#585956;font-size:18px}
-      .ink{fill:white;stroke:#262824;stroke-width:1.55;stroke-linejoin:round;stroke-linecap:round}
-      .guide{fill:none;stroke:#95958d;stroke-width:1.2;stroke-dasharray:4 5}
-      .wire{fill:none;stroke:#242622;stroke-width:1.6;stroke-linejoin:round}
-      .gold{fill:none;stroke:#ae672c;stroke-width:2;stroke-linejoin:round}
+      .title{font-size:25px;font-weight:600;letter-spacing:-.7px}
+      .detail,.detail text{font-size:19px;fill:#50565a}
+      .edge{fill:white;stroke:#252b30;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+      .line{fill:none;stroke:#262c31;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round}
+      .guide{fill:none;stroke:#929793;stroke-width:1.15;stroke-dasharray:4 5}
+      .orange{fill:none;stroke:#db641a;stroke-width:1.9;stroke-linejoin:round}
+      @media(max-width:600px){
+        .title{font-size:30px}
+        .detail{font-size:22px}
+        .mono{font-size:18px}
+      }
     </style>
     <pattern id="dots" width="24" height="12" patternUnits="userSpaceOnUse">
-      <path d="M6 3h.1M18 9h.1" stroke="#cccdc5" stroke-width="1.7" stroke-linecap="round"/>
+      <path d="M6 3h.1M18 9h.1" stroke="#c4c9c5" stroke-width="1.7" stroke-linecap="round"/>
     </pattern>
     <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse">
-      <path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" stroke="#b0afa7" stroke-width=".8"/>
+      <path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" stroke="#b6bcb9" stroke-width=".85"/>
     </pattern>
-    <g id="port" class="ink"><path d="M-8 0L0 -4L8 0L0 4Z" fill="#bd7b3e"/></g>
-    <g id="plus" stroke="#898a80"><path d="M-6 0H6M0 -6V6"/></g>
-    <g id="plate" class="ink">
-      <path d="M-144 0L0 -72L144 0V10L0 82L-144 10Z"/>
-      <path d="M0 72L144 0V10L0 82Z" fill="url(#hatch)"/>
-      <path d="M-144 0L0 72L144 0" fill="none"/>
-      <path d="M-132 0L0 -66L132 0L0 66Z" stroke="#a7652d" stroke-width="1.2"/>
+    <g id="plus" stroke="#878e89" stroke-width="1.1"><path d="M-6 0H6M0 -6V6"/></g>
+    <g id="base">
+      <path fill="#e5e8e3" d="M-144 19L0 91L144 19L0 -53Z"/>
+      <g class="edge">
+        <path d="M-137 4L0 72.5L137 4V13L0 81.5L-137 13Z" fill="#d8ddda"/>
+        <path d="M-144 0L0 -72L144 0V8L0 80L-144 8Z"/>
+        <path d="M0 72L144 0V8L0 80Z" fill="url(#hatch)"/>
+        <path d="M-144 0L0 72" fill="none"/>
+        <path d="M-132 0L0 -66L132 0L0 66Z" stroke="#868f8c" stroke-width="1"/>
+      </g>
+      <path d="M-116 0L0 -58L116 0L0 58Z" fill="url(#dots)"/>
+      <path d="M-116 0l6 -3 6 3-6 3zM116 0l-6 -3-6 3 6 3zM0 58l6-3-6-3-6 3z" fill="#acb4b1"/>
+      <path d="M-123 15l18 9m4 2l5 2.5" stroke="#252b30" stroke-width="2.4"/>
     </g>
-    <g id="socket">
-      <path d="M-144 20L0 92L144 20L0 -52Z" fill="#e9e8e1"/>
-      <use xlink:href="#plate" y="8"/>
-      <use xlink:href="#plate"/>
+    <g id="node">
+      <path class="edge" d="M-9 0L0 -4.5L9 0V4L0 8.5L-9 4Z"/>
+      <path class="line" d="M-9 0L0 4.5L9 0" style="fill:#ff8535"/>
     </g>
-    <g id="disk" class="ink">
-      <path d="M-63 0v17a63 24 0 0 0 126 0V0Z"/>
-      <path d="M20 23Q63 18 63 0V17Q63 34 20 40Z" fill="url(#hatch)" stroke="none"/>
-      <ellipse rx="63" ry="24"/>
-      <path d="M-47 23l5 2m4 1l5 2" stroke="#a7652d" stroke-width="3"/>
+    <g id="mando" fill="none" stroke="white" stroke-width="6.76" stroke-linecap="round">
+      <path d="M33.8 3.4a37.2 37.2 0 0 0 0 73.2M47.3 3.4a37.2 37.2 0 0 1 0 73.2M17.8 33.2a23.7 23.7 0 0 1 45.5 0M17.8 46.8a23.7 23.7 0 0 0 45.5 0"/>
+      <circle cx="40.56" cy="40" r="10.14"/>
     </g>
-    <g id="pins" fill="#fefdf9" stroke="#222321" stroke-width="1">
+    <g id="pins" fill="#fbfcfa" stroke="#20262a" stroke-width="1.1">
       <path d="M0 0v10l-12 6 5 2.5 12-6v-10Z" id="pin"/>
       <use xlink:href="#pin" x="11" y="5.5"/><use xlink:href="#pin" x="22" y="11"/>
       <use xlink:href="#pin" x="33" y="16.5"/><use xlink:href="#pin" x="44" y="22"/>
       <use xlink:href="#pin" x="55" y="27.5"/><use xlink:href="#pin" x="66" y="33"/>
     </g>
-    <g id="sheet" class="ink">
+    <g id="core">
+      <path class="edge" d="M-112 29L0 -27L112 29V37L0 93L-112 37Z"/>
+      <path class="edge" d="M0 85L112 29V37L0 93Z" style="fill:url(#hatch)"/>
+      <path class="line" d="M-112 29L0 85"/>
+      <path class="orange" d="M-102 29L0 -22L102 29L0 80Z"/>
+      <path d="M-82 -7L0 -48L82 -7V29L0 70L-82 29Z" fill="#14191f" stroke="#14191f" stroke-width="2"/>
+      <path d="M0 34L82 -7V29L0 70Z" fill="#41474c"/>
+      <path d="M-82 -7L0 34L82 -7M0 34V65" stroke="#727976" fill="none"/>
+      <path d="M-75 -7L0 -44.5L75 -7L0 30.5Z" stroke="#5a6064" fill="none"/>
+      <use xlink:href="#pins" x="-76" y="19"/><use xlink:href="#pins" transform="translate(76 19) scale(-1 1)"/>
+      <use xlink:href="#mando" transform="matrix(.81 .405 -.81 .405 0 -40)"/>
+    </g>
+    <!-- White W and orange arch, projected together on a square package. -->
+    <g id="workday">
+      <path fill="#ff6000" d="M57 84Q53 84 54.5 80A61 61 0 0 1 170.5 80Q172 84 168 84H155Q152 84 151 81A42 42 0 0 0 74 81Q73 84 70 84Z"/>
+      <path fill="white" d="M57.5 108H70Q73 108 74 112L86 164L99.5 112Q100.5 108 104 108H121Q124.5 108 125.5 112L139 164L151 112Q152 108 155 108H167.5Q172 108 170.5 113L150 184Q149 188 145 188H131Q127 188 126 184L112.5 128L99 184Q98 188 94 188H80Q76 188 75 184L54.5 113Q53 108 57.5 108Z"/>
+    </g>
+    <g id="tenant">
+      <use xlink:href="#base"/>
+      <path d="M-117 -3L0 55.5L117 -3L0 -61.5Z" fill="#cfd6d7"/>
+      <g class="edge">
+        <path d="M-111 -15L0 -70.5L111 -15V-4L0 51.5L-111 -4Z"/>
+        <path d="M0 40.5L111 -15V-4L0 51.5Z" fill="url(#hatch)"/>
+        <path d="M-111 -15L0 40.5"/>
+      </g>
+      <path d="M-96 -11l5 2.5m5 2.5l5 2.5" stroke="#e97429" stroke-width="2.8"/>
+      <g transform="matrix(.44 .22 -.44 .22 0 -76)">
+        <rect width="225" height="225" rx="29" fill="#092248" transform="translate(12 12)"/>
+        <rect width="225" height="225" rx="29" fill="#1d457d" transform="translate(7 7)"/>
+        <rect width="225" height="225" rx="29" fill="#102e61" stroke="#0a1c3d" stroke-width="2"/>
+        <rect x="5" y="5" width="215" height="215" rx="25" fill="none" stroke="#395582" stroke-width="1.6"/>
+        <use xlink:href="#workday" transform="translate(-18 -18) scale(1.16)"/>
+      </g>
+    </g>
+    <g id="screen" class="edge">
+      <path d="M0 0L8 -8H188V135L180 143H0Z" fill="#e4e8e5"/>
+      <path d="M180 143L188 135V-8L180 0Z" fill="url(#hatch)"/>
+      <rect width="180" height="143"/>
+      <path d="M0 22H180M180 0l8 -8"/>
+      <circle cx="10" cy="11" r="2.4" fill="#24282a"/><circle cx="20" cy="11" r="2.4"/><circle cx="30" cy="11" r="2.4"/>
+    </g>
+    <g id="foot" class="edge">
+      <path d="M-66 -8L20 35L69 10L-17 -33Z" fill="#dfe3e0" stroke="none"/>
+      <path d="M-65 -14L-20 -36.5L64 5.5V10L19 32.5L-65 -9.5Z"/>
+      <path d="M-65 -14L19 28L64 5.5M19 28V32.5" fill="none"/>
+      <path d="M-31 -56L19 -31V14L-31 -11Z" fill="#f4f5f3"/>
+      <path d="M19 -31L30 -36.5V8.5L19 14Z" fill="url(#hatch)"/>
+    </g>
+    <g id="sheet" class="edge">
       <path d="M0 0L236 118L142 165L-94 47Z"/>
       <path d="M-94 47L142 165L236 118V122L142 169L-94 51Z"/>
       <path d="M142 165v4"/>
     </g>
   </defs>
-  <rect width="1120" height="570" fill="#f8f8f5"/>
-  <use xlink:href="#plus" x="26" y="26"/><use xlink:href="#plus" x="1094" y="26"/>
-  <use xlink:href="#plus" x="26" y="544"/><use xlink:href="#plus" x="1094" y="544"/>
-  <path d="M50 321L560 66L1070 321L560 536Z" fill="url(#dots)"/>
-  <text class="mono" x="49" y="49">01 / EXECUTION</text>
-  <text class="mono" x="1071" y="49" text-anchor="end">CONFIG GYM</text>
-
-  <!-- Two tool paths and their return channels -->
-  <path class="wire" d="M227 309L397 224L513 282M893 309L723 224L607 282"/>
-  <path class="gold" d="M227 322L397 237L513 295M893 322L723 237L607 295"/>
-  <path class="wire" d="M226 338L424 437L506 396M894 338L696 437L614 396"/>
-  <path class="gold" d="M226 350L414 444L506 398M894 350L706 444L614 398"/>
-  <use xlink:href="#port" x="397" y="237"/><use xlink:href="#port" x="723" y="237"/>
-  <use xlink:href="#port" x="364" y="419"/><use xlink:href="#port" x="756" y="419"/>
-
-  <!-- Shared task, model and runner -->
-  <path class="guide" d="M395 82V224M725 153V224M476 129V273M644 184V273"/>
-  <path class="wire" d="M560 141V235"/>
-  <g transform="translate(489 20)">
-    <use xlink:href="#sheet" y="14"/><use xlink:href="#sheet" y="7"/><use xlink:href="#sheet"/>
+  <rect width="1120" height="622" fill="#f8f9f6"/>
+  <use xlink:href="#plus" x="24" y="24"/><use xlink:href="#plus" x="1096" y="24"/>
+  <use xlink:href="#plus" x="24" y="598"/><use xlink:href="#plus" x="1096" y="598"/>
+  <path d="M48 34h7v15h-7Z" fill="#df671e"/>
+  <text class="mono" x="67" y="47">01 / EXECUTION LOOP</text>
+  <text class="mono" x="1072" y="47" text-anchor="end" style="fill:#51575b">MANDO  /  CONFIG GYM</text>
+  <path d="M37 332L560 70.5L1083 332L560 593.5Z" fill="url(#dots)"/>
+  <!-- A dark request path and an orange return path share the same tenant. -->
+  <g id="paths">
+    <path class="line" d="M218 339L393 251.5L512 311M218 362L435 470.5L503 436.5"/>
+    <path class="orange" d="M218 353L393 265.5L512 325M218 376L435 484.5L503 450.5"/>
+    <use xlink:href="#node" x="393" y="262"/>
+    <use xlink:href="#node" x="376" y="451.5"/>
+    <path d="M342 277l14-1-5-10Z M383 444.5l-13-1 4-9Z" fill="#262c31"/>
+    <path d="M439 288.5l-14-1 5-10Z M332 433l14 1-5 10Z" fill="#d7601a"/>
+  </g>
+  <use xlink:href="#paths" transform="translate(1120) scale(-1 1)"/>
+  <path class="guide" d="M395 94V249M725 161V249M478 135V268M642 194V268"/>
+  <path class="line" d="M560 129V238"/>
+  <path d="M553 204h14l-7 8Z" fill="#202427"/>
+  <g transform="translate(489 25)">
+    <use xlink:href="#sheet" y="16"/><use xlink:href="#sheet" y="8"/><use xlink:href="#sheet"/>
     <g transform="matrix(1 .5 -1 .5 0 0)">
-      <rect x="8" y="8" width="220" height="78" fill="none" stroke="#676861"/>
-      <text x="21" y="34" class="mono" style="font-size:13px;fill:#8b5429">TASK / GMS</text>
-      <text x="21" y="57" style="font-size:18px">Extend coverage to 6 PM</text>
-      <path d="M21 68H155" stroke="#acada5"/>
+      <rect x="8" y="8" width="220" height="78" fill="none" stroke="#777d7c"/>
+      <path d="M20 23h8v11h-8Z" fill="#df671e"/>
+      <text x="36" y="34" class="mono" style="font-size:13px">TASK / GMS</text>
+      <text x="20" y="59" style="font-size:17px;font-weight:bold">Extend coverage to 6 PM</text>
+      <path d="M21 69H129" stroke="#acada5"/>
     </g>
   </g>
-  <g transform="translate(560 246)">
-    <path class="ink" fill="#fff" d="M-111 29L0 -26L111 29V37L0 92L-111 37Z"/>
-    <path class="ink" d="M-111 29L0 -26L111 29L0 84Z"/>
-    <path class="gold" d="M-101 29L0 -21L101 29L0 79Z"/>
-    <path d="M-82 -7L0 -48L82 -7V29L0 70L-82 29Z" fill="#151615" stroke="#151615" stroke-width="2"/>
-    <path d="M0 34L82 -7V29L0 70Z" fill="#383936"/>
-    <path d="M-82 -7L0 34L82 -7" stroke="#656661" fill="none"/>
-    <use xlink:href="#pins" x="-76" y="19"/><use xlink:href="#pins" transform="translate(76 19) scale(-1 1)"/>
-    <g transform="matrix(.83 .415 -.83 .415 0 -41)" fill="none" stroke="white" stroke-width="6.76" stroke-linecap="round">
-      <path d="M33.8 3.4a37.2 37.2 0 0 0 0 73.2M47.3 3.4a37.2 37.2 0 0 1 0 73.2M17.8 33.2a23.7 23.7 0 0 1 45.5 0M17.8 46.8a23.7 23.7 0 0 0 45.5 0"/>
-      <circle cx="40.56" cy="40" r="10.14"/>
-    </g>
-  </g>
-  <path d="M430 94L338 140H277" stroke="#62635e" fill="none" stroke-width="1.2"/>
-  <circle cx="430" cy="94" r="3" fill="#a9652c"/>
-  <text x="285" y="89" text-anchor="middle" class="name">One task</text>
-  <text x="285" y="117" text-anchor="middle" class="muted">In plain language</text>
-  <path d="M634 230L814 140H865" stroke="#62635e" fill="none" stroke-width="1.2"/>
-  <circle cx="634" cy="230" r="3" fill="#a9652c"/>
-  <text x="835" y="89" text-anchor="middle" class="name">One agent</text>
-  <text x="835" y="117" text-anchor="middle" class="muted">GPT, Claude or Gemini</text>
-
-  <!-- Chromium and the QuickJS tool -->
-  <use xlink:href="#socket" x="226" y="318"/>
-  <g transform="matrix(1 .5 0 1 126 122)" class="ink">
-    <path d="M0 0L9 -9H187V130L178 139H0Z" fill="#e3e3dd"/>
-    <rect width="178" height="139"/>
-    <path d="M0 21H178M178 0l9 -9"/>
-    <circle cx="10" cy="11" r="2.4" fill="#262724"/><circle cx="20" cy="11" r="2.4"/><circle cx="30" cy="11" r="2.4"/>
-    <path d="M44 11H162" stroke="#b7b8b1" stroke-width="5"/>
-    <rect x="10" y="32" width="28" height="96" stroke="none" fill="#ededeb"/>
-    <path d="M17 42h13m-13 9h9m-9 9h14m-14 9h9M51 41h68" stroke-width="2.5"/>
-    <path d="M51 52h107M51 70h107M51 88h107M51 106h107M51 124h107M76 52v72m44 -72v72" stroke="#a5a59d" fill="none"/>
-    <rect x="76" y="70" width="44" height="18" fill="#ead4b8" stroke="#975723"/>
-  </g>
-  <path class="ink" d="M232 254l9 38 8-10 10 14 7-5-10-14 13-3Z" style="stroke-width:2.5"/>
-  <use xlink:href="#socket" x="894" y="318"/>
-  <g transform="matrix(1 -.5 0 1 816 211)" class="ink">
-    <path d="M0 0L-9 -9H169L178 0V139H0L-9 130V-9Z" fill="#e3e3dd"/>
-    <rect width="178" height="139"/>
-    <path d="M0 21H178M0 0l-9 -9"/>
-    <text x="11" y="15" class="mono" style="font-size:12px">workday_code</text>
-    <path d="M14 36l-4 4 4 4m5 0h7M35 40h45m7 0h16M35 54h28m8 0h79M49 68h62m8 0h35M49 82h33m8 0h50M35 96h18m7 0h38M14 117l-4 4 4 4m5 0h7" stroke-width="3.2" fill="none"/>
-    <path d="M111 40h29M49 68h31M90 82h19M35 121h56" stroke="#b26d30" stroke-width="3.2"/>
-    <rect x="98" y="115" width="7" height="12" fill="#222"/>
-  </g>
+  <use xlink:href="#core" x="560" y="274"/>
+  <path d="M431 100L351 140H263M629 260L797 140H871" stroke="#747a79" fill="none" stroke-width="1.2"/>
+  <circle cx="431" cy="100" r="3.6" fill="#dd641d"/>
+  <circle cx="629" cy="260" r="3.6" fill="#dd641d"/>
   <g text-anchor="middle">
-    <text x="226" y="459" class="name">Browser</text>
-    <text x="226" y="487" class="muted">Playwright + Chromium</text>
-    <text x="894" y="459" class="name">Code</text>
-    <text x="894" y="487" class="muted">QuickJS + Workday APIs</text>
-    <use xlink:href="#socket" x="560" y="427"/>
-    <use xlink:href="#disk" x="560" y="417"/><use xlink:href="#disk" x="560" y="395"/>
-    <use xlink:href="#disk" x="560" y="373"/>
-    <path d="M522 379Q560 346 598 379" stroke="#ab652a" stroke-width="3.5" fill="none"/>
-    <text x="560" y="547" class="name">Workday GMS</text>
+    <text x="285" y="90" class="title">One task</text>
+    <text x="285" y="118" class="detail">In plain language</text>
+    <text x="835" y="90" class="title">One agent</text>
+    <text x="835" y="118" class="detail">GPT, Claude or Gemini</text>
+  </g>
+
+  <!-- Both windows face the runner. -->
+  <use xlink:href="#base" x="218" y="352"/>
+  <use xlink:href="#foot" x="218" y="360"/>
+  <g transform="matrix(1 .5 0 1 124 134)">
+    <use xlink:href="#screen"/>
+    <rect x="42" y="7" width="124" height="8" rx="4" fill="#e2e6e4"/>
+    <rect x="10" y="32" width="24" height="100" fill="#ecefeb"/>
+    <rect x="10" y="32" width="24" height="24" rx="3" fill="#102e61"/>
+    <use xlink:href="#workday" transform="translate(10 32) scale(.107)"/>
+    <path class="line" d="M16 67h12m-12 8h9m-9 8h12m-12 8h9"/>
+    <text x="44" y="46" style="font-weight:bold;font-size:13px">Work schedule</text>
+    <path d="M44 55H168V130H44ZM44 70H168M44 85H168M44 100H168M44 115H168M75 55V130M106 55V130M137 55V130" stroke="#adb4b4" fill="none"/>
+    <path d="M44 55h124v15H44Z" fill="#1f344a"/>
+    <path d="M50 62h16m16 0h16m15 0h16m15 0h16" stroke="white" stroke-width="2"/>
+    <path d="M75 85h31v15H75Z" fill="#ffe4c9" stroke="#d7661b" stroke-width="1.8"/>
+    <path d="M49 77h12m19 0h18m14 0h16m14 0h12m-105 15h11m20 0h16m16 0h12m18 0h16m-109 15h14m17 0h16m16 0h12m18 0h16" stroke="#858c8c" stroke-width="2.1"/>
+  </g>
+  <path d="M217 275l9 37 8-10 10 14 7-5-10-14 13-3Z" fill="#22282d" stroke="white" stroke-width="2.4" stroke-linejoin="round"/>
+  <use xlink:href="#base" x="902" y="352"/>
+  <use xlink:href="#foot" transform="translate(902 360) scale(-1 1)"/>
+  <g transform="matrix(1 -.5 0 1 816 224)">
+    <use xlink:href="#screen" transform="translate(180) scale(-1 1)"/>
+    <text x="12" y="15" class="mono" style="font-size:12px">workday_code</text>
+    <g font-size="11.6" font-family="monospace">
+      <path d="M8 28H171V135H8Z" fill="#f5f6f3"/>
+      <path d="M25 32V125" stroke="#d6d9d5"/>
+      <text x="12" y="46" style="font-family:monospace;fill:#9fa49f">1</text>
+      <text x="12" y="65" style="font-family:monospace;fill:#9fa49f">2</text>
+      <text x="12" y="84" style="font-family:monospace;fill:#9fa49f">3</text>
+      <text x="12" y="103" style="font-family:monospace;fill:#9fa49f">4</text>
+      <text x="32" y="46" style="font-family:monospace">return await</text>
+      <text x="32" y="65" style="font-family:monospace">workday.call(</text>
+      <text x="38" y="84" style="font-family:monospace;fill:#ac4913">'Get_Job_Families'</text>
+      <text x="32" y="103" style="font-family:monospace">)</text>
+      <path d="M33 119l5 4-5 4m11 0h8" class="line"/>
+      <rect x="59" y="117" width="6" height="11" fill="#d96319"/>
+    </g>
+  </g>
+  <use xlink:href="#tenant" x="560" y="477"/>
+  <g text-anchor="middle">
+    <text x="218" y="488" class="title">Browser</text>
+    <text x="218" y="516" class="detail">Playwright + Chromium</text>
+    <text x="902" y="488" class="title">Code</text>
+    <text x="902" y="516" class="detail">QuickJS + Workday APIs</text>
+    <text x="560" y="595" class="title">Workday GMS</text>
   </g>
 </svg>

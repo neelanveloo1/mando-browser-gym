@@ -14,11 +14,11 @@ All five runs used the same task and instructions. The recorded starting fingerp
 
 | Start | Trace | Revision | API calls | Agent time | Model USD | Reset outcome |
 | --- | --- | --- | ---: | ---: | ---: | --- |
-| 03:24 | [Gemini 4 Neon](pacific-gemini.json) | [9f0f763](https://github.com/neelanveloo1/mando-browser-gym/commit/9f0f763) | 18 | 657.8 s | $1.2592 | Matched after review |
-| 03:44 | [Gemini 4 Neon](blocked-gemini.json) | [f5d229a](https://github.com/neelanveloo1/mando-browser-gym/commit/f5d229a) | 28 | 521.8 s | $1.0435 | Blocked on calendar |
-| 03:59 | [Claude Opus 5.5](blocked-claude.json) | [ce0375c](https://github.com/neelanveloo1/mando-browser-gym/commit/ce0375c) | 5 | 19.5 s | $0.1345 | Blocked on job family |
-| 04:03 | [Claude Opus 5.5](pacific-claude.json) | [9e89528](https://github.com/neelanveloo1/mando-browser-gym/commit/9e89528) | 10 | 84.6 s | $0.3145 | Verified automatically |
-| 04:05 | [GPT-6.3 Astra](pacific-openai.json) | [9e89528](https://github.com/neelanveloo1/mando-browser-gym/commit/9e89528) | 7 | 50.1 s | $0.2633 | Verified automatically |
+| 03:24 | [Gemini 4 Neon](pacific-gemini.json) | [9f0f763](https://github.com/neelanveloo1/workday-gms-config-gym/commit/9f0f763) | 18 | 657.8 s | $1.2592 | Matched after review |
+| 03:44 | [Gemini 4 Neon](blocked-gemini.json) | [f5d229a](https://github.com/neelanveloo1/workday-gms-config-gym/commit/f5d229a) | 28 | 521.8 s | $1.0435 | Blocked on calendar |
+| 03:59 | [Claude Opus 5.5](blocked-claude.json) | [ce0375c](https://github.com/neelanveloo1/workday-gms-config-gym/commit/ce0375c) | 5 | 19.5 s | $0.1345 | Blocked on job family |
+| 04:03 | [Claude Opus 5.5](pacific-claude.json) | [9e89528](https://github.com/neelanveloo1/workday-gms-config-gym/commit/9e89528) | 10 | 84.6 s | $0.3145 | Verified automatically |
+| 04:05 | [GPT-6.3 Astra](pacific-openai.json) | [9e89528](https://github.com/neelanveloo1/workday-gms-config-gym/commit/9e89528) | 7 | 50.1 s | $0.2633 | Verified automatically |
 
 **What changed.** In all three completed runs, the agent renamed the job family and updated the start date, shift times, and meal breaks on the work schedule calendar. The gym verified both updates, then restored the calendar first and the job family second. An admin still needs to review the final screen and check for changes outside those records.
 

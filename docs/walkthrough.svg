@@ -1,96 +1,176 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="532" viewBox="0 0 1120 532" role="img" aria-labelledby="title desc">
-  <title id="title">A real GMS trace from Claude Opus 5.5</title>
-  <desc id="desc">The model used six code steps to edit two collections, then 30 browser steps. The gym ran two restores. The first eight hex digits of each collection hash show that the edited state changed and the final readback matched the baseline. The original journal is in evidence/pacific-claude.json.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="570" viewBox="0 0 1120 570" role="img" aria-labelledby="title desc">
+  <title id="title">How a GMS run changed and restored two collections</title>
+  <desc id="desc">Claude used six code steps and 30 browser steps. The gym restored the work schedule followed by the job family. The initial and final hashes match for both tracked collections. Step four, highlighted, includes a rejected request. The journal is in evidence/pacific-claude.json.</desc>
   <defs>
     <style>
-      text{font-family:Arial,sans-serif;fill:#1b1c1b;stroke:none}
+      text{font-family:Arial,Helvetica,sans-serif;fill:#191e23;stroke:none}
       .mono{font:15px 'SFMono-Regular',Consolas,'Liberation Mono',monospace;letter-spacing:1px}
-      .title{font-size:24px;font-weight:600;letter-spacing:-.6px}
-      .hash{font:19px 'SFMono-Regular',Consolas,'Liberation Mono',monospace}
-      .muted{fill:#5b5c56;font-size:18px}
-      .ink{stroke:#22241f;stroke-width:1.4;stroke-linejoin:round;stroke-linecap:round;fill:white}
-      .data{fill:currentColor;stroke:#242621;stroke-width:1.4;stroke-linejoin:round}
-      .wire{fill:none;stroke:#50524d;stroke-width:1.2}
+      .title{font-size:25px;font-weight:600;letter-spacing:-.7px}
+      .detail,.detail text{font-size:19px;fill:#50565a}
+      .edge{fill:white;stroke:#252b30;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+      .line{fill:none;stroke:#262c31;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round}
+      .guide{fill:none;stroke:#929793;stroke-width:1.15;stroke-dasharray:4 5}
+      .hashes .mono{font-size:19px;fill:currentColor}
+      @media(max-width:600px){
+        .title{font-size:30px}
+        .detail text{font-size:21px}
+        .mono{font-size:18px;letter-spacing:0}
+        .hashes .mono{font-size:22px;letter-spacing:0}
+      }
     </style>
-    <g id="plus" stroke="#898a80"><path d="M-6 0H6M0 -6V6"/></g>
-    <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse">
-      <path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" stroke="#b0afa7" stroke-width=".8"/>
+    <pattern id="dots" width="24" height="12" patternUnits="userSpaceOnUse">
+      <path d="M6 3h.1M18 9h.1" stroke="#c4c9c5" stroke-width="1.7" stroke-linecap="round"/>
     </pattern>
-    <g id="slab" class="ink">
-      <path d="M-114 0L0 -57L114 0V9L0 66L-114 9Z"/>
-      <path d="M-114 0L0 57L114 0V9L0 66V57" fill="url(#hatch)"/>
-      <path d="M-104 0L0 -52L104 0L0 52Z" stroke="#94968e" stroke-width="1"/>
+    <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse">
+      <path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" stroke="#b6bcb9" stroke-width=".85"/>
+    </pattern>
+    <g id="plus" stroke="#878e89" stroke-width="1.1"><path d="M-6 0H6M0 -6V6"/></g>
+    <g id="base">
+      <path fill="#e5e8e3" d="M-144 19L0 91L144 19L0 -53Z"/>
+      <g class="edge">
+        <path d="M-137 4L0 72.5L137 4V13L0 81.5L-137 13Z" fill="#d8ddda"/>
+        <path d="M-144 0L0 -72L144 0V8L0 80L-144 8Z"/>
+        <path d="M0 72L144 0V8L0 80Z" fill="url(#hatch)"/>
+        <path d="M-144 0L0 72" fill="none"/>
+        <path d="M-132 0L0 -66L132 0L0 66Z" stroke="#868f8c" stroke-width="1"/>
+      </g>
+      <path d="M-116 0L0 -58L116 0L0 58Z" fill="url(#dots)"/>
+      <path d="M-116 0l6 -3 6 3-6 3zM116 0l-6 -3-6 3 6 3zM0 58l6-3-6-3-6 3z" fill="#acb4b1"/>
+      <path d="M-123 15l18 9m4 2l5 2.5" stroke="#252b30" stroke-width="2.4"/>
     </g>
-    <g id="stack">
-      <path d="M-115 21L0 78L115 21L0 -36Z" fill="#e9e9e3"/>
-      <use xlink:href="#slab" y="10"/><use xlink:href="#slab" y="-8"/>
-      <use xlink:href="#slab" y="-26"/>
-      <g transform="matrix(1 .5 -1 .5 0 -68)">
-        <path class="wire" d="M0 0H84V84H0ZM0 21H84M0 42H84M0 63H84M21 0V84M42 0V84M63 0V84"/>
-
+    <g id="code" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M-3 -4L-7 0l4 4M3 -4l4 4-4 4M1 -6l-2 12"/></g>
+    <g id="click" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M-5 -7l3 13 3-4 4 5 2-2-4-5 4-2Z" fill="currentColor" stroke="none"/></g>
+    <g id="triple_click" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M-3 -4l2 11 3-4 3 4 2-2-3-4 4-1Z" fill="currentColor" stroke="none"/><path d="M-6 -2h-2m3-4-2-2m6 1v-2"/></g>
+    <g id="type" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M-6 -3v-3H6v3M0 -6V6m-3 0h6"/></g>
+    <g id="keypress" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M6 -5v7H-6l4-4m-4 4 4 4"/></g>
+    <g id="wait" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><circle r="6.3"/><path d="M0 -3v3l3 2"/></g>
+    <g id="screenshot" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M-7 -4h4l1-2h4l1 2h4v9H-7Z"/><circle r="2.7"/></g>
+    <g id="scroll" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M-4 -3l4-4 4 4M0 -7V7M-4 3l4 4 4-4"/></g>
+    <g id="reset" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M-6 1a6 6 0 1 0 2-5l-2 2m0-5v5h5"/></g>
+    <g id="card" class="edge">
+      <path d="M0 0L6 -6H80V64L74 70H0Z" fill="#e4e7e4"/>
+      <rect width="74" height="70" fill="white"/>
+      <path d="M74 0l6-6"/>
+      <rect x="5" y="5" width="64" height="60" stroke="none" fill="currentColor"/>
+    </g>
+    <g id="records">
+      <g transform="matrix(1 .5 0 1 -85 -88)">
+        <use xlink:href="#card"/>
+        <path d="M37 26V35M15 44V35H59V44M37 35V44" stroke="white" fill="none" stroke-width="2.6"/>
+        <path d="M29 15h16V27H29ZM10 43h11v11H10ZM31.5 43h11v11h-11ZM53 43h11v11H53Z" fill="white"/>
+      </g>
+      <g transform="matrix(1 -.5 0 1 11 -51)">
+        <use xlink:href="#card" transform="translate(74) scale(-1 1)"/>
+        <rect x="16" y="19" width="42" height="35" rx="3" fill="none" stroke="white" stroke-width="2.6"/>
+        <path d="M16 29h42M26 15v8M48 15v8" stroke="white" stroke-width="3" stroke-linecap="round"/>
+        <path d="M23 36h28M23 45h28" stroke="white" stroke-width="4.8" stroke-dasharray="5 6"/>
       </g>
     </g>
-    <g id="original">
-      <use xlink:href="#stack"/>
-      <path class="data" transform="matrix(1 .5 -1 .5 0 -68)" d="M21 21h21v21H21zM42 42h21v21H42zM63 0h21v21H63z"/>
+    <g id="stack">
+      <use xlink:href="#base" transform="scale(.83)"/>
+      <use xlink:href="#base" transform="translate(0 -19) scale(.83)"/>
+      <path d="M-85 -19L-11 18L-5 15L-79 -22ZM85 -19L11 18L5 15L79 -22Z" fill="#bec6c3"/>
     </g>
-    <g id="action">
-      <path class="wire" d="M-60 0H59l-9-5m9 5-9 5"/>
-      <path d="M-6 0L0 -3L6 0L0 3Z" fill="#ae652b" stroke="#292a27"/>
-    </g>
-    <rect id="step" width="23" height="17" rx="1"/>
-    <g id="six">
-      <use xlink:href="#step"/><use xlink:href="#step" x="27"/><use xlink:href="#step" x="54"/>
-      <use xlink:href="#step" x="81"/><use xlink:href="#step" x="108"/><use xlink:href="#step" x="135"/>
+    <g id="arrow" class="line">
+      <path d="M-49 0H49l-10-6m10 6-10 6"/>
+      <path d="M-7 0L0 -3.5L7 0L0 3.5Z" fill="#f07b32"/>
     </g>
   </defs>
-  <rect width="1120" height="532" fill="#f8f8f5"/>
-  <use xlink:href="#plus" x="26" y="26"/><use xlink:href="#plus" x="1094" y="26"/>
-  <use xlink:href="#plus" x="26" y="506"/><use xlink:href="#plus" x="1094" y="506"/>
-  <text class="mono" x="49" y="49">03 / GMS TRACE</text>
-  <text class="mono" x="1071" y="49" text-anchor="end">CLAUDE OPUS 5.5</text>
-  <!-- evidence/pacific-claude.json, one block per recorded step -->
-  <g transform="translate(49 80)">
-    <use xlink:href="#six" fill="#af692e"/>
-    <g fill="#252725">
-      <use xlink:href="#six" x="162"/><use xlink:href="#six" x="324"/><use xlink:href="#six" x="486"/>
-      <use xlink:href="#six" x="648"/><use xlink:href="#six" x="810"/>
-    </g>
-    <g fill="#fdfdfb" stroke="#292b28" stroke-width="1.3">
-      <use xlink:href="#step" x="972"/><use xlink:href="#step" x="999"/>
-    </g>
+  <rect width="1120" height="570" fill="#f8f9f6"/>
+  <use xlink:href="#plus" x="24" y="24"/><use xlink:href="#plus" x="1096" y="24"/>
+  <use xlink:href="#plus" x="24" y="546"/><use xlink:href="#plus" x="1096" y="546"/>
+  <path d="M48 34h7v15h-7Z" fill="#df671e"/>
+  <text class="mono" x="67" y="47">03 / GMS TRACE</text>
+  <text class="mono" x="1072" y="47" text-anchor="end" style="fill:#51575b">CLAUDE OPUS 5.5</text>
+  <!-- Each symbol is one step, in the order recorded in evidence/pacific-claude.json. -->
+  <rect x="48" y="78" width="159" height="34" rx="4" fill="#ae4d15"/>
+  <rect x="210" y="78" width="807" height="34" rx="4" fill="#20272d"/>
+  <rect x="1021" y="79" width="50" height="32" rx="4" fill="white" stroke="#2a3136" stroke-width="1.4"/>
+  <g transform="translate(0 95)" color="white">
+    <use xlink:href="#code" x="60"/>
+    <use xlink:href="#code" x="87"/>
+    <use xlink:href="#code" x="114"/>
+    <rect x="129" y="-15" width="24" height="30" fill="#fff2d7" rx="2"/>
+    <use xlink:href="#code" x="141" color="#9b3f0b"/>
+    <use xlink:href="#code" x="168"/>
+    <use xlink:href="#code" x="195"/>
+    <use xlink:href="#click" x="222"/>
+    <use xlink:href="#type" x="249"/>
+    <use xlink:href="#keypress" x="276"/>
+    <use xlink:href="#wait" x="303"/>
+    <use xlink:href="#screenshot" x="330"/>
+    <use xlink:href="#triple_click" x="357"/>
+    <use xlink:href="#type" x="384"/>
+    <use xlink:href="#wait" x="411"/>
+    <use xlink:href="#screenshot" x="438"/>
+    <use xlink:href="#click" x="465"/>
+    <use xlink:href="#wait" x="492"/>
+    <use xlink:href="#screenshot" x="519"/>
+    <use xlink:href="#click" x="546"/>
+    <use xlink:href="#type" x="573"/>
+    <use xlink:href="#wait" x="600"/>
+    <use xlink:href="#screenshot" x="627"/>
+    <use xlink:href="#click" x="654"/>
+    <use xlink:href="#wait" x="681"/>
+    <use xlink:href="#screenshot" x="708"/>
+    <use xlink:href="#scroll" x="735"/>
+    <use xlink:href="#wait" x="762"/>
+    <use xlink:href="#screenshot" x="789"/>
+    <use xlink:href="#click" x="816"/>
+    <use xlink:href="#wait" x="843"/>
+    <use xlink:href="#click" x="870"/>
+    <use xlink:href="#wait" x="897"/>
+    <use xlink:href="#screenshot" x="924"/>
+    <use xlink:href="#scroll" x="951"/>
+    <use xlink:href="#wait" x="978"/>
+    <use xlink:href="#screenshot" x="1005"/>
+    <use xlink:href="#reset" color="#252b30" x="1032"/>
+    <use xlink:href="#reset" color="#252b30" x="1059"/>
   </g>
-  <text x="49" y="128" class="mono" style="fill:#8f5023">01–06 CODE</text>
-  <text x="560" y="128" class="mono" text-anchor="middle">07–36 BROWSER</text>
-  <text x="1071" y="128" class="mono" text-anchor="end">37–38 RESET</text>
+  <path d="M141 119l-5 6h10Z" fill="#a74914" transform="translate(0 -6)"/>
+  <text x="48" y="141" class="mono" style="fill:#9d4311">01–06 CODE</text>
+  <text x="560" y="141" class="mono" text-anchor="middle">07–36 BROWSER</text>
+  <text x="1072" y="141" class="mono" text-anchor="end">37–38 RESET</text>
 
-  <!-- The eight-character prefixes are from the verified journal entries. -->
-  <use xlink:href="#original" x="200" y="258" color="#323431"/>
-  <use xlink:href="#stack" x="560" y="258"/>
-  <path class="data" color="#c78646" transform="matrix(1 .5 -1 .5 560 190)" d="M0 21h21v21H0zM21 63h21v21H21zM42 21h21v21H42z"/>
-  <use xlink:href="#original" x="920" y="258" color="#323431"/>
-  <use xlink:href="#action" x="380" y="241"/>
-  <use xlink:href="#action" x="740" y="241"/>
+  <!-- A job family and a work schedule. Only the two tracked collections are shown. -->
+  <use xlink:href="#stack" x="200" y="300"/>
+  <use xlink:href="#records" x="200" y="300" color="#223349"/>
+  <use xlink:href="#stack" x="560" y="300"/>
+  <path class="guide" d="M475 281v-32M549 318v-32M571 318v-32M645 281v-32"/>
+  <use xlink:href="#records" x="560" y="268" color="#bd5519"/>
+  <use xlink:href="#stack" x="920" y="300"/>
+  <use xlink:href="#records" x="920" y="300" color="#223349"/>
+  <use xlink:href="#arrow" x="380" y="271"/>
+  <use xlink:href="#arrow" x="740" y="271"/>
   <g text-anchor="middle">
-    <text x="380" y="225" class="mono">WRITE</text>
-    <text x="740" y="225" class="mono">RESTORE</text>
-    <text x="200" y="369" class="title">Baseline</text>
-    <text x="560" y="369" class="title">After edits</text>
-    <text x="920" y="369" class="title">Verified reset</text>
+    <text x="380" y="253" class="mono">WRITE</text>
+    <text x="740" y="253" class="mono">RESTORE</text>
+    <text x="200" y="409" class="title">Baseline</text>
+    <text x="560" y="409" class="title">After edits</text>
+    <text x="920" y="409" class="title">Verified reset</text>
   </g>
-  <g transform="translate(61 408)">
-    <g class="muted"><text>Job families</text><text y="31">Work schedules</text></g>
-    <g text-anchor="end"><text class="hash" x="278">0bf4e949</text><text class="hash" x="278" y="31">c9e32299</text></g>
+  <g class="hashes" transform="translate(62 449)">
+    <g class="detail"><text>Job families</text><text y="31">Work schedules</text></g>
+    <g text-anchor="end" color="#1b3048">
+      <text class="mono" x="276" y="0">0bf4e949</text>
+      <text class="mono" x="276" y="31">c9e32299</text>
+    </g>
   </g>
-  <g transform="translate(421 408)">
-    <g class="muted"><text>Job families</text><text y="31">Work schedules</text></g>
-    <g text-anchor="end" style="fill:#965626"><text class="hash" x="278" style="fill:inherit">c70d31c3</text><text class="hash" x="278" y="31" style="fill:inherit">44f31717</text></g>
+  <g class="hashes" transform="translate(422 449)">
+    <g class="detail"><text>Job families</text><text y="31">Work schedules</text></g>
+    <g text-anchor="end" color="#a54b14">
+      <text class="mono" x="276" y="0">c70d31c3</text>
+      <text class="mono" x="276" y="31">44f31717</text>
+    </g>
   </g>
-  <g transform="translate(781 408)">
-    <g class="muted"><text>Job families</text><text y="31">Work schedules</text></g>
-    <g text-anchor="end"><text class="hash" x="278">0bf4e949</text><text class="hash" x="278" y="31">c9e32299</text></g>
+  <g class="hashes" transform="translate(782 449)">
+    <g class="detail"><text>Job families</text><text y="31">Work schedules</text></g>
+    <g text-anchor="end" color="#1b3048">
+      <text class="mono" x="276" y="0">0bf4e949</text>
+      <text class="mono" x="276" y="31">c9e32299</text>
+    </g>
   </g>
-  <path d="M49 463H1071M380 354v88M740 354v88" stroke="#cccec5"/>
-  <text class="mono" x="49" y="495">COLLECTION HASHES / FIRST 8 HEX DIGITS</text>
-  <text x="1071" y="495" text-anchor="end" class="mono">84.6 S AGENT TIME  /  $0.3145 EST.</text>
+  <path d="M48 505H1072M380 393V483M740 393V483" stroke="#cdd2cf"/>
+  <text class="mono" x="48" y="538">COLLECTION HASHES / FIRST 8 HEX DIGITS</text>
+  <text x="1072" y="538" text-anchor="end" class="mono">84.6 S AGENT TIME  /  $0.3145 EST.</text>
 </svg>
