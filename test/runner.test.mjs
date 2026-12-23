@@ -14,6 +14,11 @@ process.env.GYM_DATA = dir
 after(() => rmSync(dir, { recursive: true, force: true }))
 const gym = await import('../gym.mjs')
 
+test('a provider can only run one of its own advertised model IDs', () => {
+  for (const version of ['claude-opus-5-6', 'gpt-not-found', 'constructor', ['gpt-6.2-sol'], null])
+    assert.throws(() => gym.start({ task: 'Inspect', model: 'openai', version }, {}, 'fixture'), /Unknown model/)
+})
+
 test('missed input is inert, a changed frame requires fresh consent, and Back executes once', async (t) => {
   let view = 'condition',
     count = 0,
@@ -31,6 +36,7 @@ test('missed input is inert, a changed frame requires fresh consent, and Back ex
     },
   }
   t.mock.method(agents, 'openai', async (env) => {
+    assert.equal(env.version, 'gpt-6.2-sol')
     const skipped = await env.act({ type: 'type', text: 'ignored text' })
     assert.match(skipped.error, /Typing skipped/)
     await env.code({ code: 'return missingVariable' })
@@ -39,7 +45,7 @@ test('missed input is inert, a changed frame requires fresh consent, and Back ex
     await env.act({ type: 'click', button: 'back' })
     return 'done'
   })
-  const task = { task: 'inspect', model: 'openai', code: false }
+  const task = { task: 'inspect', model: 'openai', version: 'gpt-6.2-sol', code: false }
   const id = gym.start(task, page, 'fixture', async () => ({ records: [], pages: 1, total: 5 }))
   const [r] = gym.runs
   async function until(ok) {
@@ -253,6 +259,7 @@ test(
     }
     let calls = 0
     t.mock.method(agents, 'openai', async (env) => {
+      assert.equal(env.version, 'gpt-6.1-terra')
       env.usage({ input_tokens: 1000, output_tokens: 1000 })
       if (++calls === 1) {
         assert.equal(env.task, scoped.task)
@@ -268,7 +275,7 @@ test(
       return 'Cleanup complete'
     })
     const id = gym.start(
-      scoped,
+      { ...scoped, version: 'gpt-6.1-terra' },
       page,
       'fixture',
       workday,
@@ -304,6 +311,7 @@ test(
     )
     assert.equal(run.reset.taskSteps, 1)
     assert.equal(run.result, 'Original answer')
+    assert.equal(run.reset.taskUsd, 0.006)
     assert.equal(run.meter.usd, 2 * run.reset.taskUsd)
     assert.match(run.steps.at(-1).action, /Reset · Click/)
   },

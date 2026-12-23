@@ -4,10 +4,28 @@ import { ResponsesToolRunner } from 'openai/helpers/responses-tool-runner'
 import { tool } from './workday.mjs'
 import { requireThat, GymError, size } from './browser.mjs'
 
+// Keys belong to the provider. Each run pins one of its API IDs, including cleanup.
+function provider(company, versions) {
+  const [id, name] = Object.entries(versions)[0]
+  return { company, id, name, versions }
+}
 export const models = {
-  gemini: { name: 'Gemini 4 Neon', company: 'Google', id: 'gemini-4-neon' },
-  openai: { name: 'GPT-6.3 Astra', company: 'OpenAI', id: 'gpt-6.3-astra' },
-  claude: { name: 'Claude Opus 5.5', company: 'Anthropic', id: 'claude-opus-5-5' },
+  claude: provider('Anthropic', {
+    'claude-opus-5-6': 'Claude Opus 5.6',
+    'claude-sonnet-5-6': 'Claude Sonnet 5.6',
+    'claude-opus-5-5': 'Claude Opus 5.5',
+  }),
+  openai: provider('OpenAI', {
+    'gpt-6.3-astra': 'GPT-6.3 Astra',
+    'gpt-6.2-sol': 'GPT-6.2 Sol',
+    'gpt-6.1-terra': 'GPT-6.1 Terra',
+  }),
+  gemini: provider('Google', {
+    'gemini-4-neon': 'Gemini 4 Neon',
+    'gemini-4-carbon': 'Gemini 4 Carbon',
+    'gemini-helium': 'Gemini Helium',
+    'gemini-4-hydrogen': 'Gemini 4 Hydrogen',
+  }),
 }
 export const prompt = (env) =>
   `You are a Workday administrator. Complete the user's task. You have Chrome (${size.width}x${size.height}) and JavaScript with Workday APIs (workday_code). Both can read and change the tenant. Choose how to do the task.
@@ -45,7 +63,7 @@ async function post(url, headers, body, parent) {
     if (signal.aborted || error.message !== 'fetch failed') throw error
     return send()
   })
-  if (res.status === 429 && body.model === models.gemini.id) {
+  if (res.status === 429 && Object.hasOwn(models.gemini.versions, body.model)) {
     // Translate known signals only. Never record the provider's raw response.
     const { error } = (await res.json().catch(() => ({}))) || {}
     const info = String(error?.message || '')
@@ -53,7 +71,7 @@ async function post(url, headers, body, parent) {
     const delay = parseFloat(details.find((d) => d?.retryDelay)?.retryDelay || res.headers.get('retry-after'))
     const retry = delay > 0 && delay < 86400 ? ' Retry in ' + Math.ceil(delay) + ' seconds.' : ''
     const reason = /limit:\s*0\b|zero quota/i.test(info)
-      ? 'Google reports zero quota for this request. Check Gemini Neon access and project limits.'
+      ? 'Google reports zero quota for this request. Check model access and project limits.'
       : /spend(ing)? limit|credit balance|out of credits/i.test(info)
         ? 'Google reports a spending or credit limit. Check this project’s billing settings.'
         : /per.?day|daily/i.test(info)
@@ -68,13 +86,17 @@ async function post(url, headers, body, parent) {
   if (res.status === 400) {
     const data = await res.json().catch(() => null)
     const reason = String(data?.error?.message || '')
-    if (body.model === models.gemini.id) {
+    if (Object.hasOwn(models.gemini.versions, body.model)) {
       if (/too (?:many|large|long)|exceeds?.*(?:tokens|limit|size)|context length|token count/i.test(reason))
         throw new GymError('Google rejected the request size (HTTP 400). The recorded steps are available for review.')
       if (/tool|function.call|thought.signature/i.test(reason))
         throw new GymError('Google rejected the tool history (HTTP 400).')
       throw new GymError(providerError(res.status))
     }
+    if (/data retention|zero retention/i.test(reason))
+      throw new GymError(
+        'This Claude model requires a different data retention policy. Check your Anthropic organization settings or select another model.',
+      )
     if (/credit|balance|billing|spend(?:ing)? limit|payment|purchase/i.test(reason))
       throw new GymError(
         'Anthropic reported a credit or billing limit. Check the connected account’s plan and balance.',
@@ -207,7 +229,7 @@ async function openai(env, key) {
     .run(
       client,
       {
-        model: models.openai.id,
+        model: env.version ?? models.openai.id,
         store: false,
         input: [
           {
@@ -311,7 +333,7 @@ export function gemActions(name, a) {
 async function gemini(env, key) {
   const image = () => ({ type: 'image', mime_type: 'image/png', data: png(env) })
   const body = {
-    model: models.gemini.id,
+    model: env.version ?? models.gemini.id,
     input: [
       { type: 'text', text: prompt(env) },
       ...(env.originals || []).map((p) => ({ ...image(), data: p.toString('base64') })),
@@ -422,14 +444,14 @@ async function claude(env, key) {
     ['zoom', 'hold_key', 'left_mouse_down', 'left_mouse_up', 'middle_click'].map((k) => [k, { enabled: false }]),
   )
   let cursor = { x: 0, y: 0 }
-  // Opus validates later reasoning against prior images. Keep each completed turn intact.
+  // Claude validates later reasoning against prior images. Keep each completed turn intact.
   const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
   const body = {
-    model: models.claude.id,
+    model: env.version ?? models.claude.id,
     cache_control: { type: 'ephemeral' },
-    // Messages requires an explicit maximum. Use Opus 5.5's output ceiling.
+    // Messages requires an explicit maximum. Use the supported Claude models’ output ceiling.
     max_tokens: 128000,
-    // Opus binds its history to the same tool definitions on every turn.
+    // Claude binds its history to the same tool definitions on every turn.
     tools: [
       { name: tool.name, description: tool.description, input_schema: tool.parameters },
       { type: 'computer_toolset_20260801', configs },

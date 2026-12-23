@@ -13,7 +13,7 @@ The model chooses its next action at every turn. It can read a record through th
 Use a dedicated implementation tenant with test data, a direct Workday login, and a provider API key with available credits. **Agents can save real changes.** The provider receives the task, screenshots and tool results. Keep production data out of the session.
 
 1. Type or dictate what you want changed in Workday and which settings to leave alone.
-2. Choose a model, select **Reset after run** and click **Run task**.
+2. Choose a [model](docs/setup.md#model-selection), select **Reset after run** and click **Run task**.
 3. Enter your tenant ID or login URL, sign in and connect the selected provider.
 4. Watch the browser and inspect **Code** for API requests and results. Keep the tab open through cleanup.
 5. Review the before-and-after values under **What changed**, select **Pass** or **Fail**, and save your review.

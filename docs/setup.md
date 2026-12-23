@@ -21,6 +21,18 @@ Run from the repository root after installing dependencies. The browser test nee
 | `npm run check` | TypeScript, formatting, lint, application tests, hosted session tests and Worker build |
 
 
+## Model selection
+
+One API key covers all models your account can access from that provider. Select a model below the task. To compare versions, open a replay, choose **Reuse task**, and change the model. The gym keeps each version’s steps, cost, and grade separate.
+
+| Provider | Models |
+| --- | --- |
+| [Anthropic](https://platform.claude.com/docs/en/agents-and-tools/tool-use/computer-use-tool) | Opus 5.6, Sonnet 5.6, Opus 5.5 |
+| [OpenAI](https://developers.openai.com/api/docs/models) | GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra |
+| [Google](https://ai.google.dev/gemini-api/docs/computer-use#model-versions) | Gemini Carbon, Neon, Helium, Hydrogen |
+
+The [runner](../agents.mjs) pins the selected API ID for the task and any model-assisted cleanup. If the provider rejects it, the run stops. [Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/overview) requires 30-day retention unless your organization qualifies for zero retention.
+
 ## Live runs
 
 Use a separate browser profile and a dedicated Workday account. Grant only the permissions needed for the test. External SSO and interactive MFA are unsupported. To check the connection, ask *Which theme is active in this tenant? Give me the name without changing any settings.*

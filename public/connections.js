@@ -1,8 +1,8 @@
 import { $, html, notice, busy, enter } from './dom.js'
-import { state, archive, running, api, exitSession, provision, ids } from './store.js'
+import { state, archive, running, api, exitSession, provision, providerFor } from './store.js'
 import { canSave, savedTenant, saved, remember, readDevice } from './device.js'
 import { names } from './display.js'
-import { task, stopDictation, renderComposer } from './composer.js'
+import { task, stopDictation, renderComposer, modelOptions } from './composer.js'
 import { liveView } from './player.js'
 
 const dialog = $('connections')
@@ -21,8 +21,6 @@ export function connections(run = false, replaceKey = false) {
   $('taskSummary').textContent = $('taskSummaryBox').querySelector('p').textContent = $('task').value.trim()
   $('wdTenant').value = state.tenant || savedTenant() || ''
   $('remember').checked = false
-  $('hostModel').replaceChildren(...ids().map((id) => new Option(state.models[id].name, id)))
-  $('hostModel').value = task.model
   $('archiveHint').hidden = archive
   dialog.showModal()
   updateConnections()
@@ -31,7 +29,10 @@ export function connections(run = false, replaceKey = false) {
 export function updateConnections() {
   const locked = !!running() || busy || state.workday === 'Opening'
   for (const el of panel.querySelectorAll('input,button,select')) el.disabled = locked
-  const who = $('hostModel').value
+  const version = stage ? $('hostModel').value : task.version
+  html($('hostModel'), modelOptions())
+  $('hostModel').value = version
+  const who = providerFor(version)
   const { company } = state.models[who]
   const ready = state.workday === 'Ready'
   const hasKey = state.connected.includes(who)
@@ -67,17 +68,21 @@ export function updateConnections() {
   $('tenantAddress').textContent = 'Workday GMS · ' + state.tenant
   $('hostKeyLabel').hidden = !needsKey
   $('hostKeyLabel').querySelector('span').textContent = company + ' API key'
+  $('removeKey').title = 'Remove the shared key for all ' + company + ' models'
   $('keySaved').hidden = needsKey
   $('oauthButton').textContent = state.oauth ? 'Disconnect token' : 'Connect token'
   $('oauthToken').parentElement.hidden = !!state.oauth
-  $('keySaved').querySelector('small').textContent = saved.has(who)
-    ? 'Key saved on this device'
-    : 'Key for this session'
+  $('keySaved').querySelector('small').textContent =
+    company + (saved.has(who) ? ' key saved on this device' : ' key for this session')
   $('rememberRow').hidden = restoring || !canSave() || !(stage === 'signIn' || (stage === 'model' && needsKey))
   $('forgetDevice').hidden = restoring || !saved.size
   $('done').hidden = !fromTask && stage === 'model' && !needsKey
   $('providerTerms').textContent =
-    company + ' receives your task, screenshots and any code results. Long runs can be expensive.'
+    company +
+    ' receives your task, screenshots and code results. Long runs can be expensive.' +
+    (version === 'claude-opus-5-6'
+      ? ' Opus 5.6 requires 30-day retention unless your organization qualifies for zero retention.'
+      : '')
   $('hostEnd').hidden = restoring || !state.expires
   if (restoring) $('hostStatus').textContent = 'Using the saved connection on this device…'
   if (!busy)
@@ -132,8 +137,10 @@ export async function submit(id, scope, input) {
 }
 
 export async function connect({ refresh, show, launch, schedulePoll }, auto = false) {
-  const who = $('hostModel').value
+  const version = $('hostModel').value
+  const who = providerFor(version)
   const thenRun = fromTask
+  if (!who) return notice('Select an available model.')
   let target = state.tenant
   updateConnections()
   async function prepare() {
@@ -196,6 +203,7 @@ export async function connect({ refresh, show, launch, schedulePoll }, auto = fa
   dialog.close()
   if (thenRun) {
     task.model = who
+    task.version = version
     renderComposer()
     return launch(false, target)
   }
@@ -214,7 +222,7 @@ export async function forgetDevice(b) {
 }
 
 export async function removeKey(refresh) {
-  const model = $('hostModel').value
+  const model = providerFor($('hostModel').value)
   if (state.connected.includes(model)) await api('key', { model, key: '' })
   await remember(model)
   await refresh()

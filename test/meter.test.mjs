@@ -10,6 +10,33 @@ function cost(model, usage, n) {
   return r
 }
 
+test('all advertised models are priced and the selected version determines the estimate', () => {
+  const rates = {
+    'claude-opus-5-6': 24,
+    'claude-opus-5-5': 24,
+    'claude-sonnet-5-6': 12,
+    'gpt-6.3-astra': 48,
+    'gpt-6.2-sol': 12,
+    'gpt-6.1-terra': 6,
+    'gemini-4-neon': 18,
+    'gemini-4-carbon': 24,
+    'gemini-4-hydrogen': 9,
+    'gemini-helium': 9,
+  }
+  for (const [model, info] of Object.entries(models)) {
+    for (const version of Object.keys(info.versions)) {
+      const r = { model, version }
+      recordUsage(r, { input_tokens: 100000, output_tokens: 100000 })
+      assert.equal(r.meter.usd, rates[version] / 10, version)
+      delete rates[version]
+    }
+  }
+  assert.deepEqual(rates, {})
+  const sol = { model: 'openai', version: 'gpt-6.2-sol' }
+  recordUsage(sol, { input_tokens: 272001, output_tokens: 100 })
+  assert.deepEqual(sol.meter.usage[0].rates, [4, 15, 0.2, 5, 10])
+})
+
 test('Claude bills distinct input, cache reads and both cache write durations', () => {
   const r = cost(
     'claude',

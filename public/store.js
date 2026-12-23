@@ -28,6 +28,12 @@ export function select(id) {
   selected = id
 }
 export const ids = () => Object.keys(state.models)
+// Older sessions advertise just one version per provider.
+export function versions(model) {
+  const info = state.models[model]
+  return info.versions ?? { [info.id]: info.name }
+}
+export const providerFor = (version) => ids().find((model) => Object.hasOwn(versions(model), version))
 export const current = () => findRun(selected)
 export const findRun = (id) => state?.runs.find((r) => r.id === id)
 export const running = () => state?.runs.find((r) => !r.end)

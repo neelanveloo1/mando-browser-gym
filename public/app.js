@@ -2,7 +2,7 @@
 import { $, html, icon, notice, setBusy, busy } from './dom.js'
 import { state, current, findRun, running, ids, api, known, select, loadState, removeRun } from './store.js'
 import { workspace, needsReview } from './runs.js'
-import { badges, status, names, stateText, count } from './display.js'
+import { badges, status, label, stateText, count } from './display.js'
 import { costs, openLedger } from './ledger.js'
 import * as library from './library.js'
 import * as composer from './composer.js'
@@ -29,8 +29,14 @@ async function refresh() {
   const first = await loadState()
   if (first === undefined) return
   $('loading').hidden = true
-  $('offline').hidden = !state.ending
-  if (state.ending) $('offline').textContent = state.ending
+  const warning =
+    state.ending ||
+    (state.expires &&
+      state.runnerVersion !== 12 &&
+      !running() &&
+      'This session uses an older runner. End it in Connections to use the new models. Saved runs and keys stay on this device.')
+  $('offline').hidden = !warning
+  if (warning) $('offline').textContent = warning
   if (!first) {
     if (state.workday === 'Ready' && !location.hash && !$('lobby').hidden && $('task').value.trim())
       history.replaceState(null, '', '#new')
@@ -40,6 +46,7 @@ async function refresh() {
     task.model = state.connected[0] || ids().find((id) => saved.has(id)) || task.model
   const setup = /^#connect(?:\/(gemini|openai|claude))?$/.exec(location.hash)
   if (setup?.[1]) task.model = setup[1]
+  task.version = state.models[task.model].id
   if (setup) history.replaceState(null, '', location.pathname)
   restoreRoute(!setup && !location.hash && running()?.id)
   if (setup) connections()
@@ -93,8 +100,7 @@ function render() {
   $('cancelTask').hidden = !composing
   $('detail').hidden = !r
   $('active').hidden = !live || live === r || !r
-  if (live)
-    html($('active'), icon('circle-play') + '<span>' + badges[status(live)] + ' · ' + names[live.model] + '</span>')
+  if (live) html($('active'), icon('circle-play') + '<span>' + badges[status(live)] + ' · ' + label(live) + '</span>')
   $('settings').hidden = state.enabled === false && !state.expires && !saved.size
   $('costs').hidden = !state.expires && !state.runs.length
   $('sessionClock').hidden = !state.expires
@@ -124,6 +130,8 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     return notice('Type or dictate a task first.')
   }
   if (state.expires && Date.now() >= state.expires) await refresh()
+  if (state.expires && state.runnerVersion !== 12)
+    return notice('End the older browser in Connections and start a new session to run this task.')
   if (!composer.readyToRun()) await readDevice()
   if (tenant && tenant !== (state.tenant || savedTenant())) {
     render()
@@ -135,7 +143,7 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     if ($('connections').open && canResume()) await connect(flow, true)
     return
   }
-  const { model, sourceTenant } = task
+  const { model, version, sourceTenant } = task
   const scope = $('resetScope').value
   if (scope && !state.autoReset)
     return notice('End the older browser in Connections and start a new session to use reset.')
@@ -157,9 +165,7 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     $('baseline').showModal()
     return liveView()
   }
-  if (state.runnerVersion !== 11)
-    return notice('End the older browser in Connections and start a new session to run this task.')
-  const { id } = await api('start', { task: text, model, scope, baseline, tenant, apiWrites: true })
+  const { id } = await api('start', { task: text, model, version, scope, baseline, tenant, apiWrites: true })
   $('baseline').close()
   composer.clearTask()
   await refresh()

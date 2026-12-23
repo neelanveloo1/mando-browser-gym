@@ -30,10 +30,15 @@ export function decide(id, token, stop, decline = false) {
   requireThat(!decline || active.r.pending.canSkip, 'This action cannot be skipped.')
   active.resume(!decline)
 }
-export function start({ task, model, baseline, scope = '' }, page, key, workday, checkpoint, freshHome) {
+export function start({ task, model, version, baseline, scope = '' }, page, key, workday, checkpoint, freshHome) {
   requireThat(!active, 'A run is already in progress.')
   requireThat(typeof task === 'string' && task.trim() && task.length <= 2000, 'Enter a task.')
   requireThat(typeof model === 'string' && Object.hasOwn(agents, model) && key, 'Connect the selected provider first.')
+  if (version === undefined) version = models[model].id
+  requireThat(
+    typeof version === 'string' && Object.hasOwn(models[model].versions, version),
+    'Unknown model for the selected provider.',
+  )
   requireThat(page, 'Connect Workday first.')
   requireThat(scope === '' || scope === 'auto', 'Refresh the gym to use automatic reset.')
   if (scope) requireThat(workday && checkpoint && freshHome, 'Reconnect to Workday to verify a reset.')
@@ -45,7 +50,7 @@ export function start({ task, model, baseline, scope = '' }, page, key, workday,
     task: task.trim(),
     model,
     tenant,
-    version: models[model].id,
+    version,
     runnerSHA256: process.env.GYM_RUNNER_SHA256,
     oauth: !!workday?.hasOAuth?.(),
     baseline: !!baseline,
@@ -399,6 +404,7 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
   }
   async function runAgent() {
     env = {
+      version: r.version,
       reset: !!comparison,
       code: executeCode,
       usage: (usage) => recordUsage(r, usage),

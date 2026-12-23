@@ -36,7 +36,7 @@ globalThis.fetch = async (url, init) => {
   const hash=new URL(url).hostname.split('.')[0]
   assert(launches.has(hash))
   if(url.endsWith('.png'))return new Response(null,{status:404})
-  if(url.includes('/start'))return Response.json({compatible:url.endsWith('/start/11')})
+  if(url.includes('/start'))return Response.json({compatible:url.endsWith('/start/12')})
   if (url.endsWith('/signin') || url.endsWith('/key')) {
     const value = JSON.parse(init.body)
     assert(!init.headers.Cookie && !value.sealed && !value.remember)

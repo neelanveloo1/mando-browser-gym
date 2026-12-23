@@ -1,7 +1,7 @@
 import { $, html, icon, logo, esc } from './dom.js'
 import { needsReview } from './runs.js'
 import { archive, findRun, recordingProblem, running, state } from './store.js'
-import { badge, count, names, namespace, stat, time } from './display.js'
+import { badge, count, label, modelName, names, namespace, stat, time } from './display.js'
 import { charge } from './ledger.js'
 import { savedTenant } from './device.js'
 
@@ -17,7 +17,7 @@ function row(r) {
     : ''
   return `<div class="attemptRow"><button class="openRun" name="openRun" value="${r.id}" title="${esc(r.task)}">
       <span class="rowTask"><b>${esc(r.task)}</b><small>${esc(meta)}</small></span>
-      <span class="rowModel">${logo(r.model)}${names[r.model]}</span>
+      <span class="rowModel">${logo(r.model)}${label(r)}</span>
       <span class="rowSteps">${count(r.reset?.taskSteps ?? r.steps.length, 'step')}<small>${stat(r)}</small></span>
       <span class="rowCost">${esc(charge(r))}</span>
       ${badge(r)}${icon('chevron-right')}</button>${remove}</div>`
@@ -52,12 +52,26 @@ export function renderLibrary() {
   })
   html($('runFilters'), filters.join(''))
   const query = $('findTask').value.trim().toLowerCase()
-  const who = $('findModel').value
+  const filter = $('findModel')
+  const selected = filter.value
+  const versions = new Map(attempts.filter((r) => r.version).map((r) => [r.version, modelName(r)]))
+  html(
+    filter,
+    '<option value="">All models</option>' +
+      Object.entries(names)
+        .map(([id, name]) => `<option value="${id}">All ${name}</option>`)
+        .join('') +
+      [...versions].map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join(''),
+  )
+  filter.value = selected
+  if (filter.selectedIndex < 0) filter.value = ''
+  const who = filter.value
   const visible = attempts.filter(
     (r) =>
       matching(r, gradeFilter) &&
-      (!who || r.model === who) &&
-      (!query || [r.task, namespace(r), names[r.model], r.version].join(' ').toLowerCase().includes(query)),
+      (!who || r.model === who || r.version === who) &&
+      (!query ||
+        [r.task, namespace(r), names[r.model], modelName(r), r.version].join(' ').toLowerCase().includes(query)),
   )
   $('storageNote').textContent = recordingProblem
     ? 'Storage unavailable or full. Some screens may be missing.'
@@ -89,7 +103,7 @@ export function clearFilters(render = true) {
 }
 export function confirmRemoval(id) {
   const run = findRun(id)
-  $('deleteTask').textContent = names[run.model] + ' · ' + time(run) + ' · ' + count(run.steps.length, 'step')
+  $('deleteTask').textContent = modelName(run) + ' · ' + time(run) + ' · ' + count(run.steps.length, 'step')
   $('deleteRun').value = id
   $('deleteDialog').showModal()
 }

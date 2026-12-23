@@ -415,7 +415,7 @@ async function route(req, env) {
     }
   }
   // Old runners must reject new starts, even if a visitor bypasses the UI version check.
-  const res = await fetch(session.endpoint + (path === '/start' ? '/start/11' : path), {
+  const res = await fetch(session.endpoint + (path === '/start' ? '/start/12' : path), {
     method: req.method,
     redirect: 'manual',
     headers: { Authorization: 'Bearer ' + id, 'Content-Type': 'application/json' },

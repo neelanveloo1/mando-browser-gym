@@ -46,7 +46,21 @@ function costs() {
     const rs = runs.filter((r) => r.model === id && !isCodex(r))
     const prior = checks.filter((r) => r.model === id)
     const amount = totalFor([...api.filter((r) => r.model === id), ...prior])
-    return `<div class="bar"><b>${logo(id)} ${names[id]}</b><small>${count(rs.length, 'attempt')}</small><span>${esc(amount)}</span></div>`
+    const variants = new Set(rs.map((r) => r.version))
+    const detail =
+      variants.size < 2
+        ? ''
+        : [...variants]
+            .map((version) => {
+              const group = rs.filter((r) => r.version === version)
+              const cost = totalFor(group.filter((r) => !settlement(r)))
+              return `<div class="bar subtotal"><span>${label(group[0])}</span><small>${count(group.length, 'attempt')}</small><span>${esc(cost)}</span></div>`
+            })
+            .join('')
+    return (
+      `<div class="bar"><b>${logo(id)} ${names[id]}</b><small>${count(rs.length, 'attempt')}</small><span>${esc(amount)}</span></div>` +
+      detail
+    )
   })
   const missing = api.filter((r) => !priced(r)).length
   const detail = []

@@ -1,11 +1,23 @@
 import { $, esc, html, icon, logo, notice } from './dom.js'
-import { state, ids, running } from './store.js'
+import { state, ids, running, providerFor, versions } from './store.js'
 import { saved, savedTenant } from './device.js'
 
-export const task = { model: 'claude', sourceTenant: '' }
+export const task = { model: 'claude', version: '', sourceTenant: '' }
+
+export function modelOptions() {
+  return ids()
+    .map((id) => {
+      const key = state.connected.includes(id) ? 'Connected' : saved.has(id) ? 'Key saved' : 'Connect key'
+      const options = Object.entries(versions(id)).map(
+        ([version, name]) => `<option value="${esc(version)}">${esc(name)}</option>`,
+      )
+      return `<optgroup label="${esc(state.models[id].company)} · ${key}">${options.join('')}</optgroup>`
+    })
+    .join('')
+}
 let recording
 export function renderComposer() {
-  const { model } = task
+  const { model, version } = task
   const ready = state.workday === 'Ready'
   const tenant = ready ? state.tenant : savedTenant() || 'Workday GMS'
   html($('tenant'), `<span class="dot ${ready ? 'on' : ''}"></span><span>${esc(tenant)}</span>`)
@@ -13,15 +25,9 @@ export function renderComposer() {
     state.enabled === false
       ? state.paused || 'Live sessions are offline. Your saved runs are still available.'
       : 'Watch Claude, GPT, or Gemini configure your tenant. Replay clicks and API calls, then compare costs.'
-  const down = icon('chevron-down')
-  html($('modelChoice'), logo(model) + '<span>' + esc(state.models[model].name) + '</span>' + down)
-  const options = ids().map((id) => {
-    const { company, name } = state.models[id]
-    const key = state.connected.includes(id) ? 'Key set' : saved.has(id) ? 'Key saved' : 'Connect key'
-    return `<option value="${id}">${esc(name)} · ${esc(company)} · ${key}</option>`
-  })
-  html($('models'), options.join(''))
-  $('models').value = model
+  html($('modelChoice'), logo(model) + '<span>' + esc(versions(model)[version]) + '</span>' + icon('chevron-down'))
+  html($('models'), modelOptions())
+  $('models').value = version
   $('run').querySelector('span').textContent = running() ? 'View run' : 'Run task'
 }
 
@@ -88,12 +94,16 @@ export function reuse(r, who) {
   $('task').scrollTop = 0
   task.sourceTenant = r.tenant || ''
   task.model = who
+  task.version = who === r.model && providerFor(r.version) === who ? r.version : state.models[who].id
+  if (who === r.model && r.version && task.version !== r.version)
+    notice('The recorded model is unavailable. Check the model before running.')
 }
 export function readyToRun() {
   return !!state.expires && state.connected.includes(task.model) && state.workday === 'Ready'
 }
 $('models').onchange = () => {
-  task.model = $('models').value
+  task.version = $('models').value
+  task.model = providerFor(task.version)
   renderComposer()
 }
 export { dictate, stopDictation }

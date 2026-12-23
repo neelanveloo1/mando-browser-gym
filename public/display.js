@@ -1,12 +1,15 @@
 import { clickCount, isCodex, unscored, timing } from './runs.js'
-import { current, state } from './store.js'
+import { current, state, versions } from './store.js'
 import { esc } from './dom.js'
 
 const names = { gemini: 'Gemini', openai: 'OpenAI', claude: 'Claude' }
+export function modelName({ model, version }) {
+  if (!version) return names[model]
+  const choices = versions(model)
+  return Object.hasOwn(choices, version) ? choices[version] : version
+}
 function label(r) {
-  const info = state.models[r.model]
-  const title = r.version && r.version !== info.id ? r.version : info.name
-  return esc(title + (isCodex(r) ? ' · Codex' : ''))
+  return esc(modelName(r) + (isCodex(r) ? ' · Codex' : ''))
 }
 function namespace(r) {
   const tenant = (r.tenant ? 'GMS · ' + r.tenant : 'Workday GMS') + (r.failureKind ? ' · ' + badges[r.failureKind] : '')

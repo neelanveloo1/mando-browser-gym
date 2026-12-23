@@ -1,6 +1,13 @@
-// Estimated USD per million tokens, 2026-12-15.
+// Estimated USD per million tokens, 2026-12-23.
 // Columns: fresh input, output, cache read, short write, long write.
 const prices = {
+  'claude-opus-5-6': [4, 20, 0.2, 5, 8],
+  'claude-sonnet-5-6': [2, 10, 0.1, 2.5, 4],
+  'gemini-4-carbon': [4, 20, 0.2, 0, 0],
+  'gemini-helium': [1.5, 7.5, 0.075, 0, 0],
+  'gemini-4-hydrogen': [1.5, 7.5, 0.075, 0, 0],
+  'gpt-6.2-sol': [2, 10, 0.1, 2.5, 5],
+  'gpt-6.1-terra': [1, 5, 0.05, 1.25, 2.5],
   'claude-opus-5-5': [4, 20, 0.2, 5, 8],
   'gemini-4-neon': [3, 15, 0.15, 0, 0],
   'gpt-6.3-astra': [8, 40, 0.4, 10, 20],
@@ -26,7 +33,8 @@ export function recordUsage(run, usage) {
     if (!valid(u.total_tokens) || u.total_tokens >= input + output + thoughts) output += thoughts
   }
   const tokens = [fresh, output, cached, writes - long, long]
-  const rates = run.version === 'gpt-6.3-astra' && input > 272000 ? [16, 60, 0.8, 20, 40] : prices[run.version]
+  let rates = Object.hasOwn(prices, run.version) && prices[run.version]
+  if (rates && run.model === 'openai' && input > 272000) rates = rates.map((rate, i) => rate * (i === 1 ? 1.5 : 2))
   if (!rates || !valid(input) || !tokens.every(valid)) {
     m.usage.push({ phase, missing: true })
     m.missing++

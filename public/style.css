@@ -149,7 +149,7 @@ textarea::placeholder,input::placeholder{color:#767d80;opacity:1}
 #prompt.expanded{-webkit-line-clamp:unset}
 #expand{min-height:23px;font-size:12px;color:var(--rust);margin-top:4px}
 .toolbar{margin:19px 0 14px;gap:14px;flex-wrap:wrap}
-#tabs{gap:4px}
+#tabs{gap:4px;flex-wrap:wrap;min-width:0}
 #tabs button{height:var(--action);border-color:transparent;background:none;color:var(--muted)}
 #tabs button[aria-pressed=true]{background:white;border-color:var(--line);box-shadow:var(--soft);color:var(--ink)}
 #tabs button:hover{background:white}
@@ -298,6 +298,8 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:var(--
 #totals .bar small{text-align:center}
 #totals b{display:flex;align-items:center;gap:9px}
 #totals span{text-align:right}
+#totals .subtotal{padding:3px 0;font-size:12px;color:var(--muted)}
+#totals .subtotal span:first-child{text-align:left;font-family:inherit;overflow-wrap:anywhere}
 #sources{color:var(--muted);font-size:12px;margin:9px 0 0}
 #sources summary{cursor:pointer;color:var(--rust);font-weight:500;transition:color .16s}
 #sources summary:hover{color:var(--ink)}
@@ -362,8 +364,8 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:var(--
  .trail small{flex:0 0 100%;order:3;white-space:normal;overflow-wrap:anywhere}
  #prompt{font-size:20px;line-height:1.35}
  .toolbar{margin:14px 0 10px}
- #tabs{width:100%;justify-content:flex-start;overflow-x:auto;scrollbar-width:none}
- #tabs button{min-width:max-content}
+ #tabs{width:100%;justify-content:flex-start}
+ #tabs button span{overflow:hidden;text-overflow:ellipsis}
  #tabs .logo{width:15px;height:15px}
  .tools{width:100%;justify-content:flex-end;flex-wrap:wrap}
  .tools #attempt{flex:1;min-width:190px}
@@ -484,8 +486,8 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:var(--
 .search{display:flex;position:relative;align-items:center}
 .search img{position:absolute;width:16px;left:11px;opacity:.55;pointer-events:none}
 #findTask{width:220px;padding:0 11px 0 35px}
-#findModel{flex:none}
-#runList{--cols:minmax(190px,1fr) 104px 125px 120px 121px 18px}
+#findModel{flex:none;max-width:55%}
+#runList{--cols:minmax(190px,1fr) 164px 125px 120px 121px 18px}
 #runList:has(.forget) .runColumns{margin-right:40px}
 .runColumns,.openRun{display:grid;grid-template-columns:var(--cols);gap:14px;align-items:center;justify-items:start;text-align:left;padding:10px 12px}
 .attemptRow{display:flex;align-items:center;border-top:1px solid var(--line);transition:background-color .17s}
@@ -499,7 +501,7 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:var(--
 .rowTask b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:14px;line-height:1.45;font-weight:520;overflow-wrap:anywhere}
 .rowTask small,.rowSteps small{margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rowModel,.rowSteps,.rowCost{font-weight:450;font-variant-numeric:tabular-nums;font-size:12px}
-.rowModel{display:flex;align-items:center;gap:7px}
+.rowModel{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}
 .rowModel .logo{width:16px;height:16px}
 .forget{opacity:.48;width:32px;margin-right:8px}
 .forget:hover,.forget:focus-visible{opacity:1;background:#f9eae7}
@@ -515,7 +517,7 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:var(--
 .blankSlate p{font-size:14px;color:var(--muted);margin-top:6px}
 .blankSlate .link{margin-top:6px;color:var(--rust)}
 @media(max-width:950px){
- #runList{--cols:minmax(156px,1fr) 84px 82px 100px 110px 14px}
+ #runList{--cols:minmax(145px,1fr) 142px 82px 100px 110px 14px}
  .openRun,.runColumns{gap:8px}
  .rowSteps small{display:none}
  #sessionClock,nav:has(#active:not([hidden])) .mono{display:none}
@@ -546,6 +548,7 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:var(--
  .openRun .badge{font-size:11px}
  .libraryFoot small{width:100%}
  #findTask,#findModel{font-size:16px;height:var(--action)}
+ #findModel{field-sizing:content;max-width:60%}
 }
 @media(max-width:490px){
  .tools #attempt{flex-basis:100%}
@@ -555,14 +558,17 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:var(--
  .transport{flex-wrap:wrap;justify-content:space-between;gap:0;padding:6px 9px}
  .transport #seek{flex:0 0 100%;order:-1;margin-inline:0;width:100%}
  .transport .icon{width:38px;height:38px}
- .openRun{grid-template-columns:auto 1fr auto;gap:8px 10px}
- .rowCost{grid-column:1/3;grid-row:3}
- .openRun .badge{grid-column:3;grid-row:2/4}
+ .openRun{grid-template-columns:minmax(0,1fr) auto;gap:7px 10px}
+ .rowSteps{grid-row:3;grid-column:1}
+ .rowCost{grid-row:3;grid-column:2;justify-self:end}
+ .openRun .badge{grid-column:2;grid-row:2;justify-self:end}
  .attemptRow{align-items:flex-start}
  .forget{margin-top:10px}
  #tabs button{font-size:11.5px;gap:5px}
 }
 @media(max-width:370px){
+ .libraryTools .row{display:grid;grid-template-columns:minmax(0,1fr)}
+ #findModel{max-width:100%;width:100%}
  #past img{display:none}
  nav>.row #past{padding-inline:5px}
 }

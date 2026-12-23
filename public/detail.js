@@ -33,16 +33,17 @@ function fitPrompt() {
 window.addEventListener('resize', fitPrompt)
 
 function renderTabs(r, attempts) {
-  const tabs = ids()
-    .map((id) => {
-      const t = id === r.model ? r : attempts.find((t) => t.model === id)
-      if (!t)
-        return `<button class="vacant" name="retry" value="${id}" title="Try with ${label({ model: id })}">${logo(id)}${names[id]}${icon('plus')}</button>`
-      return `<button name="openRun" value="${t.id}" title="${label(t)} · ${badges[status(t)]}" aria-pressed="${t.id === r.id}">${logo(id)}<span>${names[id]}</span>${badge(t)}</button>`
+  const tabs = ids().flatMap((id) => {
+    const runs = attempts.filter((t) => t.model === id)
+    if (!runs.length)
+      return `<button name="retry" value="${id}" title="Try with ${esc(state.models[id].name)}">${logo(id)}${names[id]}${icon('plus')}</button>`
+    return [...new Set(runs.map((t) => t.version))].map((version) => {
+      const t = id === r.model && version === r.version ? r : runs.find((t) => t.version === version)
+      return `<button name="openRun" value="${t.id}" title="${label(t)} · ${badges[status(t)]}" aria-pressed="${t.id === r.id}">${logo(id)}<span>${label(t)}</span>${badge(t)}</button>`
     })
-    .join('')
-  html($('tabs'), tabs)
-  const prev = attempts.filter((t) => t.model === r.model)
+  })
+  html($('tabs'), tabs.join(''))
+  const prev = attempts.filter((t) => t.model === r.model && t.version === r.version)
   $('attempt').hidden = prev.length < 2
   const options = prev.map((t, i) => {
     const when = t.id === r.id ? '' : ' · ' + time(t)

@@ -148,9 +148,21 @@ test(
     }
     await page.selectOption('#resetScope', '')
     await page.fill('#task', 'Change the tenant branding to blue')
-    await page.selectOption('#models', 'claude')
+    assert.equal(await page.locator('#models option').count(), 10)
+    for (const version of [
+      'gemini-4-carbon',
+      'gemini-helium',
+      'gemini-4-hydrogen',
+      'gpt-6.2-sol',
+      'gpt-6.1-terra',
+      'claude-opus-5-6',
+    ]) {
+      await page.selectOption('#models', version)
+      assert.equal(await page.innerText('#modelChoice'), await page.locator('#models option:checked').innerText())
+    }
     await page.click('#run')
     await page.locator('#hostStatus').filter({ hasText: 'Local Chromium' }).waitFor()
+    assert.equal(await page.inputValue('#hostModel'), 'claude-opus-5-6')
     await page.fill('#wdTenant', 'fixture')
     await page.click('#continue')
     await page.fill('#wdUser', 'fixture')
@@ -195,11 +207,20 @@ test(
 
     // Both remembered credentials should work in a fresh runner without another form.
     await page.click('#retry')
+    assert.equal(await page.inputValue('#models'), 'claude-opus-5-6')
+    await page.selectOption('#models', 'claude-sonnet-5-6')
     await page.click('#run')
     await page.waitForURL((u) => u.hash.startsWith('#run/') && u.href !== first)
     await page.click('#decline')
     await page.waitForSelector('#reports:visible')
     assert.match(await page.innerText('#reports'), /Verified blue after reload/)
+    assert.match(await page.innerText('#runCost'), /0\.09/)
+    assert.match(await page.innerText('#tabs'), /Sonnet 5.6/)
+    assert.match(await page.innerText('#tabs'), /Opus 5.6/)
+    assert(await page.isHidden('#attempt'))
+    await page.click('#costs')
+    assert.equal(await page.locator('#totals .subtotal').count(), 2)
+    await page.click('#closeLedger')
     await page.click('#fail')
     await page.selectOption('#wrong', '2')
     await page.click('#save')
@@ -207,6 +228,10 @@ test(
     await page.click('#back')
     await page.waitForSelector('.openRun')
     assert.equal(await page.locator('.openRun').count(), 2)
+    await page.selectOption('#findModel', 'claude-sonnet-5-6')
+    assert.equal(await page.locator('.openRun').count(), 1)
+    assert.match(await page.innerText('.rowModel'), /Sonnet 5.6/)
+    await page.selectOption('#findModel', '')
     await page.locator('.forget').first().click()
     await page.click('#deleteRun')
     await page.waitForSelector('#deleteDialog', { state: 'hidden' })
@@ -265,15 +290,16 @@ test(
     assert(Number(lastTask) < Number(await tab.getAttribute('#seek', 'max')))
     await tab.click('#retry')
     await tab.click('#settings')
-    await tab.selectOption('#hostModel', 'openai')
+    await tab.selectOption('#hostModel', 'gpt-6.2-sol')
     await tab.fill('#hostKey', 'fixture-key-openai')
     await tab.click('#continue')
     await tab.waitForSelector('#connections', { state: 'hidden' })
-    assert.equal(await tab.inputValue('#models'), 'claude')
+    assert.equal(await tab.inputValue('#models'), 'claude-opus-5-6')
     const sent = tab.waitForRequest('**/start')
     await tab.route('**/start', (route) => route.fulfill({ json: { error: 'Intercepted' } }))
     await tab.click('#run')
     assert.equal((await sent).postDataJSON().model, 'claude')
+    assert.equal((await sent).postDataJSON().version, 'claude-opus-5-6')
     const oldState = page.waitForResponse((res) => new URL(res.url()).pathname === '/state')
     await page.reload()
     const legacy = await (await oldState).json()
@@ -288,6 +314,7 @@ test(
     const download = tab.waitForEvent('download')
     await tab.click('#downloadTrace')
     const packet = JSON.parse(await readFile(await (await download).path(), 'utf8'))
+    assert.equal(packet.version, 'claude-opus-5-6')
     assert.equal(packet.format, 'config-gym/1')
     assert.equal(packet.runnerSHA256, runnerSource(process.cwd(), true).sha256)
     assert.equal(packet.oauth, false)
@@ -308,7 +335,7 @@ test(
     // Human-only review with saved changes still shows exact readback, without any AI calls for grading.
     await tab.unroute('**/start')
     await tab.click('#newTask')
-    await tab.selectOption('#models', 'claude')
+    await tab.selectOption('#models', 'claude-opus-5-6')
     // Lose one screen, then end the VM. The final receipt and grade must still be on disk.
     await tab.route('**/*-0.png', (route) => route.fulfill({ status: 404 }))
     await tab.fill('#task', 'Rename Orientation to Onboarding')
