@@ -69,13 +69,15 @@
     <button id="activeRun" name="active" hidden></button>
     <div class="bar libraryTools" id="libraryTools">
       <div class="switch" id="runFilters" aria-label="Filter runs"></div>
-      <div class="row"><label class="search"><img src="/icons/search.svg" alt=""><input type="search" id="findTask" aria-label="Search tasks and tenants" placeholder="Search"></label>
+      <div class="row"><label class="search"><img src="/icons/search.svg" alt=""><input type="search" id="findTask" aria-label="Search tasks, tenants, models and review notes" placeholder="Search"></label>
         <select id="findModel" aria-label="Filter by model"></select>
       </div>
     </div>
     <div id="runList" aria-label="Recorded attempts"></div>
     <div class="bar libraryFoot">
-      <small id="storageNote">Replays and grades stay in this browser profile. Clearing site data removes them.</small>
+      <small id="storageNote"></small>
+      <div class="row"><button id="importRuns" class="link" hidden>Import older runs</button>
+        <a id="signOut" target="_top" href="/signout-with-chatgpt?return_to=%2F" hidden>Sign out</a></div>
     </div>
   </section>
   <section id="detail" hidden>
@@ -129,9 +131,20 @@
     </div>
   </section>
 </main>
+<dialog id="signInDialog" aria-labelledby="authTitle">
+  <h2 id="authTitle">Save your runs privately</h2>
+  <p>Sign in with ChatGPT to run tasks and open your history on any device. Replays include Workday screens, code, results, costs and your grades. Use test data only.</p>
+  <div class="bar actions"><button name="close">Cancel</button><a id="signIn" class="auth" target="_top" href="/signin-with-chatgpt?return_to=%2F">Sign in with ChatGPT</a></div>
+</dialog>
+<dialog id="importDialog" aria-labelledby="importTitle">
+  <h2 id="importTitle">Import older runs</h2>
+  <p id="importInfo"></p>
+  <p>Only import if all recordings in this browser are yours. This moves the tasks, screenshots, code, results and grades to your private history. Each local copy is removed once it’s saved.</p>
+  <div class="bar actions"><button name="close">Cancel</button><button class="primary" id="confirmImport">Import runs</button></div>
+</dialog>
 <dialog id="deleteDialog" aria-labelledby="deleteTitle">
   <h2 id="deleteTitle">Delete this replay?</h2>
-  <p id="deleteTask"></p><small>This removes the replay, cost, and grade from this browser. It won’t undo changes in Workday or reverse any charges.</small>
+  <p id="deleteTask"></p><small>This removes the replay, cost, and grade <span id="deleteScope">from this browser</span>. It won’t undo changes in Workday or reverse any charges.</small>
   <div class="bar actions"><button id="keepRun" name="close">Cancel</button><button id="deleteRun" class="primary">Delete replay</button></div>
 </dialog>
 <dialog id="ledger" aria-labelledby="costTitle">

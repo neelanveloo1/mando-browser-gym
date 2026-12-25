@@ -14,7 +14,7 @@ Use a dedicated implementation tenant with test data, a direct Workday login, an
 
 1. Type or dictate what you want changed in Workday and which settings to leave alone.
 2. Choose a [model](docs/setup.md#model-selection), select **Reset after run** and click **Run task**.
-3. Enter your tenant ID or login URL, sign in and connect the selected provider.
+3. On the hosted gym, sign in with ChatGPT for private history. Connect your Workday tenant and model key.
 4. Watch the browser and inspect **Code** for API requests and results. Keep the tab open through cleanup.
 5. Review the before-and-after values under **What changed**, select **Pass** or **Fail**, and save your review.
 
@@ -24,9 +24,9 @@ Use a dedicated implementation tenant with test data, a direct Workday login, an
 
 The [site coordinator](site/worker/index.js) routes each session to a [private runner](server.mjs). The runner signs in before the model starts. JavaScript runs in a fresh QuickJS context with no direct network access. Calls to `workday.call()` go through the [authenticated Workday client](workday.mjs).
 
-![The browser stores replay data, the coordinator keeps reservations and recovery markers, and a private VM runs Chromium and QuickJS.](docs/session.svg)
+![The browser shows the replay. The site stores private history and recovery markers. A private VM runs Chromium and QuickJS.](docs/session.svg)
 
-If the VM stops after a possible edit, the coordinator retains a [recovery marker](docs/restoration.md#interrupted-runs). An admin checks Workday before the next run. The browser saves the [replay](public/history.js) as it arrives and flags missing screens.
+If the VM stops after a possible edit, the coordinator retains a [recovery marker](docs/restoration.md#interrupted-runs). An admin checks Workday before the next run. The hosted runner sends screenshots and trace checkpoints to the [private archive](site/worker/archive.js), even when the viewer closes. D1 indexes runs and reviews by account. R2 stores screens and traces. Local mode keeps [recordings](public/history.js) in the browser.
 
 ## Inside a GMS run
 
@@ -42,11 +42,13 @@ Run `node evidence/check.mjs` with Node 24.10+ to check the journals and recompu
 
 ## Compare runs
 
+Sign in with the same ChatGPT account on any device. **Past runs** searches tasks, tenants, models and review notes. Replay links require the owner’s account. To move pre-account recordings, use **Import older runs** on the original browser. [Storage and deletion](docs/setup.md#data-retention).
+
 **Past runs → Reuse task** repeats a prompt with another model. The comparison tabs separate runner builds. Older runs without a build ID remain available in Past runs. Check the starting screen, tracked records, and any manual approvals.
 
 For an independent test, [pin the runner before choosing the tasks](docs/restoration.md#test-on-unseen-tasks). The offline comparison check works with any task and any combination of browser and API actions.
 
-**Download trace JSON** exports the instructions, actions, code, tool results, observed changes, timing, estimated model cost, reset status and saved human grade. Screens stay in the local replay. Treat traces as private tenant data.
+**Download trace JSON** exports the instructions, actions, code, tool results, observed changes, timing, estimated model cost, reset status and saved human grade. Screens stay in the replay. Treat traces as private tenant data.
 
 ## Run locally
 

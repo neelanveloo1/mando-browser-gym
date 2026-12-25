@@ -1,4 +1,4 @@
-// D1 holds session routing, reservations and comparison digests.
+import { archive } from './archive.js'
 // Browser requests are never logged or retried.
 const headers = {
   'Cache-Control': 'private, no-store',
@@ -35,7 +35,7 @@ const depleted = 'New browsers are paused until included hosting credits renew. 
 
 // The device holds both halves. Only the Worker sees the HttpOnly key.
 const deviceCookie = (key) => cookie(key, key ? 31536000 : 0, 'gym-device')
-async function credential(req, path) {
+async function credential(req, path, account) {
   const data = await req.json()
   const { remember, sealed, ...fields } = data
   const scope = path === '/signin' ? fields.tenant : fields.model
@@ -49,7 +49,7 @@ async function credential(req, path) {
   const bytes = Uint8Array.from(id.match(/../g), (pair) => parseInt(pair, 16))
   const key = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt'])
   const utf8 = new TextEncoder()
-  const params = { name: 'AES-GCM', additionalData: utf8.encode(path + '/' + scope) }
+  const params = { name: 'AES-GCM', additionalData: utf8.encode((account || '') + path + '/' + scope) }
   if (sealed) {
     const value = Uint8Array.from(atob(sealed), (c) => c.charCodeAt(0))
     const plain = await crypto.subtle.decrypt({ ...params, iv: value.slice(0, 12) }, key, value.slice(12))
@@ -111,7 +111,7 @@ async function availability(env) {
   return preview
 }
 
-async function create(env, origin) {
+async function create(env, origin, account) {
   const id = encode(crypto.getRandomValues(new Uint8Array(32)))
   const hash = await digest(id),
     now = Date.now()
@@ -121,8 +121,10 @@ async function create(env, origin) {
     const result = await broker(env, hash, { origin, runner })
     if (result.error) return fail(result.error, result.status)
     const { endpoint, expires = Number.MAX_SAFE_INTEGER } = result
-    await env.DB.prepare('INSERT INTO browser_session(hash,started,expires,endpoint,runner) VALUES(?,?,?,?,?)')
-      .bind(hash, now, expires, endpoint, await digest(runner))
+    await env.DB.prepare(
+      'INSERT INTO browser_session(hash,started,expires,endpoint,runner,account) VALUES(?,?,?,?,?,?)',
+    )
+      .bind(hash, now, expires, endpoint, await digest(runner), account)
       .run()
     return json({ expires }, 200, cookie(id, platformMax / 1000))
   } catch {
@@ -371,29 +373,58 @@ async function route(req, env) {
     const body = type === 'font/woff2' ? Uint8Array.from(atob(content), (c) => c.charCodeAt(0)) : content
     return new Response(req.method === 'HEAD' ? null : body, { headers: { ...headers, 'Content-Type': type } })
   }
+  const recording = path.startsWith('/record/')
+  const library = path === '/history' || path.startsWith('/history/')
+  // Sites strips inbound identity headers and supplies the signed-in visitor.
+  // Standalone localhost never trusts identity headers or enables cloud routes.
+  const hosted = !env.launch
+  const trusted = new URL(req.url).hostname.endsWith('.chatgpt.site') || env.TRUSTED_IDENTITY === true
+  const user = hosted && trusted && req.headers.get('oai-authenticated-user-id')
+  const account = user ? await digest('account/' + user) : null
+  const profile = hosted ? { account, email: account && req.headers.get('oai-authenticated-user-email') } : {}
+  if (recording && req.method === 'POST' && req.headers.has('X-Gym-Runner')) {
+    const key = req.headers.get('X-Gym-Runner')
+    const owner = await env.DB.prepare('SELECT hash,account FROM browser_session WHERE runner=? AND expires>?')
+      .bind(await digest(key), Date.now())
+      .first()
+    if (!hosted || !owner?.account) return fail('Invalid runner.', 403)
+    return archive(req, env, owner.account, owner.hash, { json, fail, headers })
+  }
   const frame = req.method === 'GET' && (path === '/live.jpg' || /^\/[a-f0-9-]{36}-\d+\.png$/.test(path))
   if (
     !frame &&
     (req.method !== 'POST' ||
       req.headers.get('origin') !== origin ||
-      req.headers.get('content-type') !== 'application/json')
+      (req.headers.get('content-type') !== 'application/json' &&
+        !(recording && req.headers.get('content-type') === 'image/png')))
   )
     return fail('Same-origin requests only.', 403)
+  if (library || recording) {
+    if (!account) return fail('Sign in to access your runs.', 401)
+    if (req.headers.get('X-Gym-Account') !== account) return fail('Account changed. Reload the gym.', 403)
+    if (Number(req.headers.get('content-length')) > (recording ? 16777216 : 20000))
+      return fail('Request too large.', 413)
+    return archive(req, env, account, recording ? 'import' : null, { json, fail, headers })
+  }
   if (!frame && !methods.has(path) && path !== '/session') return fail('Unknown request.', 404)
+  if (hosted && !account && path !== '/state') return fail('Sign in with ChatGPT to continue.', 401)
+  if (hosted && path === '/session' && !env.BUCKET) return fail('Replay storage unavailable.', 503)
   if (path === '/forget') return json({}, 200, deviceCookie(''))
   const id = req.headers.get('Cookie')?.match(/(?:^|; *)__Host-gym=([0-9a-f]{64})(?:;|$)/)?.[1]
-  if (!id) {
+  if (!id || (hosted && !account)) {
     if (frame) return fail('Screen unavailable.', 410)
-    if (path === '/state') return json({ ...initial, hosted: !env.launch, ...(await availability(env)) })
-    if (path === '/session') return create(env, origin)
+    if (path === '/state') return json({ ...initial, ...profile, hosted: !env.launch, ...(await availability(env)) })
+    if (path === '/session') return create(env, origin, account)
     return expired()
   }
   const hash = await digest(id)
-  const session = await env.DB.prepare('SELECT endpoint,expires,runner FROM browser_session WHERE hash=? AND expires>?')
+  const session = await env.DB.prepare(
+    'SELECT endpoint,expires,runner,account FROM browser_session WHERE hash=? AND expires>?',
+  )
     .bind(hash, Date.now())
     .first()
-  if (!session?.endpoint) return frame ? fail('Screen unavailable.', 410) : expired()
-  const current = req.headers.get('X-Gym-Replay') === '12'
+  if (!session?.endpoint || session.account !== account) return frame ? fail('Screen unavailable.', 410) : expired()
+  const current = req.headers.get('X-Gym-Replay') === '13'
   if (path === '/start' && !current) return fail('Refresh the gym before starting another run.', 409)
   if (path === '/start' && !session.runner)
     return fail('End this older browser in Connections, then run the task again.', 409)
@@ -409,13 +440,13 @@ async function route(req, env) {
   let connection
   if (path === '/signin' || path === '/key') {
     try {
-      connection = await credential(req, path)
+      connection = await credential(req, path, account)
     } catch {
       return fail('Could not unlock this saved connection. Enter it again.')
     }
   }
   // Old runners must reject new starts, even if a visitor bypasses the UI version check.
-  const res = await fetch(session.endpoint + (path === '/start' ? '/start/12' : path), {
+  const res = await fetch(session.endpoint + (path === '/start' ? '/start/13' : path), {
     method: req.method,
     redirect: 'manual',
     headers: { Authorization: 'Bearer ' + id, 'Content-Type': 'application/json' },
@@ -432,6 +463,7 @@ async function route(req, env) {
     return fail('Browser temporarily unavailable.', 503)
   const result = await res.json()
   if (path === '/state') {
+    Object.assign(result, profile)
     result.expires = session.expires
     // Older tabs mirror finished runs into the same IndexedDB and discard reset fields.
     if (!current) {

@@ -49,7 +49,7 @@ function changes(r) {
       const records = rows
         .map(
           ({ kind, id, name, fields }) => `<div class="change">
-      <b>${kind} · ${esc(name)}</b><small>Workday ID · ${esc(id)}</small>
+      <b>${esc(kind)} · ${esc(name)}</b><small>Workday ID · ${esc(id)}</small>
       ${fields
         .map(
           (
@@ -107,6 +107,11 @@ function editReview(verdict) {
 }
 function reviewState(r) {
   const d = drafts.get(r.id) || r.review
+  if (!drafts.has(r.id) && r.review && $('saveState').dataset.at !== String(r.review.at)) {
+    $('saveState').dataset.at = String(r.review.at)
+    $('note').value = r.review.note || ''
+    $('wrong').value = r.review.wrong || ''
+  }
   const dirty =
     (d?.note || '') !== (r.review?.note || '') ||
     d?.verdict !== r.review?.verdict ||
@@ -132,7 +137,9 @@ export async function submitReview(render) {
   if (drafts.get(r.id) === draft) drafts.delete(r.id)
   render()
   if (current()?.id === r.id) $('reviewTitle').focus({ preventScroll: true })
-  return notice(!archive ? 'Grade saved for this session' : 'Grade saved locally')
+  return notice(
+    !archive ? 'Grade saved for this session' : state.account ? 'Grade saved to your account' : 'Grade saved locally',
+  )
 }
 
 export const grading = {

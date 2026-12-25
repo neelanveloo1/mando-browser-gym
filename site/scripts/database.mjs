@@ -10,6 +10,6 @@ for (const file of readdirSync(migrations).filter(f => f.endsWith('.sql')).sort(
 export const DB = {
   prepare(sql) {
     const query = db.prepare(sql)
-    return { bind: (...args) => ({ first: () => query.get(...args), run: () => query.run(...args) }) }
+    return { bind: (...args) => ({ first: () => query.get(...args), all: () => ({results:query.all(...args)}), run: () => query.run(...args) }) }
   },
 }

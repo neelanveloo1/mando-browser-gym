@@ -6,7 +6,7 @@ import { join } from 'node:path'
 // Only these files may cross a deployment boundary.
 export const uiModules = [
   'app.js', 'composer.js', 'connections.js', 'detail.js', 'device.js', 'display.js', 'dom.js',
-  'history.js', 'ledger.js', 'library.js', 'player.js', 'review.js', 'runs.js', 'store.js',
+  'archive.js', 'history.js', 'ledger.js', 'library.js', 'player.js', 'review.js', 'runs.js', 'store.js',
 ]
 export const runnerFiles = [
   'server.mjs', 'gym.mjs', 'reset.mjs', 'records.mjs', 'rollback.ts', 'restoration.ts', 'session.mjs', 'agents.mjs', 'browser.mjs',

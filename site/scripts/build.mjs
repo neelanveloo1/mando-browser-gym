@@ -35,6 +35,9 @@ for(const [,name] of source.join('\n').matchAll(/(?:\/icons\/|icon\(')([a-z0-9-]
 for(const name of icons)assets['/icons/'+name+'.svg']=['image/svg+xml',read(modules+'lucide-static/icons/'+name+'.svg','utf8')]
 mkdirSync('dist/server',{recursive:true})
 mkdirSync('dist/.openai',{recursive:true})
-write('dist/.openai/hosting.json', JSON.stringify({project_id:process.env.SITE_PROJECT_ID,d1:'DB'}))
-write('dist/server/index.js',read('worker/index.js','utf8')+'\nconst assets='+JSON.stringify(assets)+'\nconst initial='+JSON.stringify(initial)+'\n')
+write('dist/.openai/hosting.json', JSON.stringify({project_id:process.env.SITE_PROJECT_ID,d1:'DB',r2:'BUCKET'}))
+await build({
+  absWorkingDir:resolve('.'),entryPoints:['worker/index.js'], bundle:true, format:'esm', outfile:'dist/server/index.js',
+  footer:{js:'const assets='+JSON.stringify(assets)+'\nconst initial='+JSON.stringify(initial)}
+})
 console.log(Object.keys(assets).length+' public assets, no local state')

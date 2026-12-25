@@ -38,8 +38,8 @@ const badges = {
   running: 'Running',
   approval: 'Needs approval',
 }
-const badge = (r) => `<span class="badge ${status(r)}">${badges[status(r)]}</span>`
-const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
+const badge = (r) => `<span class="badge ${esc(status(r))}">${badges[status(r)]}</span>`
+const count = (n, word) => Number(n) + ' ' + word + (n === 1 ? '' : 's')
 function stat(r) {
   if (unscored(r)) return 'No actions'
   const n = clickCount(r)

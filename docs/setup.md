@@ -17,7 +17,7 @@ Run from the repository root after installing dependencies. The browser test nee
 | Command | Scope |
 | --- | --- |
 | `npm run evidence` | Checks completed and quarantined GMS exports and the separate collection readbacks without network access |
-| `npm run test:e2e` | [Chrome walkthrough](../test/local.e2e.mjs) with simulated Claude responses, Workday screens and SOAP. Includes shutdown, history and JSON trace export |
+| `npm run test:e2e` | [Chrome walkthrough](../test/local.e2e.mjs) with simulated Claude responses, Workday screens and SOAP. Also tests the [hosted archive](../test/history.e2e.mjs) with isolated profiles, simulated identity and object storage |
 | `npm run check` | TypeScript, formatting, lint, application tests, hosted session tests and Worker build |
 
 
@@ -50,8 +50,11 @@ Use a dedicated HTTPS hostname for shared deployments. Confirm domain ownership,
 ## Data retention
 
 - **End session** closes the runner. The runner keeps credentials in memory and saves screenshots in a temporary directory. A crash can leave temporary files.
-- **Remember on this device** stores encrypted connections in IndexedDB with a key in an HttpOnly cookie for up to a year. Anyone using the profile can reuse them. **Connections → Forget this device** removes saved connections and ends the session.
-- **Past runs** stores tasks, post-login screens, code, tool outputs, costs and grades in the browser profile. A replay link opens the local recording only in that profile and origin. The browser saves run details independently of screenshots and flags missing screens. If the final result never arrives, the archive marks the run interrupted. Delete individual runs in **Past runs**. Clearing site data removes local history and connections.
+- **Remember on this device** stores encrypted connections in IndexedDB with a key in an HttpOnly cookie for up to a year. Hosted connections are bound to the signed-in account on that device. Connections saved before account support need to be entered once again. Use a private browser profile. **Connections → Forget this device** removes saved connections and ends the session.
+- **Hosted history** stays in your ChatGPT Site account until you delete it in **Past runs**. The private D1 index contains tasks, tenant and model names, timing, usage, grades and notes. Private R2 objects contain post-login screenshots and detailed traces, including code, results and changed values. Treat both as sensitive. The hosting operator controls the storage. Signing out or clearing browser data leaves hosted history intact.
+- **Recording** continues in the VM without a viewer. After an interruption the last uploaded checkpoint can appear incomplete once the session expires. The archive cannot recover unsent data or undo edits. Check Workday directly.
+- **Import older runs** moves recordings from the original browser profile after confirmation. Old recordings predate identity. Only import from a profile where every recording is yours. Keep the page open and retry after a connection failure. Successfully moved recordings are removed from the browser. No credentials are imported.
+- **Local mode** keeps recordings and grades in IndexedDB. Keep the tab open to save screenshots. Clearing site data removes local recordings.
 
 ## Troubleshooting
 

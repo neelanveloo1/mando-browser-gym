@@ -30,7 +30,15 @@ export function decide(id, token, stop, decline = false) {
   requireThat(!decline || active.r.pending.canSkip, 'This action cannot be skipped.')
   active.resume(!decline)
 }
-export function start({ task, model, version, baseline, scope = '' }, page, key, workday, checkpoint, freshHome) {
+export function start(
+  { task, model, version, baseline, scope = '' },
+  page,
+  key,
+  workday,
+  checkpoint,
+  freshHome,
+  recorder,
+) {
   requireThat(!active, 'A run is already in progress.')
   requireThat(typeof task === 'string' && task.trim() && task.length <= 2000, 'Enter a task.')
   requireThat(typeof model === 'string' && Object.hasOwn(agents, model) && key, 'Connect the selected provider first.')
@@ -60,15 +68,28 @@ export function start({ task, model, version, baseline, scope = '' }, page, key,
   if (scope) r.reset = { scope, status: 'checking', message: 'Checking Workday before the model starts…' }
   runs.unshift(r)
 
-  active = { r, control: new AbortController() }
+  active = { r, control: new AbortController(), recorder }
+  recorder?.track(r)
   run(r, page, key, active, workday, checkpoint, freshHome)
     .catch((error) => {
       r.failureKind = 'runner'
       r.error = runnerError(error)
       if (r.reset) r.reset.status = 'blocked'
     })
-    .finally(() => {
-      r.end = Date.now()
+    .finally(async () => {
+      const end = Date.now()
+      if (recorder) {
+        r.saving = true
+        try {
+          await recorder.finish({ ...r, end })
+          r.saved = true
+        } catch {
+          r.saveError = true
+          console.warn('gym.archive.failed')
+        }
+        delete r.saving
+      }
+      r.end = end
       active = null
       // Fixed categories and counts only. No identifiers, task text or raw exceptions.
       console.info(
@@ -167,6 +188,7 @@ async function run(r, page, key, session, workday, checkpoint, freshHome) {
     screen = png
     writeFileSync(root + '/' + r.id + '-' + n + '.png', png, { mode: 0o600 })
     r.frame = n
+    session.recorder?.track(r, n)
   }
   async function observe() {
     signal.throwIfAborted()

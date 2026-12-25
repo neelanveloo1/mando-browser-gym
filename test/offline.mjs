@@ -51,7 +51,11 @@ if (process.env.GYM_SESSION_HASH) {
       assert.equal(init.redirect, 'manual')
       return new Response(null)
     }
-    if (new URL(url).hostname === '127.0.0.1' && new URL(url).pathname === '/checkpoint') return fetchLocal(url, init)
+    if (
+      new URL(url).hostname === '127.0.0.1' &&
+      (new URL(url).pathname === '/checkpoint' || new URL(url).pathname.startsWith('/record/'))
+    )
+      return fetchLocal(url, init)
     if (url === 'https://wd2-impl-services1.workday.com/ccx/service/fixture/Human_Resources/v47.1') {
       if (init.body.includes('Get_Training_Types_Request'))
         return new Response(`<Envelope><Body><Get_Training_Types_Response>

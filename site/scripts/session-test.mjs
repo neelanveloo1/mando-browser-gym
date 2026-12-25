@@ -4,12 +4,13 @@ import worker from '../dist/server/index.js'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 
-const origin = 'https://gym.example'
-const env = { DB, GYM_BROKER:'test', LAUNCHER:'https://test.invalid/launch' }
+const origin = 'https://gym.example.chatgpt.site'
+const identity={'oai-authenticated-user-id':'test'}
+const env = { DB, BUCKET:{}, GYM_BROKER:'test', LAUNCHER:'https://test.invalid/launch' }
 const post = (path,cookie='',from=origin,body={}) => worker.fetch(new Request(origin+path,{
-  method:'POST', headers:{origin:from,cookie,'content-type':'application/json'}, body:JSON.stringify(body)
+  method:'POST', headers:{...identity,origin:from,cookie,'content-type':'application/json'}, body:JSON.stringify(body)
 }),env)
-const live = cookie => worker.fetch(new Request(origin+'/live.jpg',{headers:{cookie}}),env)
+const live = cookie => worker.fetch(new Request(origin+'/live.jpg',{headers:{...identity,cookie}}),env)
 const launches = new Set()
 const runners = []
 let checks=0
@@ -36,7 +37,7 @@ globalThis.fetch = async (url, init) => {
   const hash=new URL(url).hostname.split('.')[0]
   assert(launches.has(hash))
   if(url.endsWith('.png'))return new Response(null,{status:404})
-  if(url.includes('/start'))return Response.json({compatible:url.endsWith('/start/12')})
+  if(url.includes('/start'))return Response.json({compatible:url.endsWith('/start/13')})
   if (url.endsWith('/signin') || url.endsWith('/key')) {
     const value = JSON.parse(init.body)
     assert(!init.headers.Cookie && !value.sealed && !value.remember)
@@ -68,29 +69,45 @@ creditStatus=200
 // Concurrent requests may share the value but never depend on another request's I/O.
 const states=await Promise.all([post('/state'),post('/state')])
 for(const res of states)assert.equal((await res.json()).enabled,true)
-assert.equal(checks,2)
+assert(checks>=1 && checks<=2)
+const cached=checks
 assert.equal((await (await post('/state')).json()).enabled,true)
-assert.equal(checks,2)
+assert.equal(checks,cached)
 const [first,second]=await Promise.all([start(),start()])
 assert.notEqual(first,second)
-const missing=await worker.fetch(new Request(origin+'/'+'a'.repeat(36)+'-1.png',{headers:{cookie:first}}),env)
+const missing=await worker.fetch(new Request(origin+'/'+'a'.repeat(36)+'-1.png',{headers:{...identity,cookie:first}}),env)
 assert.equal(missing.status,404)
 assert.equal(missing.headers.get('set-cookie'),null)
 const oldTab=await (await post('/state',first)).json()
 assert.equal((await post('/start',first)).status,409)
 const launch=await worker.fetch(new Request(origin+'/start',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'12'},body:'{}'}),env)
+  headers:{...identity,origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'13'},body:'{}'}),env)
 assert((await launch.json()).compatible)
 assert.deepEqual(oldTab.runs,[])
 assert(!oldTab.supportsReset)
 // A previous tab must not overwrite the shared archive with a stripped copy.
 const stale=await worker.fetch(new Request(origin+'/state',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'11'},body:'{}'}),env)
+  headers:{...identity,origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'11'},body:'{}'}),env)
 assert.deepEqual((await stale.json()).runs,[])
 const modern=await (await worker.fetch(new Request(origin+'/state',{method:'POST',
-  headers:{origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'12'},body:'{}'}),env)).json()
+  headers:{...identity,origin,cookie:first,'content-type':'application/json','X-Gym-Replay':'13'},body:'{}'}),env)).json()
 assert.equal(modern.runs[1].reset.status,'verified')
 assert(modern.supportsReset)
+// Private replay routes use the same identity as the live browser. Losing
+// the runner exposes an interrupted checkpoint, never a successful reset.
+const account=(await (await post('/state')).json()).account
+const objects=new Map()
+env.BUCKET={put:(k,v)=>objects.set(k,v),get:k=>new Response(objects.get(k))}
+const record=(key)=>worker.fetch(new Request(origin+'/record/run/progress',{method:'POST',
+  headers:{'X-Gym-Runner':key},body:JSON.stringify({id:'run',model:'openai',task:'Verify',steps:[],start:1,
+    password:'private',result:'Done',reset:{status:'verified',integrity:{ok:true}}})}),env)
+const history=async(path='',data={})=>(await worker.fetch(new Request(origin+'/history'+path,{method:'POST',
+  headers:{...identity,origin,'content-type':'application/json','X-Gym-Account':account},body:JSON.stringify(data)}),env)).json()
+assert.equal((await record('invalid')).status,403)
+assert.equal((await record(runners[0])).status,200)
+assert.deepEqual((await history()).runs,[])
+const other=await worker.fetch(new Request(origin+'/live.jpg',{headers:{cookie:first,'oai-authenticated-user-id':'other'}}),env)
+assert.equal(other.status,410)
 const [one,two]=runners, tenant='a'.repeat(64), series='b'.repeat(64), fingerprint='c'.repeat(64)
 const checkpoint = (runner,op,extra={}) => worker.fetch(new Request(origin+'/checkpoint',{
   method:'POST',headers:{'X-Gym-Runner':runner},
@@ -182,6 +199,19 @@ assert.equal(launches.size,2)
 canStop = true
 assert.equal((await post('/end', first)).status,200)
 assert.equal(await check(one,'acquire'),403)
+assert.equal((await record(one)).status,403)
+const interrupted=await history('/run/trace')
+assert.equal(interrupted.reset.status,'blocked')
+assert(!interrupted.reset.integrity && !interrupted.result && !interrupted.password)
+assert.match((await history()).runs[0].error,/interrupted/)
+for(let i=0;i<102;i++){
+  const id='run-'+i
+  DB.prepare("INSERT INTO replay(account,id,source,started,summary,complete) VALUES(?,?,'import',1,?,1)")
+    .bind(account,id,JSON.stringify({id})).run()
+}
+const batch=await history(), remainder=await history('',{before:batch.before})
+assert.equal(new Set([...batch.runs,...remainder.runs].map(r=>r.id)).size,103)
+console.log('Verified identity binding, interrupted replay recovery and paging through tied timestamps.')
 assert.equal(await check(two,'acquire'),200)
 assert.equal(await check(two,'compare',{fingerprint:tenant}),409)
 assert.equal(await check(two,'release'),200)

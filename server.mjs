@@ -49,6 +49,61 @@ async function checkpoint(data) {
   requireThat(reply?.ok === true, 'Could not verify the tenant reservation. Try again.')
   return reply
 }
+// Save independently of the viewer. Only replay uploads are retried.
+function recorder() {
+  let queue = Promise.resolve(),
+    next = 0,
+    registered = false
+  const gaps = new Set()
+  async function send(id, part, body) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const response = await fetch(new URL('/record/' + id + '/' + part, renewURL), {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          'X-Gym-Runner': runner,
+          'Content-Type': typeof body === 'string' ? 'application/json' : 'image/png',
+        },
+        body,
+      }).catch(() => null)
+      if (response?.ok) return
+      if (response && response.status < 500 && response.status !== 429) break
+      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)))
+    }
+    throw Error('Replay storage unavailable')
+  }
+  function screen(id, i) {
+    return send(id, i, readFileSync(root + '/' + id + '-' + i + '.png'))
+  }
+  return {
+    track(r, i) {
+      queue = queue
+        .then(async () => {
+          if (!registered || Date.now() >= next) {
+            await send(r.id, 'progress', JSON.stringify(r))
+            registered = true
+            next = Date.now() + 15000
+          }
+          if (i !== undefined) await screen(r.id, i)
+        })
+        .catch(() => {
+          if (i !== undefined) gaps.add(i)
+        })
+    },
+    async finish(r) {
+      await queue
+      if (gaps.size && !registered) await send(r.id, 'progress', JSON.stringify(r))
+      for (const i of gaps)
+        await screen(r.id, i).then(
+          () => gaps.delete(i),
+          () => {},
+        )
+      if (gaps.size) r.incompleteFrames = true
+      await send(r.id, 'trace', JSON.stringify(r))
+    },
+  }
+}
 let expires = Number(process.env.GYM_EXPIRES)
 delete process.env.GYM_RENEW_URL
 delete process.env.GYM_EXPIRES
@@ -167,7 +222,7 @@ async function action(path, data) {
       return {
         hosted: !process.send,
         ending,
-        runnerVersion: 12,
+        runnerVersion: 13,
         oauth: !!session?.workday?.hasOAuth(),
         supportsReset: !!checkpointURL && !!runner,
         autoReset: !!checkpointURL && !!runner,
@@ -176,14 +231,17 @@ async function action(path, data) {
         tenant,
         connected: [...keys.keys()],
         // Old tabs without incremental replay support must not download the full recording every second.
+        completed: runs.find((r) => r.saved)?.id,
         runs: !data.frames
           ? []
-          : runs.map((r) => {
-              const from = data.frames[r.id]
-              return Number.isInteger(from) && from > 0 && from <= r.frame
-                ? { ...r, from, steps: r.steps.slice(from) }
-                : r
-            }),
+          : runs
+              .filter((r) => !r.saved)
+              .map((r) => {
+                const from = data.frames[r.id]
+                return Number.isInteger(from) && from > 0 && from <= r.frame
+                  ? { ...r, from, steps: r.steps.slice(from) }
+                  : r
+              }),
         needsBaseline: needsBaseline(),
       }
     }
@@ -228,7 +286,7 @@ async function action(path, data) {
       client.oauth(data.token)
       return
     }
-    case '/start/12': {
+    case '/start/13': {
       // Never silently give an older tab more authority than its controls advertise.
       requireThat(
         !data.practice && !Object.hasOwn(data, 'explore'),
@@ -254,7 +312,15 @@ async function action(path, data) {
         'Session changed. Start the task again.',
       )
       requireThat(typeof data.version === 'string', 'Refresh the gym and choose a model before starting.')
-      const id = start(data, page, key, session.workday, checkpoint, () => freshHome(session))
+      const id = start(
+        data,
+        page,
+        key,
+        session.workday,
+        checkpoint,
+        () => freshHome(session),
+        renewURL ? recorder() : null,
+      )
       return { id }
     }
     case '/decision':
@@ -298,6 +364,7 @@ const server = http.createServer(async (req, res) => {
         return image ? send(res, 'image/jpeg', image) : res.writeHead(204).end()
       }
       if (!/^\/[a-f0-9-]{36}-\d+\.png$/.test(path)) return res.writeHead(404).end()
+      if (runs.some((r) => r.saved && path.startsWith('/' + r.id + '-'))) return res.writeHead(404).end()
       return send(res, 'image/png', readFileSync(root + path))
     }
     if (req.method !== 'POST') return res.writeHead(405).end()

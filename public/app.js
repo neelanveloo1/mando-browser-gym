@@ -4,6 +4,7 @@ import { state, current, findRun, running, ids, api, known, select, loadState, r
 import { workspace, needsReview } from './runs.js'
 import { badges, status, label, stateText, count } from './display.js'
 import { costs, openLedger } from './ledger.js'
+import * as cloud from './archive.js'
 import * as library from './library.js'
 import * as composer from './composer.js'
 import { saved, savedTenant, readDevice } from './device.js'
@@ -28,19 +29,29 @@ const inWorkspace = () => workspace(state, known, location.hash)
 async function refresh() {
   const first = await loadState()
   if (first === undefined) return
-  $('loading').hidden = true
+  if (first) $('loading').hidden = true
   const warning =
     state.ending ||
     (state.expires &&
-      state.runnerVersion !== 12 &&
+      state.runnerVersion !== 13 &&
       !running() &&
-      'This session uses an older runner. End it in Connections to use the new models. Saved runs and keys stay on this device.')
+      'End the older session in Connections to enable private history.')
   $('offline').hidden = !warning
   if (warning) $('offline').textContent = warning
   if (!first) {
+    if (!$('detail').hidden && !current() && $('loading').hidden) return show('runs', true)
     if (state.workday === 'Ready' && !location.hash && !$('lobby').hidden && $('task').value.trim())
       history.replaceState(null, '', '#new')
     return render()
+  }
+  if (state.account && sessionStorage.getItem('gym.draft')) {
+    const draft = JSON.parse(sessionStorage.getItem('gym.draft'))
+    sessionStorage.removeItem('gym.draft')
+    composer.reuse(draft)
+    history.replaceState(null, '', '#new')
+    show('new', true)
+    if (draft.connect) connections(true)
+    return
   }
   if (!state.connected.includes(task.model))
     task.model = state.connected[0] || ids().find((id) => saved.has(id)) || task.model
@@ -49,7 +60,7 @@ async function refresh() {
   task.version = state.models[task.model].id
   if (setup) history.replaceState(null, '', location.pathname)
   restoreRoute(!setup && !location.hash && running()?.id)
-  if (setup) connections()
+  if (setup) state.account === null ? signIn(false) : connections()
   else if (!inWorkspace() && matchMedia('(pointer: fine)').matches) $('task').focus({ preventScroll: true })
 }
 
@@ -58,16 +69,47 @@ function restoreRoute(fallback) {
   const id = hash.replace(/^#(?:run\/)?/, '') || fallback
   show(id, true)
 }
-window.addEventListener('popstate', () => $('loading').hidden && state && restoreRoute())
+window.addEventListener('popstate', () => {
+  if (!state || !$('loading').hidden) return
+  const id = location.hash.split('#run/')[1]
+  if (state.account && id && !findRun(id)) return location.reload()
+  restoreRoute()
+})
 
+let navigation = 0
 function show(id, restore = false) {
+  const seq = ++navigation
+  if (state.account === null && id && id !== 'new' && id !== 'runs') {
+    render()
+    return signIn(false)
+  }
+  const summary = id && findRun(id)
+  if (summary && !summary.steps) {
+    $('loading').hidden = false
+    cloud
+      .detail(state.account, id)
+      .then((run) => {
+        if (seq !== navigation) return
+        Object.assign(findRun(id), run)
+        show(id, restore)
+      })
+      .catch(() => {
+        if (seq !== navigation) return
+        show('runs', true)
+        notice('Could not open this replay. Refresh your history and try again.')
+      })
+      .finally(() => {
+        $('loading').hidden = true
+      })
+    return
+  }
   leaveTheater()
   stopDictation()
   const run = id && findRun(id)
   if (id && !run && id !== 'runs' && id !== 'new') {
     id = 'runs'
     restore = true
-    notice('This run isn’t saved in this browser.')
+    notice('This replay isn’t in your history.')
   }
   if (run && !current() && !$('library').hidden) {
     focusReturn = document.activeElement
@@ -107,10 +149,13 @@ function render() {
   $('sessionClock').textContent = state.ending ? 'Ending soon' : 'Connected'
   const ready = state.workday === 'Ready'
   const text = ready ? state.tenant : state.expires || saved.size ? 'Connections' : 'Sign in to GMS'
-  $('sessionLabel').textContent = text
-  $('settings').setAttribute('aria-label', ready ? 'Connections · ' + text : text)
+  $('sessionLabel').textContent = state.account === null ? 'Sign in' : text
+  $('settings').setAttribute('aria-label', ready ? 'Connections · ' + text : $('sessionLabel').textContent)
   $('connectionDot').classList.toggle('on', ready)
-  $('settings').title = 'Workday GMS · ' + stateText() + ' · ' + count(state.connected.length, 'key')
+  $('settings').title =
+    state.account === null
+      ? 'Sign in with ChatGPT'
+      : 'Workday GMS · ' + stateText() + ' · ' + count(state.connected.length, 'key')
   if ($('connections').open) updateConnections()
 
   renderDetail(r)
@@ -119,6 +164,18 @@ function render() {
   if (workspaceOpen) library.renderLibrary()
 }
 
+function signIn(connect) {
+  const url = location.hash.startsWith('#run/') ? '/' + location.hash : '/'
+  $('signIn').href = '/signin-with-chatgpt?return_to=' + encodeURIComponent(url)
+  $('signIn').onclick = () => {
+    if ($('task').value.trim())
+      sessionStorage.setItem(
+        'gym.draft',
+        JSON.stringify({ ...task, task: $('task').value, reset: $('resetScope').value === 'auto', connect }),
+      )
+  }
+  $('signInDialog').showModal()
+}
 const flow = { refresh, show, launch, schedulePoll }
 async function launch(baseline = false, tenant = state.tenant || savedTenant()) {
   if (state.ending && !running()) return notice(state.ending)
@@ -129,8 +186,9 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
     $('task').focus()
     return notice('Type or dictate a task first.')
   }
+  if (state.account === null) return signIn(true)
   if (state.expires && Date.now() >= state.expires) await refresh()
-  if (state.expires && state.runnerVersion !== 12)
+  if (state.expires && state.runnerVersion !== 13)
     return notice('End the older browser in Connections and start a new session to run this task.')
   if (!composer.readyToRun()) await readDevice()
   if (tenant && tenant !== (state.tenant || savedTenant())) {
@@ -151,7 +209,7 @@ async function launch(baseline = false, tenant = state.tenant || savedTenant()) 
   const attempts = state.runs.filter((r) => r.tenant === tenant && r.task === text)
   const untracked =
     scope &&
-    attempts.some((r) => r.reset?.scope !== scope && r.steps.length) &&
+    attempts.some((r) => r.reset?.scope !== scope && (r.stepCount ?? r.steps.length)) &&
     !attempts.some((r) => r.reset?.scope === scope && r.reset.fingerprint)
   if (!baseline && (different || untracked || (!scope && state.needsBaseline))) {
     $('checkText').textContent = untracked
@@ -190,7 +248,23 @@ const buttons = {
     await refresh()
     notice(token ? 'Token added to this session.' : 'Token disconnected.')
   },
-  settings: () => connections(),
+  settings: () => (state.account === null ? signIn(false) : connections()),
+  importRuns() {
+    $('importInfo').textContent =
+      'Move recordings from this browser to ' + (state.email || 'your signed-in account') + '?'
+    $('importDialog').showModal()
+  },
+  async confirmImport() {
+    try {
+      await cloud.migrate(state.account, (n, total) => {
+        $('importInfo').textContent = 'Importing run ' + n + ' of ' + total + '…'
+      })
+      $('importDialog').close()
+      notice('Older runs imported.')
+    } finally {
+      await refresh()
+    }
+  },
   continue: () => connect(flow),
   forgetDevice,
   endSession,
@@ -250,7 +324,7 @@ const buttons = {
     discardDraft(b.value)
     $('deleteDialog').close()
     await refresh()
-    notice('Replay removed from this browser.')
+    notice(state.account ? 'Replay removed from your account.' : 'Replay removed from this browser.')
   },
   save: () => submitReview(render),
   reviewNext() {
@@ -293,6 +367,15 @@ document.addEventListener('click', async (e) => {
   }
 })
 
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) location.reload()
+})
+window.addEventListener('focus', () => {
+  if (state?.account !== undefined) {
+    cloud.invalidate()
+    schedulePoll(50)
+  }
+})
 let pollTimer
 function schedulePoll(delay) {
   clearTimeout(pollTimer)
@@ -307,6 +390,6 @@ async function poll() {
   }
   if (running()) return schedulePoll(document.hidden ? 5000 : 850)
   if ($('connections').open && !$('signInStep').hidden) return schedulePoll(1700)
-  schedulePoll(!state ? 2500 : state.expires ? 12000 : 60000)
+  schedulePoll(!state ? 2500 : state.expires ? 12000 : state.account ? 30000 : 60000)
 }
 poll()

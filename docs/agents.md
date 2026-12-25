@@ -13,7 +13,7 @@ Model ⇄ session runner ──┤                                    ├─ Wor
 | What does the model see? | [Shared instructions and provider adapters](../agents.mjs) |
 | Which actions require approval? | [Run loop](../gym.mjs), [browser controls](../browser.mjs), [API policy](../workday.mjs) |
 | How does the runner identify a saved edit? | [Schema matching](../workday-schema.mjs), [receipts and readback](../reset.mjs) |
-| What survives the session? | [Replay storage](../public/history.js), [recorded fields](../public/runs.js) |
+| What survives the session? | [Hosted archive](../site/worker/archive.js), [local storage](../public/history.js), [recorded fields](../public/runs.js) |
 
 ## Context across steps
 

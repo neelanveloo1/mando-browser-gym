@@ -2,7 +2,8 @@
 // retaining references to individual runs between requests.
 import * as recordings from './history.js'
 import { openDevice } from './device.js'
-export { available as archive } from './history.js'
+import * as cloud from './archive.js'
+export let archive = false
 import { notice } from './dom.js'
 
 export let state,
@@ -21,7 +22,7 @@ function syncDeletions(value) {
   }
 }
 globalThis.addEventListener?.('storage', (event) => {
-  if (event.key === deletionKey) syncDeletions(event.newValue)
+  if (state?.account === undefined && event.key === deletionKey) syncDeletions(event.newValue)
 })
 
 export function select(id) {
@@ -43,7 +44,7 @@ export async function api(path, data = {}, retryState = true) {
     signal: path === 'state' ? AbortSignal.timeout(15000) : undefined,
     method: 'POST',
     body: JSON.stringify(data),
-    headers: { 'Content-Type': 'application/json', 'X-Gym-Replay': '12' },
+    headers: { 'Content-Type': 'application/json', 'X-Gym-Replay': '13' },
   })
   const value = await res.json()
   if (value.expired && path === 'state' && retryState) return api('state', {}, false)
@@ -98,6 +99,10 @@ export async function loadState() {
   const frames = Object.fromEntries(live.map((r) => [r.id, r.frame]))
   const next = await api('state', { frames, present: typeof document !== 'undefined' && document.hasFocus() })
   if (seq !== serial) return
+  if (state && next.account !== state.account) {
+    location.reload()
+    return
+  }
   for (const r of next.runs) {
     if (r.from) r.steps = findRun(r.id).steps.slice(0, r.from).concat(r.steps)
   }
@@ -106,14 +111,23 @@ export async function loadState() {
     if (seq !== serial) return
   }
   const first = !state
+  if (next.account) {
+    if (first || state.completed !== next.completed || (state.expires && !next.expires)) cloud.invalidate()
+    await cloud.sync(next, current())
+    if (seq !== serial) return
+  }
   state = next
-
-  if (first && typeof window !== 'undefined') await Promise.all([openArchive(), openDevice().catch(() => {})])
-  mergeArchive()
+  if (first && typeof window !== 'undefined' && next.account !== null) {
+    const init = next.account ? cloud.checkLegacy(next.account).catch(() => {}) : openArchive()
+    await Promise.all([init, openDevice(next.account).catch(() => {})])
+  }
+  archive = !!next.account || recordings.available
+  if (next.account === undefined) mergeArchive()
   return first
 }
 
 export async function removeRun(key) {
+  if (state.account) return cloud.remove(state.account, key)
   await recordings.remove(key)
   hiddenRuns.add(key)
   try {
@@ -124,8 +138,9 @@ export async function removeRun(key) {
 }
 
 export async function saveReview(r, draft) {
-  const review = { ...draft, wrong: draft.verdict === 'fail' ? draft.wrong : null, at: Date.now() }
-  await recordings.grade(r, review)
+  let review = { ...draft, wrong: draft.verdict === 'fail' ? draft.wrong : null, at: Date.now() }
+  if (state.account) review = await cloud.grade(state.account, r.id, review)
+  else await recordings.grade(r, review)
   const run = findRun(r.id)
   if (run) run.review = review
 }

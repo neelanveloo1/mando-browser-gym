@@ -1,6 +1,6 @@
 export const isCodex = (r) => r.meter?.source === 'Codex'
 export const priced = (r) => r.meter?.responses > r.meter?.missing
-export const unscored = (r) => !!(r.end && r.error && !r.steps.length)
+export const unscored = (r) => !!(r.end && r.error && !(r.stepCount ?? r.steps.length))
 export const needsReview = (r) => !!r.end && !unscored(r) && !r.review && Number.isInteger(r.frame)
 // Old tabs retained the restore action, but no proof of the final readback.
 export function archivedReset(run) {
@@ -33,7 +33,7 @@ export function coverage(attempts) {
   if (differs((r) => r.oauth)) notes.push('Workday REST and WQL access may differ.')
   if (attempts.some((r) => r.incompleteFrames)) notes.push('Some replay screens are missing.')
   if (attempts.some((r) => r.error)) notes.push('Includes a stopped run.')
-  if (attempts.some((r) => r.approvals?.length)) notes.push('Check manual approvals in Run details.')
+  if (attempts.some((r) => r.approvalCount ?? r.approvals?.length)) notes.push('Check manual approvals in Run details.')
   if (attempts[0].reset?.scope !== 'auto') notes.push('Changes were kept. Check the starting state for each run.')
   else {
     if (differs((r) => JSON.stringify(r.reset?.preflight)))
@@ -99,6 +99,7 @@ export function apiTotals(steps) {
 }
 
 export const clickCount = (r) =>
+  r.clicks ??
   r.steps
     .slice(0, r.reset?.taskSteps)
     .reduce((n, s) => n + ({ click: 1, double_click: 2, triple_click: 3 }[s.type] || 0), 0)
@@ -191,6 +192,13 @@ export function snapshot(run) {
         'partial',
       ]),
     ),
+    ...(run.billing && { billing: fields(run.billing, ['ids', 'day', 'source', 'cents']) }),
+    ...((run.setupFees || run.evaluation || run.regrade) && {
+      setupFees: costsFor([run]).checks.map(({ model, meter }) => ({
+        model,
+        meter: meter && fields(meter, ['responses', 'missing', 'usd']),
+      })),
+    }),
     meter:
       run.meter &&
       fields(run.meter, ['source', 'responses', 'missing', 'input', 'output', 'cached', 'writes', 'usd', 'usage']),

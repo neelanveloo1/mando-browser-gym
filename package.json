@@ -11,7 +11,7 @@
     "test": "npm run evidence && node --test test/*.test.mjs host/*.test.mjs && npm run build && cd site && node scripts/validate-artifact.mjs && node scripts/session-test.mjs",
     "browser": "playwright-core install chromium --no-shell",
     "start": "node site/scripts/build.mjs && node local.mjs",
-    "test:e2e": "node site/scripts/build.mjs && node --test test/local.e2e.mjs",
+    "test:e2e": "node site/scripts/build.mjs && node --test --test-concurrency=1 test/*.e2e.mjs",
     "typecheck": "tsc --noEmit",
     "format": "prettier --check \"*.mjs\" restoration.ts rollback.ts \"evidence/*.mjs\" \"host/*.test.mjs\" \"test/*.mjs\" \"public/*.js\" \"site/worker/*.js\" \"host/api/*.mjs\"",
     "lint": "biome lint --diagnostic-level=error *.mjs restoration.ts rollback.ts evidence/*.mjs host/*.test.mjs test/*.mjs public/*.js site/worker/*.js host/api/*.mjs",

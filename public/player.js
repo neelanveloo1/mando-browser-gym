@@ -1,5 +1,6 @@
 import { $, html, icon, esc, reduced } from './dom.js'
 import * as recordings from './history.js'
+import * as cloud from './archive.js'
 import { current, state } from './store.js'
 import { spendAt } from './ledger.js'
 
@@ -123,8 +124,10 @@ export async function screenImage(r, i) {
   img.alt = 'Screen after step ' + i
   let url
   try {
-    if (recordings.available) {
-      url = URL.createObjectURL(await recordings.frame(r, i))
+    if (recordings.available || (r.archived && state.account)) {
+      url = URL.createObjectURL(
+        state.account ? await cloud.frame(state.account, r.id, i) : await recordings.frame(r, i),
+      )
       img.src = url
     } else img.src = '/' + r.id + '-' + i + '.png'
     await img.decode()

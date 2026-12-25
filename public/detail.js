@@ -56,7 +56,7 @@ function renderTabs(r, attempts) {
 }
 
 function renderFailure(r, prev) {
-  const prior = prev.find((t) => t.id !== r.id && t.steps.length)
+  const prior = prev.find((t) => t.id !== r.id && (t.stepCount ?? t.steps.length))
   const stopped = r.error === 'Stopped by reviewer.'
   const quota = status(r) === 'quota'
   const title = stopped ? 'Run stopped' : label(r) + (quota ? ' has no available quota' : ' couldn’t start')
@@ -118,6 +118,7 @@ export function renderDetail(r) {
   const info = $('resetStatus'),
     reset = r.reset
   const warning = [
+    r.saveError && 'Replay could not be saved. Download the trace before ending this session.',
     r.incompleteFrames && 'Some screens could not be saved. Use the recorded steps to review this run.',
     coverage(attempts),
     history.length !== attempts.length && 'Runs from other or unknown builds are separate. Find them in Past runs.',
@@ -166,7 +167,7 @@ export function renderDetail(r) {
   $('viewer').hidden = none
   $('grade').hidden = !r.end || none
   $('watch').hidden = !r.end || none || !r.frame
-  $('stop').hidden = !!r.end
+  $('stop').hidden = !!r.end || !!r.saving
   $('runCost').title = usage(r) || settlement(r)?.source || 'View run costs'
 
   if (none) {
@@ -175,11 +176,13 @@ export function renderDetail(r) {
   }
   $('grade').textContent = r.review ? 'View grade' : 'Grade run'
   html($('status'), badge(r))
-  $('count').textContent = r.querying
-    ? 'Running JavaScript…'
-    : !r.end && !r.steps.length
-      ? 'Starting agent…'
-      : count(r.reset?.taskSteps ?? r.steps.length, 'step')
+  $('count').textContent = r.saving
+    ? 'Saving replay…'
+    : r.querying
+      ? 'Running JavaScript…'
+      : !r.end && !r.steps.length
+        ? 'Starting agent…'
+        : count(r.reset?.taskSteps ?? r.steps.length, 'step')
   const { calls, writes, confirmed, rejected, unverified } = apiTotals(r.steps.slice(0, r.reset?.taskSteps))
   $('metrics').textContent = [
     calls && count(calls, 'API call'),
@@ -200,9 +203,9 @@ export function renderDetail(r) {
       screenImage(r, +b.value)
         .then((img) => b.prepend(img))
         .catch(() => b.append(' · Unavailable'))
-    reviewState(r)
   }
   if (r.end) {
+    if ($('saveState')) reviewState(r)
     const wrong = steps.children[r.review?.wrong]
     if (wrong !== steps.querySelector('.wrong')) {
       steps.querySelector('.wrong')?.classList.remove('wrong')

@@ -511,6 +511,13 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:var(--
 #deleteDialog .actions{margin-top:18px}
 .libraryFoot{margin-top:16px;flex-wrap:wrap;gap:8px}
 .libraryFoot small{font-size:12px}
+#signOut{color:var(--muted);text-decoration:none;font-size:13px}
+#signOut:hover{text-decoration:underline}
+.auth{display:inline-flex;align-items:center;justify-content:center;min-height:var(--action);padding:7px 14px;color:white;background:var(--ink);text-decoration:none;font-weight:500;font-size:14px;border-radius:6px}
+.auth:hover{background:#303840}
+.blankSlate .auth{margin-top:16px}
+#signInDialog p,#importDialog p{font-size:14px}
+#workspaceStatus{overflow-wrap:anywhere}
 #libraryTools[hidden]+#runList{margin-top:22px}
 .blankSlate{padding:clamp(36px,9vh,92px) 16px;text-align:center}
 .blankSlate h2{font-size:19px;letter-spacing:-.035em}

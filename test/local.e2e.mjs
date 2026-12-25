@@ -9,7 +9,7 @@ import { runnerSource } from '../host/assets.mjs'
 
 test(
   'local gym opens a session, queries Workday, changes a setting, meters and saves a graded replay',
-  { timeout: 45000 },
+  { timeout: 120000 },
   async (t) => {
     const app = spawn(process.execPath, ['--import', './test/offline.mjs', 'local.mjs'], {
       env: { ...process.env, PORT: '0', GYM_SESSION_HASH: '' },

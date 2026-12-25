@@ -7,8 +7,8 @@ let db
 export const canSave = () => !!db
 export const savedTenant = () => saved.get('login')?.tenant
 
-export async function openDevice() {
-  const open = indexedDB.open('mando-connections', 1)
+export async function openDevice(account) {
+  const open = indexedDB.open(account ? 'mando-connections-' + account : 'mando-connections', 1)
   open.onupgradeneeded = () => open.result.createObjectStore('connections', { keyPath: 'id' })
   db = await request(open)
   await readDevice()

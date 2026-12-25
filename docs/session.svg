@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="480" viewBox="0 0 1120 480" role="img" aria-labelledby="title desc">
   <title id="title">Where a hosted run lives</title>
-  <desc id="desc">Your browser saves replays and grades. The site routes requests to the runner and stores reservations and recovery markers. The agent loop, QuickJS and Chrome run in a private virtual machine.</desc>
+  <desc id="desc">Your browser displays replays. The site stores private history, reservations and recovery markers. The agent loop, QuickJS and Chrome run in a private virtual machine.</desc>
   <defs>
     <style>
       text{font-family:Arial,Helvetica,sans-serif;fill:#191e23;stroke:none}
@@ -169,15 +169,15 @@
     <text x="560" y="377" class="title">Site coordinator</text>
     <text x="920" y="377" class="title">Private runner</text>
     <g class="compact">
-      <text x="200" y="415">Replays, costs</text><text x="200" y="445">and grades</text>
-      <text x="560" y="415">Reservations and</text><text x="560" y="445">recovery markers</text>
+      <text x="200" y="415">Replay viewer</text><text x="200" y="445">and controls</text>
+      <text x="560" y="415">Private history and</text><text x="560" y="445">recovery markers</text>
       <text x="920" y="415">Agent, Chromium</text><text x="920" y="445">and QuickJS</text>
     </g>
     <g class="detail">
-      <text x="200" y="412">IndexedDB stores the replay,</text>
-      <text x="200" y="438">costs and your grade.</text>
-      <text x="560" y="412">D1 tracks reservations, baseline</text>
-      <text x="560" y="438">hashes and interrupted edits.</text>
+      <text x="200" y="412">Search your runs and review</text>
+      <text x="200" y="438">screens, code and costs.</text>
+      <text x="560" y="412">D1 indexes runs and tracks locks.</text>
+      <text x="560" y="438">R2 stores screens and traces.</text>
       <text x="920" y="412">A Vercel VM runs Chromium,</text>
       <text x="920" y="438">the agent loop and QuickJS.</text>
     </g>

@@ -11,7 +11,7 @@ function charge(r) {
   if (!r.end) return 'Awaiting usage'
   const group = settlement(r)
   if (group) return group.cents === 0 ? '$0.00' : 'In daily total'
-  return !Number.isInteger(r.frame) || !r.steps.length ? 'No usage returned' : 'Not tracked'
+  return !Number.isInteger(r.frame) || !(r.stepCount ?? r.steps.length) ? 'No usage returned' : 'Not tracked'
 }
 function usage(r) {
   if (!priced(r)) return ''
