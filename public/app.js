@@ -7,7 +7,7 @@ import { costs, openLedger } from './ledger.js'
 import * as cloud from './archive.js'
 import * as library from './library.js'
 import * as composer from './composer.js'
-import { saved, savedTenant, readDevice } from './device.js'
+import { saved, savedTenant, readDevice, candidates } from './device.js'
 import {
   connect,
   connections,
@@ -15,6 +15,8 @@ import {
   endSession,
   canResume,
   forgetDevice,
+  transfer,
+  removeSaved,
   removeKey,
 } from './connections.js'
 import { renderDetail, expandPrompt } from './detail.js'
@@ -143,12 +145,16 @@ function render() {
   $('detail').hidden = !r
   $('active').hidden = !live || live === r || !r
   if (live) html($('active'), icon('circle-play') + '<span>' + badges[status(live)] + ' · ' + label(live) + '</span>')
-  $('settings').hidden = state.enabled === false && !state.expires && !saved.size
+  $('settings').hidden = state.enabled === false && !state.expires && !state.account && !saved.size
   $('costs').hidden = !state.expires && !state.runs.length
   $('sessionClock').hidden = !state.expires
   $('sessionClock').textContent = state.ending ? 'Ending soon' : 'Connected'
   const ready = state.workday === 'Ready'
-  const text = ready ? state.tenant : state.expires || saved.size ? 'Connections' : 'Sign in to GMS'
+  const text = ready
+    ? state.tenant
+    : state.expires || saved.size || candidates.length
+      ? 'Connections'
+      : 'Sign in to GMS'
   $('sessionLabel').textContent = state.account === null ? 'Sign in' : text
   $('settings').setAttribute('aria-label', ready ? 'Connections · ' + text : $('sessionLabel').textContent)
   $('connectionDot').classList.toggle('on', ready)
@@ -248,7 +254,11 @@ const buttons = {
     await refresh()
     notice(token ? 'Token added to this session.' : 'Token disconnected.')
   },
-  settings: () => (state.account === null ? signIn(false) : connections()),
+  async settings() {
+    if (state.account === null) return signIn(false)
+    if (state.account) await readDevice()
+    connections()
+  },
   importRuns() {
     $('importInfo').textContent =
       'Copy ' +
@@ -271,6 +281,14 @@ const buttons = {
   },
   continue: () => connect(flow),
   forgetDevice,
+  async linkDevice() {
+    await transfer()
+    render()
+  },
+  async removeSaved(button) {
+    await removeSaved(button)
+    render()
+  },
   endSession,
   disconnect: async () => {
     await api('disconnect')

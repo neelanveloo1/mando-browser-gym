@@ -1,6 +1,6 @@
-import { $, html, notice, busy, enter } from './dom.js'
+import { $, html, notice, busy, enter, esc } from './dom.js'
 import { state, archive, running, api, exitSession, provision, providerFor } from './store.js'
-import { canSave, savedTenant, saved, remember, readDevice } from './device.js'
+import { canSave, savedTenant, saved, remember, readDevice, candidates, linkDevice } from './device.js'
 import { names } from './display.js'
 import { task, stopDictation, renderComposer, modelOptions } from './composer.js'
 import { liveView } from './player.js'
@@ -10,7 +10,7 @@ const panel = $('setupPanel')
 let fromTask, replacing, stage
 
 export function connections(run = false, replaceKey = false) {
-  if (state.enabled === false && (run || !saved.size))
+  if (state.enabled === false && (run || (!saved.size && !candidates.length)))
     return notice(state.paused || 'Hosted browsers are offline. Saved runs are still available.')
   stopDictation()
   fromTask = run
@@ -21,6 +21,10 @@ export function connections(run = false, replaceKey = false) {
   $('taskSummary').textContent = $('taskSummaryBox').querySelector('p').textContent = $('task').value.trim()
   $('wdTenant').value = state.tenant || savedTenant() || ''
   $('remember').checked = false
+  if (state.account) {
+    $('rememberTitle').textContent = 'Save to my account'
+    $('rememberHelp').textContent = 'Encrypted for reuse on any device signed in to this account.'
+  }
   $('archiveHint').hidden = archive
   dialog.showModal()
   updateConnections()
@@ -68,14 +72,39 @@ export function updateConnections() {
   $('tenantAddress').textContent = 'Workday GMS · ' + state.tenant
   $('hostKeyLabel').hidden = !needsKey
   $('hostKeyLabel').querySelector('span').textContent = company + ' API key'
-  $('removeKey').title = 'Remove the shared key for all ' + company + ' models'
+  $('removeKey').textContent = state.account && saved.has(who) ? 'Replace key' : 'Remove key'
+  $('removeKey').title = $('removeKey').textContent + ' for all ' + company + ' models'
   $('keySaved').hidden = needsKey
   $('oauthButton').textContent = state.oauth ? 'Disconnect token' : 'Connect token'
   $('oauthToken').parentElement.hidden = !!state.oauth
   $('keySaved').querySelector('small').textContent =
-    company + (saved.has(who) ? ' key saved on this device' : ' key for this session')
+    company +
+    (saved.has(who)
+      ? state.account
+        ? ' key saved to your account'
+        : ' key saved on this device'
+      : ' key for this session')
   $('rememberRow').hidden = restoring || !canSave() || !(stage === 'signIn' || (stage === 'model' && needsKey))
-  $('forgetDevice').hidden = restoring || !saved.size
+  const label = (r) => (r.id === 'login' ? 'Workday · ' + r.tenant : names[r.id])
+  $('linkPanel').hidden = restoring || !candidates.length || !canSave()
+  if (!$('linkPanel').hidden)
+    $('linkInfo').textContent =
+      'Transfer saved connections from this browser to ' +
+      (state.email || 'your account') +
+      '? ' +
+      candidates.map(label).join(', ')
+  $('savedPanel').hidden = restoring || !state.account || !saved.size
+  if (!$('savedPanel').hidden)
+    html(
+      $('savedList'),
+      [...saved.values()]
+        .map(
+          (r) =>
+            `<div class="bar"><span>${esc(label(r))}</span><button class="link" name="removeSaved" value="${esc(r.id)}">Remove</button></div>`,
+        )
+        .join(''),
+    )
+  $('forgetDevice').hidden = !!state.account || restoring || !saved.size
   $('done').hidden = !fromTask && stage === 'model' && !needsKey
   $('providerTerms').textContent =
     company +
@@ -84,7 +113,7 @@ export function updateConnections() {
       ? ' Opus 5.6 requires 30-day retention unless your organization qualifies for zero retention.'
       : '')
   $('hostEnd').hidden = restoring || !state.expires
-  if (restoring) $('hostStatus').textContent = 'Using the saved connection on this device…'
+  if (restoring) $('hostStatus').textContent = 'Using your saved connection…'
   if (!busy)
     $('hostStatus').textContent = running()
       ? 'Stop the run to edit connections.'
@@ -97,7 +126,7 @@ export function updateConnections() {
   $('continue').disabled = locked || state.enabled === false
   if (stage !== previous) {
     if (previous) clearFields()
-    if (stage !== 'model') $('remember').checked = false
+    if (state.account || stage !== 'model') $('remember').checked = false
     $('accounts').scrollTop = 0
     enter(panel, 230)
     const next = $(focus)
@@ -119,19 +148,29 @@ export function canResume() {
 
 export async function submit(id, scope, input) {
   const path = id === 'login' ? 'signin' : 'key'
-  if (!input) await readDevice()
+  if (!input && !state.account) await readDevice()
   const stored = !input && saved.get(id)
   if (!input && (!stored || scope.tenant !== stored.tenant))
     throw Error('Saved connection changed. Check it and try again.')
   const keep = canSave() && $('remember').checked
   let result
   try {
-    result = await api(path, { ...scope, ...(stored ? { sealed: stored.sealed } : { ...input, remember: keep }) })
+    const auth = stored
+      ? stored.account
+        ? { vault: 'use' }
+        : { sealed: stored.sealed }
+      : { ...input, ...(state.account ? (keep ? { vault: 'save' } : {}) : { remember: keep }) }
+    result = await api(path, { ...scope, ...auth })
   } catch (error) {
-    if (stored && /unlock|rejected the login/i.test(error.message)) await remember(id)
+    if (stored && !stored.account && /unlock|rejected the login/i.test(error.message)) await remember(id)
     throw error
   }
   if (stored) return
+  if (state.account) {
+    if (result.saved === false) notice('Connected for this session only. Could not save to your account.')
+    if (result.saved) await readDevice()
+    return
+  }
   if (result.sealed) await remember(id, { sealed: result.sealed, tenant: scope.tenant })
   else if (saved.has(id) && (id !== 'login' || scope.tenant === savedTenant())) await remember(id)
 }
@@ -210,6 +249,22 @@ export async function connect({ refresh, show, launch, schedulePoll }, auto = fa
   $('task').focus()
 }
 
+export async function transfer() {
+  await linkDevice()
+  if (!state.tenant) $('wdTenant').value = savedTenant() || ''
+  $('savedPanel').open = true
+  notice('Connections saved to your account.')
+}
+export async function removeSaved(b) {
+  if (!b.dataset.confirm) {
+    b.dataset.confirm = 'yes'
+    b.textContent = 'Confirm removal'
+    return
+  }
+  await remember(b.value)
+  if (b.value === 'login' && !state.tenant) $('wdTenant').value = ''
+  notice('Removed from your account.')
+}
 export async function forgetDevice(b) {
   if (!b.value) {
     b.value = 'confirm'
@@ -223,8 +278,13 @@ export async function forgetDevice(b) {
 
 export async function removeKey(refresh) {
   const model = providerFor($('hostModel').value)
+  if (state.account && saved.has(model)) {
+    replacing = model
+    $('remember').checked = true
+    return
+  }
   if (state.connected.includes(model)) await api('key', { model, key: '' })
-  await remember(model)
+  if (!state.account) await remember(model)
   await refresh()
 }
 
@@ -239,6 +299,7 @@ $('signInStep').onsubmit = (e) => {
 }
 $('wdTenant').oninput = updateConnections
 $('hostModel').onchange = () => {
+  replacing = null
   $('hostKey').value = ''
   $('remember').checked = false
   updateConnections()
@@ -247,7 +308,8 @@ function clearFields() {
   for (const field of panel.querySelectorAll('input:not([type=checkbox])')) field.value = ''
 }
 dialog.onclose = () => {
-  $('oauthPanel').open = false
+  $('oauthPanel').open = $('savedPanel').open = false
+  $('savedList').rendered = undefined
   clearFields()
   $('forgetDevice').value = ''
   $('forgetDevice').textContent = 'Forget this device'

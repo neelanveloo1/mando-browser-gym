@@ -44,7 +44,11 @@ export async function api(path, data = {}, retryState = true) {
     signal: path === 'state' ? AbortSignal.timeout(15000) : undefined,
     method: 'POST',
     body: JSON.stringify(data),
-    headers: { 'Content-Type': 'application/json', 'X-Gym-Replay': '13' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Gym-Replay': '13',
+      ...(state?.account && { 'X-Gym-Account': state.account }),
+    },
   })
   const value = await res.json()
   if (value.expired && path === 'state' && retryState) return api('state', {}, false)
@@ -119,7 +123,7 @@ export async function loadState() {
   state = next
   if (first && typeof window !== 'undefined' && next.account !== null) {
     const init = next.account ? cloud.checkLegacy(next.account).catch(() => {}) : openArchive()
-    await Promise.all([init, openDevice(next.account).catch(() => {})])
+    await Promise.all([init, openDevice(next.account, api).catch(() => {})])
   }
   archive = !!next.account || recordings.available
   if (next.account === undefined) mergeArchive()

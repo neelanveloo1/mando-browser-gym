@@ -2,11 +2,11 @@
 import { DB } from './database.mjs'
 import worker from '../dist/server/index.js'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, createCipheriv, randomBytes } from 'node:crypto'
 
 const origin = 'https://gym.example.chatgpt.site'
 const identity={'oai-authenticated-user-id':'test'}
-const env = { DB, BUCKET:{}, GYM_BROKER:'test', LAUNCHER:'https://test.invalid/launch' }
+const env = { DB, GYM_VAULT_KEY:randomBytes(32).toString('hex'), BUCKET:{}, GYM_BROKER:'test', LAUNCHER:'https://test.invalid/launch' }
 const post = (path,cookie='',from=origin,body={}) => worker.fetch(new Request(origin+path,{
   method:'POST', headers:{...identity,origin:from,cookie,'content-type':'application/json'}, body:JSON.stringify(body)
 }),env)
@@ -218,6 +218,59 @@ assert.equal(await check(two,'release'),200)
 assert.deepEqual(await (await post('/signin',attach(second),origin,replay)).json(),{})
 assert.deepEqual(await (await post('/key',attach(second),origin,{model:'claude',sealed:modelToken})).json(),{})
 assert.deepEqual(received.slice(n),[login,key])
+
+// The sign-in cookie and the current account must agree. Device cookies
+// are only required when transferring a previous browser's encrypted saves.
+const vault = (path,body={},cookie=second,who=identity,guard=account) =>
+  worker.fetch(new Request(origin+path,{method:'POST',headers:{...who,origin,cookie,
+    'content-type':'application/json','X-Gym-Account':guard},body:JSON.stringify(body)}),env)
+const listSaved = async()=> (await (await vault('/connections')).json()).saved
+const use = {vault:'use',tenant:login.tenant}
+const foreign={'oai-authenticated-user-id':'other'}
+const foreignAccount=(await (await vault('/state',{},'',foreign)).json()).account
+assert.equal((await post('/connections')).status,403)
+assert.equal((await vault('/connections',{},'',{})).status,403)
+assert.equal((await vault('/signin',{...login,vault:'save',password:'rejected'})).status,400)
+assert.deepEqual(await listSaved(),[])
+const link=[{id:'login',...replay},{id:'claude',sealed:modelToken}]
+assert.equal((await vault('/connections',{link})).status,400)
+assert.equal((await vault('/connections',{link},attach(second),foreign,foreignAccount)).status,400)
+assert.equal((await vault('/connections',{link},attach(second))).status,200)
+assert.deepEqual(await listSaved(),[{id:'claude',tenant:null},{id:'login',tenant:'example'}])
+assert.equal((await vault('/connections',{remove:'login'},second,foreign)).status,403)
+assert.deepEqual((await (await vault('/connections',{},'',foreign,foreignAccount)).json()).saved,[])
+assert.equal((await vault('/signin',use,second,foreign,foreignAccount)).status,410)
+assert.equal((await vault('/signin',use,second,identity,foreignAccount)).status,400)
+assert.equal((await vault('/signin',{...use,tenant:'wrong'})).status,400)
+assert.equal((await vault('/key',{model:'openai',vault:'use'})).status,400)
+assert.deepEqual(await (await vault('/signin',use)).json(),{})
+assert.deepEqual(await (await vault('/key',{model:'claude',vault:'use'})).json(),{})
+assert.deepEqual(received.slice(n+3),[login,key])
+const replacement={...key,key:'replacement-test-only'}
+assert.deepEqual(await (await vault('/key',{...replacement,vault:'save'})).json(),{saved:true})
+assert.deepEqual((await (await vault('/connections',{link},attach(second))).json()).linked,[])
+assert.equal((await vault('/key',{model:'claude',vault:'use'})).status,200)
+assert.deepEqual(received.at(-1),replacement)
+const stored=DB.prepare('SELECT * FROM gym_connection WHERE account=?').bind(account).all().results
+assert.doesNotMatch(JSON.stringify(stored),/fictional|test-only|example-only-not-real/)
+DB.prepare("UPDATE gym_connection SET sealed=? WHERE account=? AND id='login'").bind(stored.find(r=>r.id==='claude').sealed,account).run()
+assert.equal((await vault('/signin',use)).status,400)
+await vault('/connections',{remove:'claude'})
+assert.equal((await vault('/key',{model:'claude',vault:'use'})).status,400)
+await vault('/connections',{remove:'login'})
+assert.deepEqual(await listSaved(),[])
+// The original, pre-account format lacks an account prefix. Only one
+// account may claim it, even on a shared browser.
+const iv=randomBytes(12)
+const cipher=createCipheriv('aes-256-gcm',Buffer.from(device.split(';')[0].split('=')[1],'hex'),iv)
+cipher.setAAD(Buffer.from('/signin/example'))
+const legacy=Buffer.concat([iv,cipher.update(JSON.stringify(login)),cipher.final(),cipher.getAuthTag()]).toString('base64')
+const transfer={link:[{id:'login',tenant:login.tenant,sealed:legacy,legacy:true}]}
+assert.equal((await vault('/connections',transfer,attach(second))).status,200)
+assert.equal((await vault('/connections',transfer,attach(second),foreign,foreignAccount)).status,400)
+assert.equal((await vault('/signin',use)).status,200)
+assert.deepEqual(received.at(-1),login)
+console.log('Verified private account saves, cross-device use, legacy transfer, rejection, replacement and removal.')
 assert.equal((await post('/forget',attach(second),'https://foreign.example')).status,403)
 assert.match((await post('/forget',attach(second))).headers.get('set-cookie'),/^__Host-gym-device=; .*Max-Age=0/)
 console.log('Verified saved login and keys, opt-out, rejection, tamper detection, scope and device isolation, reuse and forgetting.')

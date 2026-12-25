@@ -49,13 +49,14 @@ The launcher gives each VM a ticket scoped to its session. For a managed key, th
 
 ## 3. Configure the Worker
 
-Use your own [D1 database and binding](https://developers.cloudflare.com/d1/get-started/). Apply the [SQL migrations](../site/drizzle) once in numeric order. Upgrade existing installations by applying only missing migrations through `0007_history.sql`. Sites applies new migrations on deployment. Upgrade the launcher and Worker together and start fresh sessions. The private runner needs access to the Worker’s `/checkpoint`, `/record/*` and `/renew` routes. Deploy `site/dist/server/index.js` as an ES module Worker with these bindings.
+Use your own [D1 database and binding](https://developers.cloudflare.com/d1/get-started/). Apply the [SQL migrations](../site/drizzle) once in numeric order. Upgrade existing installations by applying only missing migrations through `0008_connections.sql`. Sites applies new migrations on deployment. Upgrade the launcher and Worker together and start fresh sessions. The private runner needs access to the Worker’s `/checkpoint`, `/record/*` and `/renew` routes. Deploy `site/dist/server/index.js` as an ES module Worker with these bindings.
 
 | Binding | Value |
 | --- | --- |
 | `DB` | D1 binding for sessions and the private run index |
 | `BUCKET` | Private R2 binding for screenshots and trace JSON. Keep public access disabled. |
 | `LAUNCHER` | Full HTTPS URL ending in `/api/session` |
+| `GYM_VAULT_KEY` | Separate Worker secret for account saves. Generate 32 random bytes as 64 lowercase hex characters with `openssl rand -hex 32`. Keep it stable across deploys. Losing or replacing it makes saved credentials unreadable. |
 | `GYM_BROKER` | [Worker secret](https://developers.cloudflare.com/workers/configuration/secrets/) matching the launcher |
 
 When using a Sites project, set its own `SITE_PROJECT_ID` before `npm run build` to populate the generated hosting manifest. Sites supplies a stable, site-specific visitor ID. All hosted reads, writes, reviews and deletions require that identity. The session cookie alone cannot open history. Outside Sites the Worker fails closed. Only enable the boolean `TRUSTED_IDENTITY` behind a gateway that strips inbound identity headers, authenticates visitors, sets `oai-authenticated-user-id` and provides the sign-in and sign-out routes. Block direct access to the Worker.
@@ -78,6 +79,7 @@ New launches pause if credit is insufficient, the ledger is unavailable, or the 
 
 1. Open the Worker URL in a fresh browser profile. Inspect the response to the UI's same-origin `POST /state`. Expect `enabled: true`, `workday: "Connect"` and empty runs. If disabled, check the `paused` message and verify the bindings and launcher logs. A 403 on the credit lookup can mean the billing credential lacks permission.
 2. Follow the [GMS walkthrough](../README.md#run-against-gms) with non-sensitive test records. An authenticated session should show live frames, code and API results when used, and a priced replay when provider usage is available.
-3. End the session. Confirm that the sandbox stopped and the saved replay opens on a second device with the same account. Another signed-in account must have an empty history and receive a 404 for that replay. A 503 on launch can indicate expired snapshot, broker mismatch or deployment protection. Inspect the launcher phase without logging request bodies, cookies or headers.
+3. If you enabled account saves, confirm that a fresh browser profile for the same account can start a task without reentering credentials. Check that another account sees no saved connections.
+4. End the session. Confirm that the sandbox stopped and the saved replay opens on a second device with the same account. Another signed-in account must have an empty history and receive a 404 for that replay. A 503 on launch can indicate expired snapshot, broker mismatch or deployment protection. Inspect the launcher phase without logging request bodies, cookies or headers.
 
 There is no lifetime, hourly, request-count or transfer quota in the gym. A running task can continue after its viewer disconnects. The runner renews in five-minute intervals while working or recently in use. Idle, unattended browsers expire when their current interval ends. Vercel [limits a Pro sandbox to 24 hours](https://vercel.com/kb/guide/vercel-sandbox-duration-and-persistence). The runner sends replays directly to the archive. Keep the tab open for approval requests. Vercel capacity, provider limits and Workday sign-in expiration can still interrupt work. Visitors provide their own Workday credentials and model keys.

@@ -19,7 +19,14 @@ test('hosted replays outlive the VM and are private to the signed-in visitor', {
     },
     list: ({ prefix }) => ({ objects: [...files.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }),
   }
-  const env = { DB, BUCKET, TRUSTED_IDENTITY: true, LAUNCHER: 'https://launcher.invalid', GYM_BROKER: 'test' }
+  const env = {
+    DB,
+    BUCKET,
+    GYM_VAULT_KEY: 'ab'.repeat(32),
+    TRUSTED_IDENTITY: true,
+    LAUNCHER: 'https://launcher.invalid',
+    GYM_BROKER: 'test',
+  }
   const server = http.createServer(async (req, res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
@@ -90,8 +97,11 @@ test('hosted replays outlive the VM and are private to the signed-in visitor', {
   await page.click('#continue')
   await page.fill('#wdUser', 'fixture')
   await page.fill('#wdPass', 'fixture-password')
+  await page.check('#remember')
   await page.click('#continue')
   await page.fill('#hostKey', 'fixture-only-key')
+  assert(!(await page.isChecked('#remember')))
+  await page.check('#remember')
   await page.click('#continue')
   await page.waitForSelector('#reports:visible')
   const link = page.url()
@@ -189,5 +199,53 @@ test('hosted replays outlive the VM and are private to the signed-in visitor', {
   assert.equal(await second.inputValue('#note'), 'Legacy note')
   assert.doesNotMatch(JSON.stringify([...files.values()]), /fixture-password/)
   assert.deepEqual((await post(other, 'history'))[1].runs, [])
+  assert.deepEqual((await post(other, 'connections'))[1].saved, [])
+  // Fresh cookie jar, same identity. Only references cross the browser.
+  const reuse = []
+  second.on('request', (req) => {
+    if (['/key', '/signin'].includes(new URL(req.url()).pathname)) reuse.push(req.postDataJSON())
+  })
+  await second.click('#back')
+  await second.click('#newTask')
+  await second.fill('#task', 'Rename Orientation to Onboarding')
+  await second.click('#run')
+  await second.waitForSelector('#reports:visible')
+  assert.deepEqual(reuse, [
+    { tenant: 'fixture', vault: 'use' },
+    { model: 'claude', vault: 'use' },
+  ])
+  assert.match(await second.innerText('#reports'), /Changed the training type/)
+  // Seed one save in the prior device-only format through the original API.
+  const [, prior] = await post(second, 'key', { model: 'gemini', key: 'previous-test-key', remember: true })
+  assert(prior.sealed)
+  await second.evaluate(async (sealed) => {
+    const { account } = await (
+      await fetch('/state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    ).json()
+    await new Promise((resolve, reject) => {
+      const open = indexedDB.open('mando-connections-' + account, 1)
+      open.onsuccess = () => {
+        const tx = open.result.transaction('connections', 'readwrite')
+        tx.objectStore('connections').put({ id: 'gemini', sealed })
+        tx.oncomplete = resolve
+        tx.onabort = reject
+      }
+    })
+  }, prior.sealed)
+  await second.click('#settings')
+  await second.click('#endSession')
+  await Promise.all([second.waitForEvent('load'), second.click('#endSession')])
+  await second.click('#settings')
+  await second.click('#linkDevice')
+  await second.waitForSelector('#linkDevice', { state: 'hidden' })
+  await second.waitForSelector('#savedList button[value=gemini]')
+  const remove = second.locator('#savedList button[value=claude]')
+  await remove.click()
+  await remove.click()
+  await remove.waitFor({ state: 'hidden' })
+  assert.deepEqual((await post(page, 'connections'))[1].saved, [
+    { id: 'gemini', tenant: null },
+    { id: 'login', tenant: 'fixture' },
+  ])
   assert.deepEqual(errors, [])
 })

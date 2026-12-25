@@ -188,8 +188,17 @@
           </details>
           <small id="archiveHint" hidden>Browser storage unavailable. Replays expire with this session.</small>
         </div>
-        <label id="rememberRow" hidden><input type="checkbox" id="remember"><span>Remember on this device<small>Anyone using this browser profile can use saved connections.</small></span></label>
+        <div id="linkPanel" hidden>
+          <small id="linkInfo"></small>
+          <button id="linkDevice">Save to my account</button>
+        </div>
+        <label id="rememberRow" hidden><input type="checkbox" id="remember"><span><span id="rememberTitle">Remember on this device</span><small id="rememberHelp">Anyone using this browser profile can use saved connections.</small></span></label>
         <div id="privacy" class="row" role="status"><img src="/icons/shield-check.svg" alt=""><span id="hostStatus"></span></div>
+        <details id="savedPanel" hidden>
+          <summary>Saved to your account</summary>
+          <div id="savedList"></div>
+          <small>Removing a saved connection prevents future use. Already connected sessions stay open.</small>
+        </details>
         <button class="link" id="forgetDevice" hidden>Forget this device</button>
         <div id="hostEnd" class="bar" hidden><button id="disconnect" class="link">Switch tenant</button><button id="endSession" class="link">End session</button></div>
       </section>

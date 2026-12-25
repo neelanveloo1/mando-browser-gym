@@ -1,3 +1,4 @@
+import { connections, credential } from './connections.js'
 import { archive } from './archive.js'
 // Browser requests are never logged or retried.
 const headers = {
@@ -35,31 +36,6 @@ const depleted = 'New browsers are paused until included hosting credits renew. 
 
 // The device holds both halves. Only the Worker sees the HttpOnly key.
 const deviceCookie = (key) => cookie(key, key ? 31536000 : 0, 'gym-device')
-async function credential(req, path, account) {
-  const data = await req.json()
-  const { remember, sealed, ...fields } = data
-  const scope = path === '/signin' ? fields.tenant : fields.model
-  if (typeof scope !== 'string' || !scope) throw Error()
-  const body = JSON.stringify(fields)
-  if (body.length > 12000) throw Error()
-  if (!sealed && !remember) return { body }
-  let id = req.headers.get('Cookie')?.match(/(?:^|; *)__Host-gym-device=([a-f0-9]{64})(?:;|$)/)?.[1]
-  if (!id && sealed) throw Error()
-  id ||= encode(crypto.getRandomValues(new Uint8Array(32)))
-  const bytes = Uint8Array.from(id.match(/../g), (pair) => parseInt(pair, 16))
-  const key = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt'])
-  const utf8 = new TextEncoder()
-  const params = { name: 'AES-GCM', additionalData: utf8.encode((account || '') + path + '/' + scope) }
-  if (sealed) {
-    const value = Uint8Array.from(atob(sealed), (c) => c.charCodeAt(0))
-    const plain = await crypto.subtle.decrypt({ ...params, iv: value.slice(0, 12) }, key, value.slice(12))
-    return { body: new TextDecoder().decode(plain) }
-  }
-  const iv = crypto.getRandomValues(new Uint8Array(12))
-  const ciphertext = await crypto.subtle.encrypt({ ...params, iv }, key, utf8.encode(body))
-  return { body, token: btoa(String.fromCharCode(...iv, ...new Uint8Array(ciphertext))), headers: deviceCookie(id) }
-}
-
 // D1 serializes reservations before the launcher checks shared credit. Hold each
 // interval through its runtime and the delay before Vercel reports the charge.
 async function broker(env, hash, { origin, end, renew, check, runner } = {}) {
@@ -399,6 +375,15 @@ async function route(req, env) {
         !(recording && req.headers.get('content-type') === 'image/png')))
   )
     return fail('Same-origin requests only.', 403)
+  if (path === '/connections') {
+    if (!account || req.headers.get('X-Gym-Account') !== account) return fail('Sign in to manage connections.', 403)
+    if (Number(req.headers.get('Content-Length')) > 64000) return fail('Request too large.', 413)
+    try {
+      return json(await connections(req, env, account, digest))
+    } catch {
+      return fail('Could not update your connections. Check your account and the original browser.')
+    }
+  }
   if (library || recording) {
     if (!account) return fail('Sign in to access your runs.', 401)
     if (req.headers.get('X-Gym-Account') !== account) return fail('Account changed. Reload the gym.', 403)
@@ -440,7 +425,7 @@ async function route(req, env) {
   let connection
   if (path === '/signin' || path === '/key') {
     try {
-      connection = await credential(req, path, account)
+      connection = await credential(req, path, account, env)
     } catch {
       return fail('Could not unlock this saved connection. Enter it again.')
     }
@@ -472,7 +457,15 @@ async function route(req, env) {
       if (result.runs) result.runs = []
     }
   }
-  if (res.ok && connection?.token) return json({ sealed: connection.token }, 200, connection.headers)
+  if (res.ok && connection?.save) {
+    try {
+      await connection.save()
+      return json({ saved: true })
+    } catch {
+      return json({ saved: false })
+    }
+  }
+  if (res.ok && connection?.token) return json({ sealed: connection.token }, 200, deviceCookie(connection.secret))
   return json(result, res.status)
 }
 export default {

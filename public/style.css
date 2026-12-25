@@ -413,6 +413,10 @@ dialog input:focus,#note:focus{outline:none;background:white;border-color:var(--
 #rememberRow{display:flex;align-items:flex-start;gap:9px;margin-top:14px;font-size:13px;font-weight:520;cursor:pointer}
 #rememberRow input{accent-color:var(--ink);margin:2px 0}
 #rememberRow small{margin-top:2px}
+#savedPanel,#linkPanel{margin-top:14px;font-size:13px}
+#savedPanel summary{cursor:pointer}
+#savedList{margin:6px 0}
+#linkPanel button{margin-top:8px}
 #forgetDevice{font-size:12px;margin-top:8px;color:var(--muted)}
 #hostEnd{margin-top:6px}
 #connections .actions{margin-top:8px;padding-top:12px}
