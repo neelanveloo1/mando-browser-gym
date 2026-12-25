@@ -70,6 +70,7 @@ export async function sync(next, selected) {
 // Pre-account recordings have no trustworthy owner. Only import on explicit
 // confirmation from the original profile. Never render them as account data first.
 const claim = 'gym.import.account'
+const copied = 'gym.imported.'
 async function legacy(account) {
   const owner = localStorage.getItem(claim)
   if (owner && owner !== account) return
@@ -78,10 +79,14 @@ async function legacy(account) {
   if (db.objectStoreNames.contains('runs')) return db
   db.close()
 }
+async function pending(db) {
+  const runs = await request(db.transaction('runs').objectStore('runs').getAll())
+  return runs.filter((r) => !r.practice && r.model !== 'demo' && !localStorage.getItem(copied + r.id))
+}
 export async function checkLegacy(account) {
   const db = await legacy(account)
   if (!db) return
-  importCount = await request(db.transaction('runs').objectStore('runs').count())
+  importCount = (await pending(db)).length
   db.close()
 }
 export async function migrate(account, progress) {
@@ -90,29 +95,26 @@ export async function migrate(account, progress) {
     if (!db) throw Error('No recordings to import.')
     localStorage.setItem(claim, account)
     try {
-      const runs = await request(db.transaction('runs').objectStore('runs').getAll())
+      const runs = await pending(db)
       for (const [n, r] of runs.entries()) {
-        if (r.practice || r.model === 'demo') continue
         progress(n + 1, runs.length)
         const run = snapshot({ ...r, reset: archivedReset(r) })
         const upload = (part, data) => call(account, 'record/' + r.id + '/' + part, data)
         const { saved } = await upload('progress', run)
         if (!saved) {
-          for (let i = 0; i <= r.frame; i++) {
+          const copyFrame = async (i) => {
             const blob = await request(db.transaction('frames').objectStore('frames').get([r.id, i]))
             if (blob) await upload(i, blob)
             else run.incompleteFrames = true
           }
+          for (let i = 0; i <= r.frame; i += 4) {
+            await Promise.all(Array.from({ length: Math.min(4, r.frame - i + 1) }, (_, n) => copyFrame(i + n)))
+          }
           const receipt = await upload('trace', run)
           if (!receipt.saved) throw Error('Upload incomplete. Try again.')
         }
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction(['runs', 'frames'], 'readwrite')
-          tx.oncomplete = resolve
-          tx.onabort = () => reject(tx.error)
-          tx.objectStore('runs').delete(r.id)
-          tx.objectStore('frames').delete(IDBKeyRange.bound([r.id, 0], [r.id, Infinity]))
-        })
+        localStorage.setItem(copied + r.id, '1')
+        importCount--
       }
       importCount = 0
     } finally {

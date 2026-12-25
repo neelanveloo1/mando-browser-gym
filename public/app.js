@@ -251,7 +251,11 @@ const buttons = {
   settings: () => (state.account === null ? signIn(false) : connections()),
   importRuns() {
     $('importInfo').textContent =
-      'Move recordings from this browser to ' + (state.email || 'your signed-in account') + '?'
+      'Copy ' +
+      count(cloud.importCount, 'recording') +
+      ' from this browser to ' +
+      (state.email || 'your signed-in account') +
+      '?'
     $('importDialog').showModal()
   },
   async confirmImport() {

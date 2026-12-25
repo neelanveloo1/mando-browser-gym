@@ -147,7 +147,7 @@ test('hosted replays outlive the VM and are private to the signed-in visitor', {
   await page.waitForSelector('.blankSlate')
   assert.equal(files.size, 0)
   assert.deepEqual((await post(second, 'history'))[1].runs, [])
-  // Explicitly move an old profile-local recording, including its grade and frame.
+  // Explicitly copy an old profile-local recording, including its grade and frame.
   await page.evaluate(async () => {
     const canvas = document.createElement('canvas')
     const frame = await new Promise((resolve) => canvas.toBlob(resolve))
@@ -181,6 +181,9 @@ test('hosted replays outlive the VM and are private to the signed-in visitor', {
   assert.equal(files.size, 0)
   await page.click('#confirmImport')
   await page.waitForSelector('.openRun')
+  await page.reload()
+  await page.waitForSelector('.openRun')
+  assert(await page.isHidden('#importRuns'))
   await second.goto(url + '/?reopen#run/older')
   await second.waitForSelector('#image img')
   assert.equal(await second.inputValue('#note'), 'Legacy note')

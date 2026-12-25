@@ -42,7 +42,7 @@ Run `node evidence/check.mjs` with Node 24.10+ to check the journals and recompu
 
 ## Compare runs
 
-Sign in with the same ChatGPT account on any device. **Past runs** searches tasks, tenants, models and review notes. Replay links require the owner’s account. To move pre-account recordings, use **Import older runs** on the original browser. [Storage and deletion](docs/setup.md#data-retention).
+Sign in with the same ChatGPT account on any device. **Past runs** searches tasks, tenants, models and review notes. Replay links require the owner’s account. To copy pre-account recordings, use **Import older runs** on the original browser. [Storage and deletion](docs/setup.md#data-retention).
 
 **Past runs → Reuse task** repeats a prompt with another model. The comparison tabs separate runner builds. Older runs without a build ID remain available in Past runs. Check the starting screen, tracked records, and any manual approvals.
 
